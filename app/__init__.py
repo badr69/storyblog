@@ -2,11 +2,11 @@ import os
 from flask import Flask
 from dotenv import load_dotenv
 from flask_wtf import CSRFProtect
-# from flask_login import LoginManager
+from flask_login import LoginManager
 from app.models.user_model import UserModel
 
 csrf = CSRFProtect()
-# login_manager = LoginManager()  # ✅ on instancie LoginManager
+login_manager = LoginManager()  # ✅ on instancie LoginManager
 
 def create_app():
     load_dotenv()
@@ -16,13 +16,13 @@ def create_app():
 
     # Init extensions
     csrf.init_app(app)
-    # login_manager.init_app(app)   # ✅ branche login_manager sur app
-    # login_manager.login_view = "user.login"  # route de login (à adapter selon ton blueprint)
+    login_manager.init_app(app)   # ✅ branche login_manager sur app
+    login_manager.login_view = "user.login"  # route de login (à adapter selon ton blueprint)
 
-    # # Définir comment charger un utilisateur par ID
-    # @login_manager.user_loader
-    # def load_user(user_id):
-    #     return UserModel.get_user_by_id(user_id)
+    # Définir comment charger un utilisateur par ID
+    @login_manager.user_loader
+    def load_user(user_id):
+        return UserModel.get_user_by_id(user_id)
 
     # Blueprints users
     from app.routes.user_routes import user_bp
@@ -38,9 +38,16 @@ def create_app():
     from app.routes.post_api_routes import post_api_bp
     app.register_blueprint(post_api_bp)
 
+    from app.routes.auth_routes import auth_bp
+    app.register_blueprint(auth_bp)
+
+    from app.routes.auth_api_routes import auth_api_bp
+    app.register_blueprint(auth_api_bp)
+
     # Désactive CSRF pour API
     csrf.exempt(user_api_bp)
     csrf.exempt(post_api_bp)
+    csrf.exempt(auth_api_bp)
 
     return app
 
