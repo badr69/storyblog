@@ -1,9 +1,10 @@
+# TODO: Importation des dépendances
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, SubmitField
 from wtforms.validators import DataRequired, Length
 
 
-# ---------- CREATE ----------
+# TODO: Create Post Form
 class CreatePostForm(FlaskForm):
     title = StringField(
         "Titre",
@@ -27,8 +28,7 @@ class CreatePostForm(FlaskForm):
     )
     submit = SubmitField("Créer le post")
 
-
-# ---------- UPDATE ----------
+# TODO: Updqte Post Form
 class UpdatePostForm(FlaskForm):
     title = StringField(
         "Titre",
@@ -51,8 +51,7 @@ class UpdatePostForm(FlaskForm):
     )
     submit = SubmitField("Mettre à jour le post")
 
-
-# ---------- DELETE ----------
+# TODO: Delete Post Form
 class DeletePostForm(FlaskForm):
     submit = SubmitField("Supprimer")
 

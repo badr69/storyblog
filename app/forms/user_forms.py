@@ -4,7 +4,7 @@ from wtforms import StringField, PasswordField, SelectField, IntegerField
 from wtforms import SubmitField
 from wtforms.validators import DataRequired, Email, Length, NumberRange, EqualTo
 
-
+# TODO: Base Form
 class BaseForm(FlaskForm):
     email = StringField("Email", validators=[
         DataRequired(message="Email address is required"),
@@ -20,6 +20,7 @@ class BaseForm(FlaskForm):
     ])
     submit = SubmitField("Create User")
 
+# TODO: Create User form
 class CreateUserForm(BaseForm):
         username = StringField("Username", validators=[
         DataRequired(message="Username is required."),
@@ -32,6 +33,7 @@ class CreateUserForm(BaseForm):
 
         role_name = SelectField("Rôle", validators=[DataRequired()], choices=[])  # ← dynamique
 
+# TODO: Update User Form
 class UpdateUserForm(BaseForm):
         username = StringField('Nom', validators=[DataRequired()])
         role_name = SelectField(
@@ -40,6 +42,7 @@ class UpdateUserForm(BaseForm):
         validators=[DataRequired()])
         submit = SubmitField('Submit')
 
+# TODO: Delete User Form
 class DeleteUserForm(FlaskForm):
     user_id = IntegerField("User ID", validators=[
         DataRequired(message="User ID Required"),

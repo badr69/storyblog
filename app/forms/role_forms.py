@@ -1,8 +1,9 @@
+# TODO: Importation des dépendances
 from flask_wtf import FlaskForm
 from wtforms.fields.simple import StringField, SubmitField
 from wtforms.validators import DataRequired, Length
 
-
+# TODO: Update Role Form
 class CreateRoleForm(FlaskForm):
     name = StringField("Name", validators=[
         DataRequired(message="Username is required."),
@@ -10,6 +11,7 @@ class CreateRoleForm(FlaskForm):
     ])
     submit = SubmitField("Submit")
 
+# TODO: Update Role Form
 class UpdateRoleForm(FlaskForm):
     name = StringField("Nom du rôle", validators=[DataRequired()])
     submit = SubmitField("Delete")
