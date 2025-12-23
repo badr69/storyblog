@@ -1,0 +1,429 @@
+<html>
+<head>
+<title>user_model.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #7a7e85;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+user_model.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">psycopg2</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">db</span><span class="s2">.</span><span class="s1">psql </span><span class="s0">import </span><span class="s1">get_db_connection</span>
+<span class="s0">from </span><span class="s1">flask_login </span><span class="s0">import </span><span class="s1">UserMixin</span>
+<span class="s0">from </span><span class="s1">werkzeug</span><span class="s2">.</span><span class="s1">security </span><span class="s0">import </span><span class="s1">generate_password_hash</span><span class="s2">, </span><span class="s1">check_password_hash</span>
+
+
+<span class="s0">class </span><span class="s1">UserModel</span><span class="s2">(</span><span class="s1">UserMixin</span><span class="s2">):</span>
+    <span class="s3">&quot;&quot;&quot; 
+    Modèle représentant un utilisateur dans l'application. 
+    Fournit des méthodes pour l'authentification et les opérations CRUD. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">id</span><span class="s2">, </span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">password_hash</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">role_name</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">created_at</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">id </span><span class="s2">= </span><span class="s1">id</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">username </span><span class="s2">= </span><span class="s1">username</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">email </span><span class="s2">= </span><span class="s1">email</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">password_hash </span><span class="s2">= </span><span class="s1">password_hash</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">role_id </span><span class="s2">= </span><span class="s1">role_id</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">role_name </span><span class="s2">= </span><span class="s1">role_name</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">created_at </span><span class="s2">= </span><span class="s1">created_at</span>
+
+    <span class="s2">@</span><span class="s1">property</span>
+    <span class="s0">def </span><span class="s1">role</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Retourne le nom du rôle de l'utilisateur.&quot;&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">role_name</span>
+
+    <span class="s4"># ================== AUTHENTICATION ==================</span>
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">authenticate</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">password</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Authentifie un utilisateur à partir de son email et mot de passe.&quot;&quot;&quot;</span>
+        <span class="s1">user </span><span class="s2">= </span><span class="s1">cls</span><span class="s2">.</span><span class="s1">get_by_email</span><span class="s2">(</span><span class="s1">email</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">user </span><span class="s0">and </span><span class="s1">check_password_hash</span><span class="s2">(</span><span class="s1">user</span><span class="s2">.</span><span class="s1">password_hash</span><span class="s2">, </span><span class="s1">password</span><span class="s2">):</span>
+            <span class="s0">return </span><span class="s1">user</span>
+        <span class="s0">return None</span>
+
+    <span class="s4"># ================== GETTERS ==================</span>
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">get_by_username</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">, </span><span class="s1">username</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Récupère un utilisateur par son nom d'utilisateur.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;&quot;&quot; 
+                    SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at 
+                    FROM users u 
+                    LEFT JOIN roles r ON u.role_id = r.id 
+                    WHERE u.username = %s 
+                &quot;&quot;&quot;</span><span class="s2">, (</span><span class="s1">username</span><span class="s2">,))</span>
+                <span class="s1">row </span><span class="s2">= </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchone</span><span class="s2">()</span>
+                <span class="s0">return </span><span class="s1">cls</span><span class="s2">(*</span><span class="s1">row</span><span class="s2">) </span><span class="s0">if </span><span class="s1">row </span><span class="s0">else None</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[get_by_username error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">return None</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()  </span><span class="s4"># Fermeture obligatoire de la connexion pour éviter &quot;too many connections&quot;</span>
+
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">get_by_email</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">, </span><span class="s1">email</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Récupère un utilisateur par son email.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;&quot;&quot; 
+                    SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at 
+                    FROM users u 
+                    LEFT JOIN roles r ON u.role_id = r.id 
+                    WHERE u.email = %s 
+                &quot;&quot;&quot;</span><span class="s2">, (</span><span class="s1">email</span><span class="s2">,))</span>
+                <span class="s1">row </span><span class="s2">= </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchone</span><span class="s2">()</span>
+                <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[get_by_email] row récupérée: </span><span class="s0">{</span><span class="s1">row</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">cls</span><span class="s2">(*</span><span class="s1">row</span><span class="s2">) </span><span class="s0">if </span><span class="s1">row </span><span class="s0">else None</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[get_by_email error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">return None</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">get_user_by_id</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">, </span><span class="s1">user_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Récupère un utilisateur par son ID.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;&quot;&quot; 
+                    SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at 
+                    FROM users u 
+                    LEFT JOIN roles r ON u.role_id = r.id 
+                    WHERE u.id = %s 
+                &quot;&quot;&quot;</span><span class="s2">, (</span><span class="s1">user_id</span><span class="s2">,))</span>
+                <span class="s1">row </span><span class="s2">= </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchone</span><span class="s2">()</span>
+                <span class="s0">return </span><span class="s1">cls</span><span class="s2">(*</span><span class="s1">row</span><span class="s2">) </span><span class="s0">if </span><span class="s1">row </span><span class="s0">else None</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[get_user_by_id error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">return None</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_users</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Récupère tous les utilisateurs.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">[]</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;&quot;&quot; 
+                    SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at 
+                    FROM users u 
+                    LEFT JOIN roles r ON u.role_id = r.id 
+                &quot;&quot;&quot;</span><span class="s2">)</span>
+                <span class="s1">rows </span><span class="s2">= </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchall</span><span class="s2">()</span>
+                <span class="s0">return </span><span class="s2">[</span><span class="s1">cls</span><span class="s2">(*</span><span class="s1">row</span><span class="s2">) </span><span class="s0">for </span><span class="s1">row </span><span class="s0">in </span><span class="s1">rows</span><span class="s2">]</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[list_all_users error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s2">[]</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s4"># ================== CREATE / UPDATE / DELETE ==================</span>
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_user</span><span class="s2">(</span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">password</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Crée un nouvel utilisateur.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return False</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">hashed_password </span><span class="s2">= </span><span class="s1">generate_password_hash</span><span class="s2">(</span><span class="s1">password</span><span class="s2">)</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;&quot;&quot; 
+                    INSERT INTO users (username, email, password, role_id) 
+                    VALUES (%s, %s, %s, %s) 
+                &quot;&quot;&quot;</span><span class="s2">, (</span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">hashed_password</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">))</span>
+                <span class="s1">conn</span><span class="s2">.</span><span class="s1">commit</span><span class="s2">()</span>
+                <span class="s0">return True</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[create_user error]: </span><span class="s0">{</span><span class="s1">type</span><span class="s2">(</span><span class="s1">e</span><span class="s2">).</span><span class="s1">__name__</span><span class="s0">} </span><span class="s5">-&gt; </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">:</span>
+                <span class="s1">conn</span><span class="s2">.</span><span class="s1">rollback</span><span class="s2">()</span>
+            <span class="s0">return False</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">, </span><span class="s1">username</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">email</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Met à jour un utilisateur existant.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Erreur de connexion.&quot;</span><span class="s2">}, </span><span class="s6">500</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;SELECT id FROM roles WHERE id = %s&quot;</span><span class="s2">, (</span><span class="s1">role_id</span><span class="s2">,))</span>
+                <span class="s0">if </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchone</span><span class="s2">() </span><span class="s0">is None</span><span class="s2">:</span>
+                    <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Rôle inexistant.&quot;</span><span class="s2">}, </span><span class="s6">400</span>
+
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;&quot;&quot; 
+                    UPDATE users 
+                    SET username = %s, 
+                        email    = %s, 
+                        role_id  = %s 
+                    WHERE id = %s 
+                &quot;&quot;&quot;</span><span class="s2">, (</span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">, </span><span class="s1">user_id</span><span class="s2">))</span>
+
+                <span class="s0">if </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">rowcount </span><span class="s2">== </span><span class="s6">0</span><span class="s2">:</span>
+                    <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Utilisateur non trouvé.&quot;</span><span class="s2">}, </span><span class="s6">404</span>
+
+                <span class="s1">conn</span><span class="s2">.</span><span class="s1">commit</span><span class="s2">()</span>
+                <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;message&quot;</span><span class="s2">: </span><span class="s5">&quot;Utilisateur mis à jour.&quot;</span><span class="s2">}, </span><span class="s6">200</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[update_user error]: </span><span class="s0">{</span><span class="s1">type</span><span class="s2">(</span><span class="s1">e</span><span class="s2">).</span><span class="s1">__name__</span><span class="s0">} </span><span class="s5">-&gt; </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">:</span>
+                <span class="s1">conn</span><span class="s2">.</span><span class="s1">rollback</span><span class="s2">()</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Erreur serveur.&quot;</span><span class="s2">}, </span><span class="s6">500</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Supprime un utilisateur.&quot;&quot;&quot;</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+        <span class="s0">if not </span><span class="s1">conn</span><span class="s2">:</span>
+            <span class="s0">return False</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># On ouvre un curseur dans un context manager pour garantir sa fermeture automatique</span>
+            <span class="s0">with </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">() </span><span class="s0">as </span><span class="s1">cur</span><span class="s2">:</span>
+                <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s5">&quot;DELETE FROM users WHERE id = %s&quot;</span><span class="s2">, (</span><span class="s1">user_id</span><span class="s2">,))</span>
+                <span class="s1">conn</span><span class="s2">.</span><span class="s1">commit</span><span class="s2">()</span>
+                <span class="s0">return </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">rowcount </span><span class="s2">&gt; </span><span class="s6">0</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">f&quot;[delete_user error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s5">&quot;</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">:</span>
+                <span class="s1">conn</span><span class="s2">.</span><span class="s1">rollback</span><span class="s2">()</span>
+            <span class="s0">return False</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+
+<span class="s4"># import psycopg2</span>
+<span class="s4"># from app.db.psql import get_db_connection</span>
+<span class="s4"># from flask_login import UserMixin</span>
+<span class="s4"># from app.utils.security import verify_password</span>
+<span class="s4">#</span>
+<span class="s4">#</span>
+<span class="s4"># class UserModel(UserMixin):</span>
+<span class="s4">#     def __init__(self, id, username, email, password_hash=None, role_id=None, role_name=None, created_at=None):</span>
+<span class="s4">#         self.id = id</span>
+<span class="s4">#         self.username = username</span>
+<span class="s4">#         self.email = email</span>
+<span class="s4">#         self.password_hash = password_hash</span>
+<span class="s4">#         self.role_id = role_id</span>
+<span class="s4">#         self.role_name = role_name</span>
+<span class="s4">#         self.created_at = created_at</span>
+<span class="s4">#</span>
+<span class="s4">#     @property</span>
+<span class="s4">#     def role(self):</span>
+<span class="s4">#         return self.role_name</span>
+<span class="s4">#</span>
+<span class="s4">#     # ========== GETTERS (instanciation d'un objet) ==========</span>
+<span class="s4">#</span>
+<span class="s4">#     @classmethod</span>
+<span class="s4">#     def authenticate(cls, email, password):</span>
+<span class="s4">#         user = cls.get_by_email(email)</span>
+<span class="s4">#         if user and verify_password(user.password_hash, password):</span>
+<span class="s4">#             return user</span>
+<span class="s4">#         return None</span>
+<span class="s4">#</span>
+<span class="s4">#     @classmethod</span>
+<span class="s4">#     def get_by_username(cls, username):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#             cur.execute(&quot;&quot;&quot;</span>
+<span class="s4">#                         SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at</span>
+<span class="s4">#                         FROM users u</span>
+<span class="s4">#                                  LEFT JOIN roles r ON u.role_id = r.id</span>
+<span class="s4">#                         WHERE u.username = %s</span>
+<span class="s4">#                         &quot;&quot;&quot;, (username,))</span>
+<span class="s4">#             row = cur.fetchone()</span>
+<span class="s4">#             return cls(*row) if row else None</span>
+<span class="s4">#         except Exception as e:</span>
+<span class="s4">#             print(f&quot;[get_by_username error]: {e}&quot;)</span>
+<span class="s4">#             return None</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#     @classmethod</span>
+<span class="s4">#     def get_by_email(cls, email):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#             cur.execute(&quot;&quot;&quot;</span>
+<span class="s4">#                         SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at</span>
+<span class="s4">#                         FROM users u</span>
+<span class="s4">#                                  LEFT JOIN roles r ON u.role_id = r.id</span>
+<span class="s4">#                         WHERE u.email = %s</span>
+<span class="s4">#                         &quot;&quot;&quot;, (email,))</span>
+<span class="s4">#             row = cur.fetchone()</span>
+<span class="s4">#             print(f&quot;[get_by_email] row récupérée: {row}&quot;)</span>
+<span class="s4">#             return cls(*row) if row else None</span>
+<span class="s4">#         except Exception as e:</span>
+<span class="s4">#             print(f&quot;[get_by_email error]: {e}&quot;)</span>
+<span class="s4">#             return None</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#     @classmethod</span>
+<span class="s4">#     def get_user_by_id(cls, user_id):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#             cur.execute(&quot;&quot;&quot;</span>
+<span class="s4">#                         SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at</span>
+<span class="s4">#                         FROM users u</span>
+<span class="s4">#                                  LEFT JOIN roles r ON u.role_id = r.id</span>
+<span class="s4">#                         WHERE u.id = %s</span>
+<span class="s4">#                         &quot;&quot;&quot;, (user_id,))</span>
+<span class="s4">#             row = cur.fetchone()</span>
+<span class="s4">#             return cls(*row) if row else None</span>
+<span class="s4">#         except Exception as e:</span>
+<span class="s4">#             print(f&quot;[get_user_by_id error]: {e}&quot;)</span>
+<span class="s4">#             return None</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#     @classmethod</span>
+<span class="s4">#     def list_all_users(cls):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#             cur.execute(&quot;&quot;&quot;</span>
+<span class="s4">#                         SELECT u.id, u.username, u.email, u.password, u.role_id, r.name AS role_name, u.created_at</span>
+<span class="s4">#                         FROM users u</span>
+<span class="s4">#                                  LEFT JOIN roles r ON u.role_id = r.id</span>
+<span class="s4">#                         &quot;&quot;&quot;)</span>
+<span class="s4">#             rows = cur.fetchall()</span>
+<span class="s4">#             return [cls(*row) for row in rows]</span>
+<span class="s4">#         except Exception as e:</span>
+<span class="s4">#             print(f&quot;[list_all_users error]: {e}&quot;)</span>
+<span class="s4">#             return []</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#     # ========== CREATE / UPDATE / DELETE ==========</span>
+<span class="s4">#</span>
+<span class="s4">#     @staticmethod</span>
+<span class="s4">#     def create_user(username, email, password, role_id):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#             # hashed_password = generate_password_hash(password)</span>
+<span class="s4">#             cur.execute(&quot;&quot;&quot;</span>
+<span class="s4">#                         INSERT INTO users (username, email, password, role_id)</span>
+<span class="s4">#                         VALUES (%s, %s, %s, %s)</span>
+<span class="s4">#                         &quot;&quot;&quot;, (username, email, password, role_id))</span>
+<span class="s4">#             conn.commit()</span>
+<span class="s4">#             return True</span>
+<span class="s4">#         # except Exception as e:</span>
+<span class="s4">#         #     print(f&quot;[create_user error]: {e}&quot;)</span>
+<span class="s4">#         #     if conn: conn.rollback()</span>
+<span class="s4">#         #     return False</span>
+<span class="s4">#         # finally:</span>
+<span class="s4">#         #     if cur: cur.close()</span>
+<span class="s4">#         #     if conn: conn.close()</span>
+<span class="s4">#         except Exception as e:</span>
+<span class="s4">#             print(f&quot;[create_user error]: {type(e).__name__} -&gt; {e}&quot;)</span>
+<span class="s4">#             if conn: conn.rollback()</span>
+<span class="s4">#             return False</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#     @staticmethod</span>
+<span class="s4">#     def update_user(user_id: int, username: str, email: str, role_id: int):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#</span>
+<span class="s4">#             # Vérifie que le rôle existe</span>
+<span class="s4">#             cur.execute(&quot;SELECT id FROM roles WHERE id = %s&quot;, (role_id,))</span>
+<span class="s4">#             if cur.fetchone() is None:</span>
+<span class="s4">#                 return {&quot;error&quot;: &quot;Rôle inexistant.&quot;}, 400</span>
+<span class="s4">#</span>
+<span class="s4">#             cur.execute(&quot;&quot;&quot;</span>
+<span class="s4">#                         UPDATE users</span>
+<span class="s4">#                         SET username = %s,</span>
+<span class="s4">#                             email    = %s,</span>
+<span class="s4">#                             role_id  = %s</span>
+<span class="s4">#                         WHERE id = %s</span>
+<span class="s4">#                         &quot;&quot;&quot;, (username, email, role_id, user_id))</span>
+<span class="s4">#</span>
+<span class="s4">#             if cur.rowcount == 0:</span>
+<span class="s4">#                 return {&quot;error&quot;: &quot;Utilisateur non trouvé.&quot;}, 404</span>
+<span class="s4">#</span>
+<span class="s4">#             conn.commit()</span>
+<span class="s4">#             return {&quot;message&quot;: &quot;Utilisateur mis à jour.&quot;}, 200</span>
+<span class="s4">#         except psycopg2.Error as db_err:</span>
+<span class="s4">#             print(&quot;[PostgreSQL] update_user:&quot;, db_err)</span>
+<span class="s4">#             if conn: conn.rollback()</span>
+<span class="s4">#             return {&quot;error&quot;: &quot;Erreur PostgreSQL.&quot;}, 500</span>
+<span class="s4">#         except Exception as exc:</span>
+<span class="s4">#             print(&quot;[Exception] update_user:&quot;, exc)</span>
+<span class="s4">#             if conn: conn.rollback()</span>
+<span class="s4">#             return {&quot;error&quot;: &quot;Erreur serveur.&quot;}, 500</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#     @staticmethod</span>
+<span class="s4">#     def delete_user(user_id):</span>
+<span class="s4">#         conn = cur = None</span>
+<span class="s4">#         try:</span>
+<span class="s4">#             conn = get_db_connection()</span>
+<span class="s4">#             cur = conn.cursor()</span>
+<span class="s4">#             cur.execute(&quot;DELETE FROM users WHERE id = %s&quot;, (user_id,))</span>
+<span class="s4">#             conn.commit()</span>
+<span class="s4">#             return cur.rowcount &gt; 0</span>
+<span class="s4">#         except Exception as e:</span>
+<span class="s4">#             print(f&quot;[delete_user error]: {e}&quot;)</span>
+<span class="s4">#             if conn: conn.rollback()</span>
+<span class="s4">#             return False</span>
+<span class="s4">#         finally:</span>
+<span class="s4">#             if cur: cur.close()</span>
+<span class="s4">#             if conn: conn.close()</span>
+<span class="s4">#</span>
+<span class="s4">#</span>
+</pre>
+</body>
+</html>

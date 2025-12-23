@@ -1,0 +1,563 @@
+<html>
+<head>
+<title>topology_description.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+topology_description.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Represent a deployment of MongoDB servers.&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">collections </span><span class="s3">import </span><span class="s1">namedtuple</span>
+
+<span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s1">common</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s1">ReadPreference</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_description </span><span class="s3">import </span><span class="s1">ServerDescription</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_selectors </span><span class="s3">import </span><span class="s1">Selection</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_type </span><span class="s3">import </span><span class="s1">SERVER_TYPE</span>
+
+
+<span class="s1">TOPOLOGY_TYPE </span><span class="s4">= </span><span class="s1">namedtuple</span><span class="s4">(</span><span class="s5">'TopologyType'</span><span class="s4">, [</span><span class="s5">'Single'</span><span class="s4">, </span><span class="s5">'ReplicaSetNoPrimary'</span><span class="s4">,</span>
+                                            <span class="s5">'ReplicaSetWithPrimary'</span><span class="s4">, </span><span class="s5">'Sharded'</span><span class="s4">,</span>
+                                            <span class="s5">'Unknown'</span><span class="s4">])(*</span><span class="s1">range</span><span class="s4">(</span><span class="s6">5</span><span class="s4">))</span>
+
+
+<span class="s3">class </span><span class="s1">TopologyDescription</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">,</span>
+                 <span class="s1">topology_type</span><span class="s4">,</span>
+                 <span class="s1">server_descriptions</span><span class="s4">,</span>
+                 <span class="s1">replica_set_name</span><span class="s4">,</span>
+                 <span class="s1">max_set_version</span><span class="s4">,</span>
+                 <span class="s1">max_election_id</span><span class="s4">,</span>
+                 <span class="s1">topology_settings</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Representation of a deployment of MongoDB servers. 
+ 
+        :Parameters: 
+          - `topology_type`: initial type 
+          - `server_descriptions`: dict of (address, ServerDescription) for 
+            all seeds 
+          - `replica_set_name`: replica set name or None 
+          - `max_set_version`: greatest setVersion seen from a primary, or None 
+          - `max_election_id`: greatest electionId seen from a primary, or None 
+          - `topology_settings`: a TopologySettings 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_type </span><span class="s4">= </span><span class="s1">topology_type</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name </span><span class="s4">= </span><span class="s1">replica_set_name</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions </span><span class="s4">= </span><span class="s1">server_descriptions</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_set_version </span><span class="s4">= </span><span class="s1">max_set_version</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_election_id </span><span class="s4">= </span><span class="s1">max_election_id</span>
+
+        <span class="s0"># The heartbeat_frequency is used in staleness estimates.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings </span><span class="s4">= </span><span class="s1">topology_settings</span>
+
+        <span class="s0"># Is PyMongo compatible with all servers' wire protocols?</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_incompatible_err </span><span class="s4">= </span><span class="s3">None</span>
+
+        <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span><span class="s4">.</span><span class="s1">values</span><span class="s4">():</span>
+            <span class="s3">if not </span><span class="s1">s</span><span class="s4">.</span><span class="s1">is_server_type_known</span><span class="s4">:</span>
+                <span class="s3">continue</span>
+
+            <span class="s0"># s.min/max_wire_version is the server's wire protocol.</span>
+            <span class="s0"># MIN/MAX_SUPPORTED_WIRE_VERSION is what PyMongo supports.</span>
+            <span class="s1">server_too_new </span><span class="s4">= (</span>
+                <span class="s0"># Server too new.</span>
+                <span class="s1">s</span><span class="s4">.</span><span class="s1">min_wire_version </span><span class="s3">is not None</span>
+                <span class="s3">and </span><span class="s1">s</span><span class="s4">.</span><span class="s1">min_wire_version </span><span class="s4">&gt; </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MAX_SUPPORTED_WIRE_VERSION</span><span class="s4">)</span>
+
+            <span class="s1">server_too_old </span><span class="s4">= (</span>
+                <span class="s0"># Server too old.</span>
+                <span class="s1">s</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s3">is not None</span>
+                <span class="s3">and </span><span class="s1">s</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&lt; </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MIN_SUPPORTED_WIRE_VERSION</span><span class="s4">)</span>
+
+            <span class="s3">if </span><span class="s1">server_too_new</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_incompatible_err </span><span class="s4">= (</span>
+                    <span class="s5">&quot;Server at %s:%d requires wire version %d, but this &quot;</span>
+                    <span class="s5">&quot;version of PyMongo only supports up to %d.&quot;</span>
+                    <span class="s4">% (</span><span class="s1">s</span><span class="s4">.</span><span class="s1">address</span><span class="s4">[</span><span class="s6">0</span><span class="s4">], </span><span class="s1">s</span><span class="s4">.</span><span class="s1">address</span><span class="s4">[</span><span class="s6">1</span><span class="s4">],</span>
+                       <span class="s1">s</span><span class="s4">.</span><span class="s1">min_wire_version</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MAX_SUPPORTED_WIRE_VERSION</span><span class="s4">))</span>
+
+            <span class="s3">elif </span><span class="s1">server_too_old</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_incompatible_err </span><span class="s4">= (</span>
+                    <span class="s5">&quot;Server at %s:%d reports wire version %d, but this &quot;</span>
+                    <span class="s5">&quot;version of PyMongo requires at least %d (MongoDB %s).&quot;</span>
+                    <span class="s4">% (</span><span class="s1">s</span><span class="s4">.</span><span class="s1">address</span><span class="s4">[</span><span class="s6">0</span><span class="s4">], </span><span class="s1">s</span><span class="s4">.</span><span class="s1">address</span><span class="s4">[</span><span class="s6">1</span><span class="s4">],</span>
+                       <span class="s1">s</span><span class="s4">.</span><span class="s1">max_wire_version</span><span class="s4">,</span>
+                       <span class="s1">common</span><span class="s4">.</span><span class="s1">MIN_SUPPORTED_WIRE_VERSION</span><span class="s4">,</span>
+                       <span class="s1">common</span><span class="s4">.</span><span class="s1">MIN_SUPPORTED_SERVER_VERSION</span><span class="s4">))</span>
+
+                <span class="s3">break</span>
+
+        <span class="s0"># Server Discovery And Monitoring Spec: Whenever a client updates the</span>
+        <span class="s0"># TopologyDescription from an ismaster response, it MUST set</span>
+        <span class="s0"># TopologyDescription.logicalSessionTimeoutMinutes to the smallest</span>
+        <span class="s0"># logicalSessionTimeoutMinutes value among ServerDescriptions of all</span>
+        <span class="s0"># data-bearing server types. If any have a null</span>
+        <span class="s0"># logicalSessionTimeoutMinutes, then</span>
+        <span class="s0"># TopologyDescription.logicalSessionTimeoutMinutes MUST be set to null.</span>
+        <span class="s1">readable_servers </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">readable_servers</span>
+        <span class="s3">if not </span><span class="s1">readable_servers</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">elif </span><span class="s1">any</span><span class="s4">(</span><span class="s1">s</span><span class="s4">.</span><span class="s1">logical_session_timeout_minutes </span><span class="s3">is None</span>
+                 <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">readable_servers</span><span class="s4">):</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes </span><span class="s4">= </span><span class="s1">min</span><span class="s4">(</span><span class="s1">s</span><span class="s4">.</span><span class="s1">logical_session_timeout_minutes</span>
+                                           <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">readable_servers</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">check_compatible</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Raise ConfigurationError if any server is incompatible. 
+ 
+        A server is incompatible if its wire protocol version range does not 
+        overlap with PyMongo's. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_incompatible_err</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_incompatible_err</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">has_server</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">address</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">address </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span>
+
+    <span class="s3">def </span><span class="s1">reset_server</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">address</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A copy of this description, with one server marked Unknown.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">updated_topology_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">reset</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A copy of this description, with all servers marked Unknown.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetWithPrimary</span><span class="s4">:</span>
+            <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_type</span>
+
+        <span class="s0"># The default ServerDescription's type is Unknown.</span>
+        <span class="s1">sds </span><span class="s4">= </span><span class="s1">dict</span><span class="s4">((</span><span class="s1">address</span><span class="s4">, </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+                   <span class="s3">for </span><span class="s1">address </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">TopologyDescription</span><span class="s4">(</span>
+            <span class="s1">topology_type</span><span class="s4">,</span>
+            <span class="s1">sds</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_set_version</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_election_id</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">server_descriptions</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Dict of (address, 
+        :class:`~pymongo.server_description.ServerDescription`).&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">topology_type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The type of this topology.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_type</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">topology_type_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The topology type as a human readable string. 
+ 
+        .. versionadded:: 3.4 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">_fields</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_type</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">replica_set_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The replica set name.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_set_version</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Greatest setVersion seen from a primary, or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_set_version</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_election_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Greatest electionId seen from a primary, or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_election_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">logical_session_timeout_minutes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Minimum logical session timeout, or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">known_servers</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;List of Servers of types besides Unknown.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">s </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span><span class="s4">.</span><span class="s1">values</span><span class="s4">()</span>
+                <span class="s3">if </span><span class="s1">s</span><span class="s4">.</span><span class="s1">is_server_type_known</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">has_known_servers</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Whether there are any Servers of types besides Unknown.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">any</span><span class="s4">(</span><span class="s1">s </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span><span class="s4">.</span><span class="s1">values</span><span class="s4">()</span>
+                   <span class="s3">if </span><span class="s1">s</span><span class="s4">.</span><span class="s1">is_server_type_known</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">readable_servers</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;List of readable Servers.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">s </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_descriptions</span><span class="s4">.</span><span class="s1">values</span><span class="s4">() </span><span class="s3">if </span><span class="s1">s</span><span class="s4">.</span><span class="s1">is_readable</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">common_wire_version</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Minimum of all servers' max wire versions, or None.&quot;&quot;&quot;</span>
+        <span class="s1">servers </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">known_servers</span>
+        <span class="s3">if </span><span class="s1">servers</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">min</span><span class="s4">(</span><span class="s1">s</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">known_servers</span><span class="s4">)</span>
+
+        <span class="s3">return None</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">heartbeat_frequency</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings</span><span class="s4">.</span><span class="s1">heartbeat_frequency</span>
+
+    <span class="s3">def </span><span class="s1">apply_selector</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">address</span><span class="s4">):</span>
+
+        <span class="s3">def </span><span class="s1">apply_local_threshold</span><span class="s4">(</span><span class="s1">selection</span><span class="s4">):</span>
+            <span class="s3">if not </span><span class="s1">selection</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s4">[]</span>
+
+            <span class="s1">settings </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings</span>
+
+            <span class="s0"># Round trip time in seconds.</span>
+            <span class="s1">fastest </span><span class="s4">= </span><span class="s1">min</span><span class="s4">(</span>
+                <span class="s1">s</span><span class="s4">.</span><span class="s1">round_trip_time </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">server_descriptions</span><span class="s4">)</span>
+            <span class="s1">threshold </span><span class="s4">= </span><span class="s1">settings</span><span class="s4">.</span><span class="s1">local_threshold_ms </span><span class="s4">/ </span><span class="s6">1000.0</span>
+            <span class="s3">return </span><span class="s4">[</span><span class="s1">s </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">server_descriptions</span>
+                    <span class="s3">if </span><span class="s4">(</span><span class="s1">s</span><span class="s4">.</span><span class="s1">round_trip_time </span><span class="s4">- </span><span class="s1">fastest</span><span class="s4">) &lt;= </span><span class="s1">threshold</span><span class="s4">]</span>
+
+        <span class="s3">if </span><span class="s1">getattr</span><span class="s4">(</span><span class="s1">selector</span><span class="s4">, </span><span class="s5">'min_wire_version'</span><span class="s4">, </span><span class="s6">0</span><span class="s4">):</span>
+            <span class="s1">common_wv </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">common_wire_version</span>
+            <span class="s3">if </span><span class="s1">common_wv </span><span class="s3">and </span><span class="s1">common_wv </span><span class="s4">&lt; </span><span class="s1">selector</span><span class="s4">.</span><span class="s1">min_wire_version</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                    <span class="s5">&quot;%s requires min wire version %d, but topology's min&quot;</span>
+                    <span class="s5">&quot; wire version is %d&quot; </span><span class="s4">% (</span><span class="s1">selector</span><span class="s4">,</span>
+                                             <span class="s1">selector</span><span class="s4">.</span><span class="s1">min_wire_version</span><span class="s4">,</span>
+                                             <span class="s1">common_wv</span><span class="s4">))</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span><span class="s4">:</span>
+            <span class="s0"># Ignore the selector.</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">known_servers</span>
+        <span class="s3">elif </span><span class="s1">address</span><span class="s4">:</span>
+            <span class="s1">description </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">server_descriptions</span><span class="s4">().</span><span class="s1">get</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s4">[</span><span class="s1">description</span><span class="s4">] </span><span class="s3">if </span><span class="s1">description </span><span class="s3">else </span><span class="s4">[]</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Sharded</span><span class="s4">:</span>
+            <span class="s0"># Ignore the read preference, but apply localThresholdMS.</span>
+            <span class="s3">return </span><span class="s1">apply_local_threshold</span><span class="s4">(</span>
+                <span class="s1">Selection</span><span class="s4">.</span><span class="s1">from_topology_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">))</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">apply_local_threshold</span><span class="s4">(</span>
+                <span class="s1">selector</span><span class="s4">(</span><span class="s1">Selection</span><span class="s4">.</span><span class="s1">from_topology_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)))</span>
+
+    <span class="s3">def </span><span class="s1">has_readable_server</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Does this topology have any readable servers available matching the 
+        given read preference? 
+ 
+        :Parameters: 
+          - `read_preference`: an instance of a read preference from 
+            :mod:`~pymongo.read_preferences`. Defaults to 
+            :attr:`~pymongo.read_preferences.ReadPreference.PRIMARY`. 
+ 
+        .. note:: When connected directly to a single server this method 
+          always returns ``True``. 
+ 
+        .. versionadded:: 3.4 
+        &quot;&quot;&quot;</span>
+        <span class="s1">common</span><span class="s4">.</span><span class="s1">validate_read_preference</span><span class="s4">(</span><span class="s5">&quot;read_preference&quot;</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">any</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">apply_selector</span><span class="s4">(</span><span class="s1">read_preference</span><span class="s4">, </span><span class="s3">None</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">has_writable_server</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Does this topology have a writable server available? 
+ 
+        .. note:: When connected directly to a single server this method 
+          always returns ``True``. 
+ 
+        .. versionadded:: 3.4 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">has_readable_server</span><span class="s4">(</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">)</span>
+
+
+<span class="s0"># If topology type is Unknown and we receive an ismaster response, what should</span>
+<span class="s0"># the new topology type be?</span>
+<span class="s1">_SERVER_TYPE_TO_TOPOLOGY_TYPE </span><span class="s4">= {</span>
+    <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span><span class="s4">: </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Sharded</span><span class="s4">,</span>
+    <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSPrimary</span><span class="s4">: </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetWithPrimary</span><span class="s4">,</span>
+    <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSSecondary</span><span class="s4">: </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span><span class="s4">,</span>
+    <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSArbiter</span><span class="s4">: </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span><span class="s4">,</span>
+    <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSOther</span><span class="s4">: </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span><span class="s4">,</span>
+<span class="s4">}</span>
+
+
+<span class="s3">def </span><span class="s1">updated_topology_description</span><span class="s4">(</span><span class="s1">topology_description</span><span class="s4">, </span><span class="s1">server_description</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Return an updated copy of a TopologyDescription. 
+ 
+    :Parameters: 
+      - `topology_description`: the current TopologyDescription 
+      - `server_description`: a new ServerDescription that resulted from 
+        an ismaster call 
+ 
+    Called after attempting (successfully or not) to call ismaster on the 
+    server at server_description.address. Does not modify topology_description. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">address </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span>
+
+    <span class="s0"># These values will be updated, if necessary, to form the new</span>
+    <span class="s0"># TopologyDescription.</span>
+    <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">topology_description</span><span class="s4">.</span><span class="s1">topology_type</span>
+    <span class="s1">set_name </span><span class="s4">= </span><span class="s1">topology_description</span><span class="s4">.</span><span class="s1">replica_set_name</span>
+    <span class="s1">max_set_version </span><span class="s4">= </span><span class="s1">topology_description</span><span class="s4">.</span><span class="s1">max_set_version</span>
+    <span class="s1">max_election_id </span><span class="s4">= </span><span class="s1">topology_description</span><span class="s4">.</span><span class="s1">max_election_id</span>
+    <span class="s1">server_type </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">server_type</span>
+
+    <span class="s0"># Don't mutate the original dict of server descriptions; copy it.</span>
+    <span class="s1">sds </span><span class="s4">= </span><span class="s1">topology_description</span><span class="s4">.</span><span class="s1">server_descriptions</span><span class="s4">()</span>
+
+    <span class="s0"># Replace this server's description with the new one.</span>
+    <span class="s1">sds</span><span class="s4">[</span><span class="s1">address</span><span class="s4">] = </span><span class="s1">server_description</span>
+
+    <span class="s3">if </span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span><span class="s4">:</span>
+        <span class="s0"># Single type never changes.</span>
+        <span class="s3">return </span><span class="s1">TopologyDescription</span><span class="s4">(</span>
+            <span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span><span class="s4">,</span>
+            <span class="s1">sds</span><span class="s4">,</span>
+            <span class="s1">set_name</span><span class="s4">,</span>
+            <span class="s1">max_set_version</span><span class="s4">,</span>
+            <span class="s1">max_election_id</span><span class="s4">,</span>
+            <span class="s1">topology_description</span><span class="s4">.</span><span class="s1">_topology_settings</span><span class="s4">)</span>
+
+    <span class="s3">if </span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Unknown</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">server_type </span><span class="s4">== </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Standalone</span><span class="s4">:</span>
+            <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+
+        <span class="s3">elif </span><span class="s1">server_type </span><span class="s3">not in </span><span class="s4">(</span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Unknown</span><span class="s4">, </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSGhost</span><span class="s4">):</span>
+            <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">_SERVER_TYPE_TO_TOPOLOGY_TYPE</span><span class="s4">[</span><span class="s1">server_type</span><span class="s4">]</span>
+
+    <span class="s3">if </span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Sharded</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">server_type </span><span class="s3">not in </span><span class="s4">(</span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span><span class="s4">, </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Unknown</span><span class="s4">):</span>
+            <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">elif </span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">server_type </span><span class="s3">in </span><span class="s4">(</span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Standalone</span><span class="s4">, </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span><span class="s4">):</span>
+            <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+
+        <span class="s3">elif </span><span class="s1">server_type </span><span class="s4">== </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSPrimary</span><span class="s4">:</span>
+            <span class="s4">(</span><span class="s1">topology_type</span><span class="s4">,</span>
+             <span class="s1">set_name</span><span class="s4">,</span>
+             <span class="s1">max_set_version</span><span class="s4">,</span>
+             <span class="s1">max_election_id</span><span class="s4">) = </span><span class="s1">_update_rs_from_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">,</span>
+                                                        <span class="s1">set_name</span><span class="s4">,</span>
+                                                        <span class="s1">server_description</span><span class="s4">,</span>
+                                                        <span class="s1">max_set_version</span><span class="s4">,</span>
+                                                        <span class="s1">max_election_id</span><span class="s4">)</span>
+
+        <span class="s3">elif </span><span class="s1">server_type </span><span class="s3">in </span><span class="s4">(</span>
+                <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSSecondary</span><span class="s4">,</span>
+                <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSArbiter</span><span class="s4">,</span>
+                <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSOther</span><span class="s4">):</span>
+            <span class="s1">topology_type</span><span class="s4">, </span><span class="s1">set_name </span><span class="s4">= </span><span class="s1">_update_rs_no_primary_from_member</span><span class="s4">(</span>
+                <span class="s1">sds</span><span class="s4">, </span><span class="s1">set_name</span><span class="s4">, </span><span class="s1">server_description</span><span class="s4">)</span>
+
+    <span class="s3">elif </span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetWithPrimary</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">server_type </span><span class="s3">in </span><span class="s4">(</span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Standalone</span><span class="s4">, </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span><span class="s4">):</span>
+            <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">)</span>
+
+        <span class="s3">elif </span><span class="s1">server_type </span><span class="s4">== </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSPrimary</span><span class="s4">:</span>
+            <span class="s4">(</span><span class="s1">topology_type</span><span class="s4">,</span>
+             <span class="s1">set_name</span><span class="s4">,</span>
+             <span class="s1">max_set_version</span><span class="s4">,</span>
+             <span class="s1">max_election_id</span><span class="s4">) = </span><span class="s1">_update_rs_from_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">,</span>
+                                                        <span class="s1">set_name</span><span class="s4">,</span>
+                                                        <span class="s1">server_description</span><span class="s4">,</span>
+                                                        <span class="s1">max_set_version</span><span class="s4">,</span>
+                                                        <span class="s1">max_election_id</span><span class="s4">)</span>
+
+        <span class="s3">elif </span><span class="s1">server_type </span><span class="s3">in </span><span class="s4">(</span>
+                <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSSecondary</span><span class="s4">,</span>
+                <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSArbiter</span><span class="s4">,</span>
+                <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSOther</span><span class="s4">):</span>
+            <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">_update_rs_with_primary_from_member</span><span class="s4">(</span>
+                <span class="s1">sds</span><span class="s4">, </span><span class="s1">set_name</span><span class="s4">, </span><span class="s1">server_description</span><span class="s4">)</span>
+
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># Server type is Unknown or RSGhost: did we just lose the primary?</span>
+            <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">)</span>
+
+    <span class="s0"># Return updated copy.</span>
+    <span class="s3">return </span><span class="s1">TopologyDescription</span><span class="s4">(</span><span class="s1">topology_type</span><span class="s4">,</span>
+                               <span class="s1">sds</span><span class="s4">,</span>
+                               <span class="s1">set_name</span><span class="s4">,</span>
+                               <span class="s1">max_set_version</span><span class="s4">,</span>
+                               <span class="s1">max_election_id</span><span class="s4">,</span>
+                               <span class="s1">topology_description</span><span class="s4">.</span><span class="s1">_topology_settings</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_update_rs_from_primary</span><span class="s4">(</span>
+        <span class="s1">sds</span><span class="s4">,</span>
+        <span class="s1">replica_set_name</span><span class="s4">,</span>
+        <span class="s1">server_description</span><span class="s4">,</span>
+        <span class="s1">max_set_version</span><span class="s4">,</span>
+        <span class="s1">max_election_id</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Update topology description from a primary's ismaster response. 
+ 
+    Pass in a dict of ServerDescriptions, current replica set name, the 
+    ServerDescription we are processing, and the TopologyDescription's 
+    max_set_version and max_election_id if any. 
+ 
+    Returns (new topology type, new replica_set_name, new max_set_version, 
+    new max_election_id). 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">replica_set_name </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s1">replica_set_name </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">replica_set_name</span>
+
+    <span class="s3">elif </span><span class="s1">replica_set_name </span><span class="s4">!= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">replica_set_name</span><span class="s4">:</span>
+        <span class="s0"># We found a primary but it doesn't have the replica_set_name</span>
+        <span class="s0"># provided by the user.</span>
+        <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">),</span>
+                <span class="s1">replica_set_name</span><span class="s4">,</span>
+                <span class="s1">max_set_version</span><span class="s4">,</span>
+                <span class="s1">max_election_id</span><span class="s4">)</span>
+
+    <span class="s1">max_election_tuple </span><span class="s4">= </span><span class="s1">max_set_version</span><span class="s4">, </span><span class="s1">max_election_id</span>
+    <span class="s3">if None not in </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">election_tuple</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s4">(</span><span class="s3">None not in </span><span class="s1">max_election_tuple </span><span class="s3">and</span>
+                <span class="s1">max_election_tuple </span><span class="s4">&gt; </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">election_tuple</span><span class="s4">):</span>
+
+            <span class="s0"># Stale primary, set to type Unknown.</span>
+            <span class="s1">address </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span>
+            <span class="s1">sds</span><span class="s4">[</span><span class="s1">address</span><span class="s4">] = </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">),</span>
+                    <span class="s1">replica_set_name</span><span class="s4">,</span>
+                    <span class="s1">max_set_version</span><span class="s4">,</span>
+                    <span class="s1">max_election_id</span><span class="s4">)</span>
+
+        <span class="s1">max_election_id </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">election_id</span>
+
+    <span class="s3">if </span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">set_version </span><span class="s3">is not None and</span>
+        <span class="s4">(</span><span class="s1">max_set_version </span><span class="s3">is None or</span>
+            <span class="s1">server_description</span><span class="s4">.</span><span class="s1">set_version </span><span class="s4">&gt; </span><span class="s1">max_set_version</span><span class="s4">)):</span>
+
+        <span class="s1">max_set_version </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">set_version</span>
+
+    <span class="s0"># We've heard from the primary. Is it the same primary as before?</span>
+    <span class="s3">for </span><span class="s1">server </span><span class="s3">in </span><span class="s1">sds</span><span class="s4">.</span><span class="s1">values</span><span class="s4">():</span>
+        <span class="s3">if </span><span class="s4">(</span><span class="s1">server</span><span class="s4">.</span><span class="s1">server_type </span><span class="s3">is </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSPrimary</span>
+                <span class="s3">and </span><span class="s1">server</span><span class="s4">.</span><span class="s1">address </span><span class="s4">!= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">):</span>
+
+            <span class="s0"># Reset old primary's type to Unknown.</span>
+            <span class="s1">sds</span><span class="s4">[</span><span class="s1">server</span><span class="s4">.</span><span class="s1">address</span><span class="s4">] = </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">server</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+
+            <span class="s0"># There can be only one prior primary.</span>
+            <span class="s3">break</span>
+
+    <span class="s0"># Discover new hosts from this primary's response.</span>
+    <span class="s3">for </span><span class="s1">new_address </span><span class="s3">in </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">all_hosts</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">new_address </span><span class="s3">not in </span><span class="s1">sds</span><span class="s4">:</span>
+            <span class="s1">sds</span><span class="s4">[</span><span class="s1">new_address</span><span class="s4">] = </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">new_address</span><span class="s4">)</span>
+
+    <span class="s0"># Remove hosts not in the response.</span>
+    <span class="s3">for </span><span class="s1">addr </span><span class="s3">in </span><span class="s1">set</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">) - </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">all_hosts</span><span class="s4">:</span>
+        <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">addr</span><span class="s4">)</span>
+
+    <span class="s0"># If the host list differs from the seed list, we may not have a primary</span>
+    <span class="s0"># after all.</span>
+    <span class="s3">return </span><span class="s4">(</span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">),</span>
+            <span class="s1">replica_set_name</span><span class="s4">,</span>
+            <span class="s1">max_set_version</span><span class="s4">,</span>
+            <span class="s1">max_election_id</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_update_rs_with_primary_from_member</span><span class="s4">(</span>
+        <span class="s1">sds</span><span class="s4">,</span>
+        <span class="s1">replica_set_name</span><span class="s4">,</span>
+        <span class="s1">server_description</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;RS with known primary. Process a response from a non-primary. 
+ 
+    Pass in a dict of ServerDescriptions, current replica set name, and the 
+    ServerDescription we are processing. 
+ 
+    Returns new topology type. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">assert </span><span class="s1">replica_set_name </span><span class="s3">is not None</span>
+
+    <span class="s3">if </span><span class="s1">replica_set_name </span><span class="s4">!= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">replica_set_name</span><span class="s4">:</span>
+        <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+    <span class="s3">elif </span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">me </span><span class="s3">and</span>
+          <span class="s1">server_description</span><span class="s4">.</span><span class="s1">address </span><span class="s4">!= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">me</span><span class="s4">):</span>
+        <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s0"># Had this member been the primary?</span>
+    <span class="s3">return </span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_update_rs_no_primary_from_member</span><span class="s4">(</span>
+        <span class="s1">sds</span><span class="s4">,</span>
+        <span class="s1">replica_set_name</span><span class="s4">,</span>
+        <span class="s1">server_description</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;RS without known primary. Update from a non-primary's response. 
+ 
+    Pass in a dict of ServerDescriptions, current replica set name, and the 
+    ServerDescription we are processing. 
+ 
+    Returns (new topology type, new replica_set_name). 
+    &quot;&quot;&quot;</span>
+    <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span>
+    <span class="s3">if </span><span class="s1">replica_set_name </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s1">replica_set_name </span><span class="s4">= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">replica_set_name</span>
+
+    <span class="s3">elif </span><span class="s1">replica_set_name </span><span class="s4">!= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">replica_set_name</span><span class="s4">:</span>
+        <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">topology_type</span><span class="s4">, </span><span class="s1">replica_set_name</span>
+
+    <span class="s0"># This isn't the primary's response, so don't remove any servers</span>
+    <span class="s0"># it doesn't report. Only add new servers.</span>
+    <span class="s3">for </span><span class="s1">address </span><span class="s3">in </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">all_hosts</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">address </span><span class="s3">not in </span><span class="s1">sds</span><span class="s4">:</span>
+            <span class="s1">sds</span><span class="s4">[</span><span class="s1">address</span><span class="s4">] = </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">if </span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">me </span><span class="s3">and</span>
+            <span class="s1">server_description</span><span class="s4">.</span><span class="s1">address </span><span class="s4">!= </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">me</span><span class="s4">):</span>
+        <span class="s1">sds</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">return </span><span class="s1">topology_type</span><span class="s4">, </span><span class="s1">replica_set_name</span>
+
+
+<span class="s3">def </span><span class="s1">_check_has_primary</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Current topology type is ReplicaSetWithPrimary. Is primary still known? 
+ 
+    Pass in a dict of ServerDescriptions. 
+ 
+    Returns new topology type. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">sds</span><span class="s4">.</span><span class="s1">values</span><span class="s4">():</span>
+        <span class="s3">if </span><span class="s1">s</span><span class="s4">.</span><span class="s1">server_type </span><span class="s4">== </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSPrimary</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetWithPrimary</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span>
+</pre>
+</body>
+</html>

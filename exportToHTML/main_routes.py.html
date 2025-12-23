@@ -1,0 +1,57 @@
+<html>
+<head>
+<title>main_routes.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+main_routes.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># TODO: Importation des dépendances</span>
+<span class="s2">from </span><span class="s1">flask </span><span class="s2">import </span><span class="s1">Blueprint</span><span class="s3">, </span><span class="s1">render_template</span><span class="s3">, </span><span class="s1">redirect</span><span class="s3">, </span><span class="s1">url_for</span><span class="s3">, </span><span class="s1">flash</span>
+<span class="s2">from </span><span class="s1">app</span><span class="s3">.</span><span class="s1">forms</span><span class="s3">.</span><span class="s1">contact_forms </span><span class="s2">import </span><span class="s1">ContactForm</span>
+<span class="s2">from </span><span class="s1">app</span><span class="s3">.</span><span class="s1">forms</span><span class="s3">.</span><span class="s1">auth_forms </span><span class="s2">import </span><span class="s1">LoginForm</span>
+<span class="s2">from </span><span class="s1">app</span><span class="s3">.</span><span class="s1">utils</span><span class="s3">.</span><span class="s1">decorators </span><span class="s2">import </span><span class="s1">roles_required</span>
+
+
+<span class="s1">main_bp </span><span class="s3">= </span><span class="s1">Blueprint</span><span class="s3">(</span><span class="s4">'main'</span><span class="s3">, </span><span class="s1">__name__</span><span class="s3">)</span>
+
+<span class="s3">@</span><span class="s1">main_bp</span><span class="s3">.</span><span class="s1">route</span><span class="s3">(</span><span class="s4">'/'</span><span class="s3">)</span>
+<span class="s2">def </span><span class="s1">index</span><span class="s3">():</span>
+    <span class="s2">return </span><span class="s1">render_template</span><span class="s3">(</span><span class="s4">'index.html'</span><span class="s3">)</span>
+
+<span class="s3">@</span><span class="s1">main_bp</span><span class="s3">.</span><span class="s1">route</span><span class="s3">(</span><span class="s4">'/about'</span><span class="s3">)</span>
+<span class="s2">def </span><span class="s1">about</span><span class="s3">():</span>
+    <span class="s2">return </span><span class="s1">render_template</span><span class="s3">(</span><span class="s4">'about.html'</span><span class="s3">)</span>
+
+<span class="s3">@</span><span class="s1">main_bp</span><span class="s3">.</span><span class="s1">route</span><span class="s3">(</span><span class="s4">'/contact'</span><span class="s3">)</span>
+<span class="s2">def </span><span class="s1">contact</span><span class="s3">():</span>
+    <span class="s1">form </span><span class="s3">= </span><span class="s1">ContactForm</span><span class="s3">()</span>
+    <span class="s2">return </span><span class="s1">render_template</span><span class="s3">(</span><span class="s4">&quot;contact.html&quot;</span><span class="s3">, </span><span class="s1">form</span><span class="s3">=</span><span class="s1">form</span><span class="s3">)</span>
+
+<span class="s3">@</span><span class="s1">main_bp</span><span class="s3">.</span><span class="s1">route</span><span class="s3">(</span><span class="s4">&quot;/login&quot;</span><span class="s3">)</span>
+<span class="s2">def </span><span class="s1">login</span><span class="s3">():</span>
+    <span class="s1">form </span><span class="s3">= </span><span class="s1">LoginForm</span><span class="s3">()</span>
+    <span class="s2">return </span><span class="s1">render_template</span><span class="s3">(</span><span class="s4">&quot;auth/login.html&quot;</span><span class="s3">, </span><span class="s1">form</span><span class="s3">=</span><span class="s1">form</span><span class="s3">)</span>
+
+<span class="s0"># @main_bp.route(&quot;/admin_dash&quot;)</span>
+<span class="s0"># @roles_required(&quot;admin&quot;)</span>
+<span class="s0"># def admin_dash():</span>
+<span class="s0">#     return render_template(&quot;dash/admin_dash.html&quot;)</span>
+
+
+<span class="s0"># @main_bp.route(&quot;/animal_click&quot;, methods=[&quot;GET&quot;, &quot;POST&quot;])</span>
+<span class="s0"># @roles_required(&quot;admin&quot;)</span>
+<span class="s0"># def animal_click():</span>
+<span class="s0">#     return render_template(&quot;/animal_click.html&quot;)</span></pre>
+</body>
+</html>

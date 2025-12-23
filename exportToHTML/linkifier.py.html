@@ -1,0 +1,656 @@
+<html>
+<head>
+<title>linkifier.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #7a7e85;}
+.s4 { color: #6aab73;}
+.s5 { color: #5f826b; font-style: italic;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+linkifier.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">re</span>
+
+<span class="s0">from </span><span class="s1">urllib</span><span class="s2">.</span><span class="s1">parse </span><span class="s0">import </span><span class="s1">quote</span>
+
+<span class="s0">from </span><span class="s1">bleach </span><span class="s0">import </span><span class="s1">callbacks </span><span class="s0">as </span><span class="s1">linkify_callbacks</span>
+<span class="s0">from </span><span class="s1">bleach </span><span class="s0">import </span><span class="s1">html5lib_shim</span>
+
+
+<span class="s3">#: List of default callbacks</span>
+<span class="s1">DEFAULT_CALLBACKS </span><span class="s2">= [</span><span class="s1">linkify_callbacks</span><span class="s2">.</span><span class="s1">nofollow</span><span class="s2">]</span>
+
+
+<span class="s1">TLDS </span><span class="s2">= </span><span class="s4">&quot;&quot;&quot;ac ad ae aero af ag ai al am an ao aq ar arpa as asia at au aw ax az 
+       ba bb bd be bf bg bh bi biz bj bm bn bo br bs bt bv bw by bz ca cat 
+       cc cd cf cg ch ci ck cl cm cn co com coop cr cu cv cx cy cz de dj dk 
+       dm do dz ec edu ee eg er es et eu fi fj fk fm fo fr ga gb gd ge gf gg 
+       gh gi gl gm gn gov gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il 
+       im in info int io iq ir is it je jm jo jobs jp ke kg kh ki km kn kp 
+       kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mg mh mil mk 
+       ml mm mn mo mobi mp mq mr ms mt mu museum mv mw mx my mz na name nc ne 
+       net nf ng ni nl no np nr nu nz om org pa pe pf pg ph pk pl pm pn post 
+       pr pro ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl 
+       sm sn so sr ss st su sv sx sy sz tc td tel tf tg th tj tk tl tm tn to 
+       tp tr travel tt tv tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws 
+       xn xxx ye yt yu za zm zw&quot;&quot;&quot;</span><span class="s2">.</span><span class="s1">split</span><span class="s2">()</span>
+
+<span class="s3"># Make sure that .com doesn't get matched by .co first</span>
+<span class="s1">TLDS</span><span class="s2">.</span><span class="s1">reverse</span><span class="s2">()</span>
+
+
+<span class="s0">def </span><span class="s1">build_url_re</span><span class="s2">(</span><span class="s1">tlds</span><span class="s2">=</span><span class="s1">TLDS</span><span class="s2">, </span><span class="s1">protocols</span><span class="s2">=</span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">allowed_protocols</span><span class="s2">):</span>
+    <span class="s5">&quot;&quot;&quot;Builds the url regex used by linkifier 
+ 
+    If you want a different set of tlds or allowed protocols, pass those in 
+    and stomp on the existing ``url_re``:: 
+ 
+        from bleach import linkifier 
+ 
+        my_url_re = linkifier.build_url_re(my_tlds_list, my_protocols) 
+ 
+        linker = LinkifyFilter(url_re=my_url_re) 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s0">return </span><span class="s1">re</span><span class="s2">.</span><span class="s1">compile</span><span class="s2">(</span>
+        <span class="s4">r&quot;&quot;&quot;\(*  # Match any opening parentheses. 
+        \b(?&lt;![@.])(?:(?:{0}):/{{0,3}}(?:(?:\w+:)?\w+@)?)?  # http:// 
+        ([\w-]+\.)+(?:{1})(?:\:[0-9]+)?(?!\.\w)\b   # xx.yy.tld(:##)? 
+        (?:[/?][^\s\{{\}}\|\\\^`&lt;&gt;&quot;]*)? 
+            # /path/zz (excluding &quot;unsafe&quot; chars from RFC 3986, 
+            # except for # and ~, which happen in practice) 
+        &quot;&quot;&quot;</span><span class="s2">.</span><span class="s1">format</span><span class="s2">(</span>
+            <span class="s4">&quot;|&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">protocols</span><span class="s2">)), </span><span class="s4">&quot;|&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">tlds</span><span class="s2">))</span>
+        <span class="s2">),</span>
+        <span class="s1">re</span><span class="s2">.</span><span class="s1">IGNORECASE </span><span class="s2">| </span><span class="s1">re</span><span class="s2">.</span><span class="s1">VERBOSE </span><span class="s2">| </span><span class="s1">re</span><span class="s2">.</span><span class="s1">UNICODE</span><span class="s2">,</span>
+    <span class="s2">)</span>
+
+
+<span class="s1">URL_RE </span><span class="s2">= </span><span class="s1">build_url_re</span><span class="s2">()</span>
+
+
+<span class="s1">PROTO_RE </span><span class="s2">= </span><span class="s1">re</span><span class="s2">.</span><span class="s1">compile</span><span class="s2">(</span><span class="s4">r&quot;^[\w-]+:/{0,3}&quot;</span><span class="s2">, </span><span class="s1">re</span><span class="s2">.</span><span class="s1">IGNORECASE</span><span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">build_email_re</span><span class="s2">(</span><span class="s1">tlds</span><span class="s2">=</span><span class="s1">TLDS</span><span class="s2">):</span>
+    <span class="s5">&quot;&quot;&quot;Builds the email regex used by linkifier 
+ 
+    If you want a different set of tlds, pass those in and stomp on the existing ``email_re``:: 
+ 
+        from bleach import linkifier 
+ 
+        my_email_re = linkifier.build_email_re(my_tlds_list) 
+ 
+        linker = LinkifyFilter(email_re=my_url_re) 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s3"># open and closing braces doubled below for format string</span>
+    <span class="s0">return </span><span class="s1">re</span><span class="s2">.</span><span class="s1">compile</span><span class="s2">(</span>
+        <span class="s4">r&quot;&quot;&quot;(?&lt;!//) 
+        (([-!#$%&amp;'*+/=?^_`{{}}|~0-9A-Z]+ 
+            (\.[-!#$%&amp;'*+/=?^_`{{}}|~0-9A-Z]+)*  # dot-atom 
+        |^&quot;([\001-\010\013\014\016-\037!#-\[\]-\177] 
+            |\\[\001-\011\013\014\016-\177])*&quot;  # quoted-string 
+        )@(?:[A-Z0-9](?:[A-Z0-9-]{{0,61}}[A-Z0-9])?\.)+(?:{0}))  # domain 
+        &quot;&quot;&quot;</span><span class="s2">.</span><span class="s1">format</span><span class="s2">(</span>
+            <span class="s4">&quot;|&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">tlds</span><span class="s2">)</span>
+        <span class="s2">),</span>
+        <span class="s1">re</span><span class="s2">.</span><span class="s1">IGNORECASE </span><span class="s2">| </span><span class="s1">re</span><span class="s2">.</span><span class="s1">MULTILINE </span><span class="s2">| </span><span class="s1">re</span><span class="s2">.</span><span class="s1">VERBOSE</span><span class="s2">,</span>
+    <span class="s2">)</span>
+
+
+<span class="s1">EMAIL_RE </span><span class="s2">= </span><span class="s1">build_email_re</span><span class="s2">()</span>
+
+
+<span class="s0">class </span><span class="s1">Linker</span><span class="s2">:</span>
+    <span class="s5">&quot;&quot;&quot;Convert URL-like strings in an HTML fragment to links 
+ 
+    This function converts strings that look like URLs, domain names and email 
+    addresses in text that may be an HTML fragment to links, while preserving: 
+ 
+    1. links already in the string 
+    2. urls found in attributes 
+    3. email addresses 
+ 
+    linkify does a best-effort approach and tries to recover from bad 
+    situations due to crazy text. 
+ 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span>
+        <span class="s1">self</span><span class="s2">,</span>
+        <span class="s1">callbacks</span><span class="s2">=</span><span class="s1">DEFAULT_CALLBACKS</span><span class="s2">,</span>
+        <span class="s1">skip_tags</span><span class="s2">=</span><span class="s0">None</span><span class="s2">,</span>
+        <span class="s1">parse_email</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+        <span class="s1">url_re</span><span class="s2">=</span><span class="s1">URL_RE</span><span class="s2">,</span>
+        <span class="s1">email_re</span><span class="s2">=</span><span class="s1">EMAIL_RE</span><span class="s2">,</span>
+        <span class="s1">recognized_tags</span><span class="s2">=</span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">HTML_TAGS</span><span class="s2">,</span>
+    <span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Creates a Linker instance 
+ 
+        :arg list callbacks: list of callbacks to run when adjusting tag attributes; 
+            defaults to ``bleach.linkifier.DEFAULT_CALLBACKS`` 
+ 
+        :arg set skip_tags: set of tags that you don't want to linkify the 
+            contents of; for example, you could set this to ``{'pre'}`` to skip 
+            linkifying contents of ``pre`` tags; ``None`` means you don't 
+            want linkify to skip any tags 
+ 
+        :arg bool parse_email: whether or not to linkify email addresses 
+ 
+        :arg url_re: url matching regex 
+ 
+        :arg email_re: email matching regex 
+ 
+        :arg set recognized_tags: the set of tags that linkify knows about; 
+            everything else gets escaped 
+ 
+        :returns: linkified text as unicode 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">callbacks </span><span class="s2">= </span><span class="s1">callbacks</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">skip_tags </span><span class="s2">= </span><span class="s1">skip_tags</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">parse_email </span><span class="s2">= </span><span class="s1">parse_email</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">url_re </span><span class="s2">= </span><span class="s1">url_re</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">email_re </span><span class="s2">= </span><span class="s1">email_re</span>
+
+        <span class="s3"># Create a parser/tokenizer that allows all HTML tags and escapes</span>
+        <span class="s3"># anything not in that list.</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">parser </span><span class="s2">= </span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">BleachHTMLParser</span><span class="s2">(</span>
+            <span class="s1">tags</span><span class="s2">=</span><span class="s1">frozenset</span><span class="s2">(</span><span class="s1">recognized_tags</span><span class="s2">),</span>
+            <span class="s1">strip</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+            <span class="s1">consume_entities</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+            <span class="s1">namespaceHTMLElements</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+        <span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">walker </span><span class="s2">= </span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">getTreeWalker</span><span class="s2">(</span><span class="s4">&quot;etree&quot;</span><span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">serializer </span><span class="s2">= </span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">BleachHTMLSerializer</span><span class="s2">(</span>
+            <span class="s1">quote_attr_values</span><span class="s2">=</span><span class="s4">&quot;always&quot;</span><span class="s2">,</span>
+            <span class="s1">omit_optional_tags</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+            <span class="s3"># We want to leave entities as they are without escaping or</span>
+            <span class="s3"># resolving or expanding</span>
+            <span class="s1">resolve_entities</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+            <span class="s3"># linkify does not sanitize</span>
+            <span class="s1">sanitize</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+            <span class="s3"># linkify preserves attr order</span>
+            <span class="s1">alphabetical_attributes</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+        <span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">linkify</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">text</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Linkify specified text 
+ 
+        :arg str text: the text to add links to 
+ 
+        :returns: linkified text as unicode 
+ 
+        :raises TypeError: if ``text`` is not a text type 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s0">if not </span><span class="s1">isinstance</span><span class="s2">(</span><span class="s1">text</span><span class="s2">, </span><span class="s1">str</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">TypeError</span><span class="s2">(</span><span class="s4">&quot;argument must be of text type&quot;</span><span class="s2">)</span>
+
+        <span class="s0">if not </span><span class="s1">text</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s4">&quot;&quot;</span>
+
+        <span class="s1">dom </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">parser</span><span class="s2">.</span><span class="s1">parseFragment</span><span class="s2">(</span><span class="s1">text</span><span class="s2">)</span>
+        <span class="s1">filtered </span><span class="s2">= </span><span class="s1">LinkifyFilter</span><span class="s2">(</span>
+            <span class="s1">source</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">walker</span><span class="s2">(</span><span class="s1">dom</span><span class="s2">),</span>
+            <span class="s1">callbacks</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">callbacks</span><span class="s2">,</span>
+            <span class="s1">skip_tags</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">skip_tags</span><span class="s2">,</span>
+            <span class="s1">parse_email</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">parse_email</span><span class="s2">,</span>
+            <span class="s1">url_re</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">url_re</span><span class="s2">,</span>
+            <span class="s1">email_re</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">email_re</span><span class="s2">,</span>
+        <span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">serializer</span><span class="s2">.</span><span class="s1">render</span><span class="s2">(</span><span class="s1">filtered</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">LinkifyFilter</span><span class="s2">(</span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">Filter</span><span class="s2">):</span>
+    <span class="s5">&quot;&quot;&quot;html5lib filter that linkifies text 
+ 
+    This will do the following: 
+ 
+    * convert email addresses into links 
+    * convert urls into links 
+    * edit existing links by running them through callbacks--the default is to 
+      add a ``rel=&quot;nofollow&quot;`` 
+ 
+    This filter can be used anywhere html5lib filters can be used. 
+ 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span>
+        <span class="s1">self</span><span class="s2">,</span>
+        <span class="s1">source</span><span class="s2">,</span>
+        <span class="s1">callbacks</span><span class="s2">=</span><span class="s1">DEFAULT_CALLBACKS</span><span class="s2">,</span>
+        <span class="s1">skip_tags</span><span class="s2">=</span><span class="s0">None</span><span class="s2">,</span>
+        <span class="s1">parse_email</span><span class="s2">=</span><span class="s0">False</span><span class="s2">,</span>
+        <span class="s1">url_re</span><span class="s2">=</span><span class="s1">URL_RE</span><span class="s2">,</span>
+        <span class="s1">email_re</span><span class="s2">=</span><span class="s1">EMAIL_RE</span><span class="s2">,</span>
+    <span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Creates a LinkifyFilter instance 
+ 
+        :arg source: stream as an html5lib TreeWalker 
+ 
+        :arg list callbacks: list of callbacks to run when adjusting tag attributes; 
+            defaults to ``bleach.linkifier.DEFAULT_CALLBACKS`` 
+ 
+        :arg set skip_tags: set of tags that you don't want to linkify the 
+            contents of; for example, you could set this to ``{'pre'}`` to skip 
+            linkifying contents of ``pre`` tags 
+ 
+        :arg bool parse_email: whether or not to linkify email addresses 
+ 
+        :arg url_re: url matching regex 
+ 
+        :arg email_re: email matching regex 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">super</span><span class="s2">().</span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">source</span><span class="s2">)</span>
+
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">callbacks </span><span class="s2">= </span><span class="s1">callbacks </span><span class="s0">or </span><span class="s2">[]</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">skip_tags </span><span class="s2">= </span><span class="s1">skip_tags </span><span class="s0">or </span><span class="s2">{}</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">parse_email </span><span class="s2">= </span><span class="s1">parse_email</span>
+
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">url_re </span><span class="s2">= </span><span class="s1">url_re</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">email_re </span><span class="s2">= </span><span class="s1">email_re</span>
+
+    <span class="s0">def </span><span class="s1">apply_callbacks</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">attrs</span><span class="s2">, </span><span class="s1">is_new</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Given an attrs dict and an is_new bool, runs through callbacks 
+ 
+        Callbacks can return an adjusted attrs dict or ``None``. In the case of 
+        ``None``, we stop going through callbacks and return that and the link 
+        gets dropped. 
+ 
+        :arg dict attrs: map of ``(namespace, name)`` -&gt; ``value`` 
+ 
+        :arg bool is_new: whether or not this link was added by linkify 
+ 
+        :returns: adjusted attrs dict or ``None`` 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s0">for </span><span class="s1">cb </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">callbacks</span><span class="s2">:</span>
+            <span class="s1">attrs </span><span class="s2">= </span><span class="s1">cb</span><span class="s2">(</span><span class="s1">attrs</span><span class="s2">, </span><span class="s1">is_new</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">attrs </span><span class="s0">is None</span><span class="s2">:</span>
+                <span class="s0">return None</span>
+        <span class="s0">return </span><span class="s1">attrs</span>
+
+    <span class="s0">def </span><span class="s1">extract_character_data</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">token_list</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Extracts and squashes character sequences in a token stream&quot;&quot;&quot;</span>
+        <span class="s3"># FIXME(willkg): This is a terrible idea. What it does is drop all the</span>
+        <span class="s3"># tags from the token list and merge the Characters and SpaceCharacters</span>
+        <span class="s3"># tokens into a single text.</span>
+        <span class="s3">#</span>
+        <span class="s3"># So something like this::</span>
+        <span class="s3">#</span>
+        <span class="s3">#     &quot;&lt;span&gt;&quot; &quot;&lt;b&gt;&quot; &quot;some text&quot; &quot;&lt;/b&gt;&quot; &quot;&lt;/span&gt;&quot;</span>
+        <span class="s3">#</span>
+        <span class="s3"># gets converted to &quot;some text&quot;.</span>
+        <span class="s3">#</span>
+        <span class="s3"># This gets used to figure out the ``_text`` fauxttribute value for</span>
+        <span class="s3"># linkify callables.</span>
+        <span class="s3">#</span>
+        <span class="s3"># I'm not really sure how else to support that ``_text`` fauxttribute and</span>
+        <span class="s3"># maintain some modicum of backwards compatibility with previous versions</span>
+        <span class="s3"># of Bleach.</span>
+
+        <span class="s1">out </span><span class="s2">= []</span>
+        <span class="s0">for </span><span class="s1">token </span><span class="s0">in </span><span class="s1">token_list</span><span class="s2">:</span>
+            <span class="s1">token_type </span><span class="s2">= </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">]</span>
+            <span class="s0">if </span><span class="s1">token_type </span><span class="s0">in </span><span class="s2">[</span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;SpaceCharacters&quot;</span><span class="s2">]:</span>
+                <span class="s1">out</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">])</span>
+
+        <span class="s0">return </span><span class="s4">&quot;&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">out</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">handle_email_addresses</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">src_iter</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Handle email addresses in character tokens&quot;&quot;&quot;</span>
+        <span class="s0">for </span><span class="s1">token </span><span class="s0">in </span><span class="s1">src_iter</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;Characters&quot;</span><span class="s2">:</span>
+                <span class="s1">text </span><span class="s2">= </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">]</span>
+                <span class="s1">new_tokens </span><span class="s2">= []</span>
+                <span class="s1">end </span><span class="s2">= </span><span class="s6">0</span>
+
+                <span class="s3"># For each email address we find in the text</span>
+                <span class="s0">for </span><span class="s1">match </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">email_re</span><span class="s2">.</span><span class="s1">finditer</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+                    <span class="s0">if </span><span class="s1">match</span><span class="s2">.</span><span class="s1">start</span><span class="s2">() &gt; </span><span class="s1">end</span><span class="s2">:</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span>
+                            <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">text</span><span class="s2">[</span><span class="s1">end </span><span class="s2">: </span><span class="s1">match</span><span class="s2">.</span><span class="s1">start</span><span class="s2">()]}</span>
+                        <span class="s2">)</span>
+
+                    <span class="s3"># URL-encode the &quot;local-part&quot; according to RFC6068</span>
+                    <span class="s1">parts </span><span class="s2">= </span><span class="s1">match</span><span class="s2">.</span><span class="s1">group</span><span class="s2">(</span><span class="s6">0</span><span class="s2">).</span><span class="s1">split</span><span class="s2">(</span><span class="s4">&quot;@&quot;</span><span class="s2">)</span>
+                    <span class="s1">parts</span><span class="s2">[</span><span class="s6">0</span><span class="s2">] = </span><span class="s1">quote</span><span class="s2">(</span><span class="s1">parts</span><span class="s2">[</span><span class="s6">0</span><span class="s2">])</span>
+                    <span class="s1">address </span><span class="s2">= </span><span class="s4">&quot;@&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">parts</span><span class="s2">)</span>
+
+                    <span class="s3"># Run attributes through the callbacks to see what we</span>
+                    <span class="s3"># should do with this match</span>
+                    <span class="s1">attrs </span><span class="s2">= {</span>
+                        <span class="s2">(</span><span class="s0">None</span><span class="s2">, </span><span class="s4">&quot;href&quot;</span><span class="s2">): </span><span class="s4">&quot;mailto:%s&quot; </span><span class="s2">% </span><span class="s1">address</span><span class="s2">,</span>
+                        <span class="s4">&quot;_text&quot;</span><span class="s2">: </span><span class="s1">match</span><span class="s2">.</span><span class="s1">group</span><span class="s2">(</span><span class="s6">0</span><span class="s2">),</span>
+                    <span class="s2">}</span>
+                    <span class="s1">attrs </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">apply_callbacks</span><span class="s2">(</span><span class="s1">attrs</span><span class="s2">, </span><span class="s0">True</span><span class="s2">)</span>
+
+                    <span class="s0">if </span><span class="s1">attrs </span><span class="s0">is None</span><span class="s2">:</span>
+                        <span class="s3"># Just add the text--but not as a link</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span>
+                            <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">match</span><span class="s2">.</span><span class="s1">group</span><span class="s2">(</span><span class="s6">0</span><span class="s2">)}</span>
+                        <span class="s2">)</span>
+
+                    <span class="s0">else</span><span class="s2">:</span>
+                        <span class="s3"># Add an &quot;a&quot; tag for the new link</span>
+                        <span class="s1">_text </span><span class="s2">= </span><span class="s1">attrs</span><span class="s2">.</span><span class="s1">pop</span><span class="s2">(</span><span class="s4">&quot;_text&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">)</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">extend</span><span class="s2">(</span>
+                            <span class="s2">[</span>
+                                <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;StartTag&quot;</span><span class="s2">, </span><span class="s4">&quot;name&quot;</span><span class="s2">: </span><span class="s4">&quot;a&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">attrs</span><span class="s2">},</span>
+                                <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">str</span><span class="s2">(</span><span class="s1">_text</span><span class="s2">)},</span>
+                                <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;EndTag&quot;</span><span class="s2">, </span><span class="s4">&quot;name&quot;</span><span class="s2">: </span><span class="s4">&quot;a&quot;</span><span class="s2">},</span>
+                            <span class="s2">]</span>
+                        <span class="s2">)</span>
+                    <span class="s1">end </span><span class="s2">= </span><span class="s1">match</span><span class="s2">.</span><span class="s1">end</span><span class="s2">()</span>
+
+                <span class="s0">if </span><span class="s1">new_tokens</span><span class="s2">:</span>
+                    <span class="s3"># Yield the adjusted set of tokens and then continue</span>
+                    <span class="s3"># through the loop</span>
+                    <span class="s0">if </span><span class="s1">end </span><span class="s2">&lt; </span><span class="s1">len</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">text</span><span class="s2">[</span><span class="s1">end</span><span class="s2">:]})</span>
+
+                    <span class="s0">yield from </span><span class="s1">new_tokens</span>
+
+                    <span class="s0">continue</span>
+
+            <span class="s0">yield </span><span class="s1">token</span>
+
+    <span class="s0">def </span><span class="s1">strip_non_url_bits</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">fragment</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Strips non-url bits from the url 
+ 
+        This accounts for over-eager matching by the regex. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">prefix </span><span class="s2">= </span><span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;&quot;</span>
+
+        <span class="s0">while </span><span class="s1">fragment</span><span class="s2">:</span>
+            <span class="s3"># Try removing ( from the beginning and, if it's balanced, from the</span>
+            <span class="s3"># end, too</span>
+            <span class="s0">if </span><span class="s1">fragment</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;(&quot;</span><span class="s2">):</span>
+                <span class="s1">prefix </span><span class="s2">= </span><span class="s1">prefix </span><span class="s2">+ </span><span class="s4">&quot;(&quot;</span>
+                <span class="s1">fragment </span><span class="s2">= </span><span class="s1">fragment</span><span class="s2">[</span><span class="s6">1</span><span class="s2">:]</span>
+
+                <span class="s0">if </span><span class="s1">fragment</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;)&quot;</span><span class="s2">):</span>
+                    <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;)&quot; </span><span class="s2">+ </span><span class="s1">suffix</span>
+                    <span class="s1">fragment </span><span class="s2">= </span><span class="s1">fragment</span><span class="s2">[:-</span><span class="s6">1</span><span class="s2">]</span>
+                <span class="s0">continue</span>
+
+            <span class="s3"># Now try extraneous things from the end. For example, sometimes we</span>
+            <span class="s3"># pick up ) at the end of a url, but the url is in a parenthesized</span>
+            <span class="s3"># phrase like:</span>
+            <span class="s3">#</span>
+            <span class="s3">#     &quot;i looked at the site (at http://example.com)&quot;</span>
+
+            <span class="s0">if </span><span class="s1">fragment</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;)&quot;</span><span class="s2">) </span><span class="s0">and </span><span class="s4">&quot;(&quot; </span><span class="s0">not in </span><span class="s1">fragment</span><span class="s2">:</span>
+                <span class="s1">fragment </span><span class="s2">= </span><span class="s1">fragment</span><span class="s2">[:-</span><span class="s6">1</span><span class="s2">]</span>
+                <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;)&quot; </span><span class="s2">+ </span><span class="s1">suffix</span>
+                <span class="s0">continue</span>
+
+            <span class="s3"># Handle commas</span>
+            <span class="s0">if </span><span class="s1">fragment</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;,&quot;</span><span class="s2">):</span>
+                <span class="s1">fragment </span><span class="s2">= </span><span class="s1">fragment</span><span class="s2">[:-</span><span class="s6">1</span><span class="s2">]</span>
+                <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;,&quot; </span><span class="s2">+ </span><span class="s1">suffix</span>
+                <span class="s0">continue</span>
+
+            <span class="s3"># Handle periods</span>
+            <span class="s0">if </span><span class="s1">fragment</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;.&quot;</span><span class="s2">):</span>
+                <span class="s1">fragment </span><span class="s2">= </span><span class="s1">fragment</span><span class="s2">[:-</span><span class="s6">1</span><span class="s2">]</span>
+                <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;.&quot; </span><span class="s2">+ </span><span class="s1">suffix</span>
+                <span class="s0">continue</span>
+
+            <span class="s3"># Nothing matched, so we're done</span>
+            <span class="s0">break</span>
+
+        <span class="s0">return </span><span class="s1">fragment</span><span class="s2">, </span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">suffix</span>
+
+    <span class="s0">def </span><span class="s1">handle_links</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">src_iter</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Handle links in character tokens&quot;&quot;&quot;</span>
+        <span class="s1">in_a </span><span class="s2">= </span><span class="s0">False  </span><span class="s3"># happens, if parse_email=True and if a mail was found</span>
+        <span class="s0">for </span><span class="s1">token </span><span class="s0">in </span><span class="s1">src_iter</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">in_a</span><span class="s2">:</span>
+                <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;EndTag&quot; </span><span class="s0">and </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">] == </span><span class="s4">&quot;a&quot;</span><span class="s2">:</span>
+                    <span class="s1">in_a </span><span class="s2">= </span><span class="s0">False</span>
+                <span class="s0">yield </span><span class="s1">token</span>
+                <span class="s0">continue</span>
+            <span class="s0">elif </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;StartTag&quot; </span><span class="s0">and </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">] == </span><span class="s4">&quot;a&quot;</span><span class="s2">:</span>
+                <span class="s1">in_a </span><span class="s2">= </span><span class="s0">True</span>
+                <span class="s0">yield </span><span class="s1">token</span>
+                <span class="s0">continue</span>
+            <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;Characters&quot;</span><span class="s2">:</span>
+                <span class="s1">text </span><span class="s2">= </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">]</span>
+                <span class="s1">new_tokens </span><span class="s2">= []</span>
+                <span class="s1">end </span><span class="s2">= </span><span class="s6">0</span>
+
+                <span class="s0">for </span><span class="s1">match </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">url_re</span><span class="s2">.</span><span class="s1">finditer</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+                    <span class="s0">if </span><span class="s1">match</span><span class="s2">.</span><span class="s1">start</span><span class="s2">() &gt; </span><span class="s1">end</span><span class="s2">:</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span>
+                            <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">text</span><span class="s2">[</span><span class="s1">end </span><span class="s2">: </span><span class="s1">match</span><span class="s2">.</span><span class="s1">start</span><span class="s2">()]}</span>
+                        <span class="s2">)</span>
+
+                    <span class="s1">url </span><span class="s2">= </span><span class="s1">match</span><span class="s2">.</span><span class="s1">group</span><span class="s2">(</span><span class="s6">0</span><span class="s2">)</span>
+                    <span class="s1">prefix </span><span class="s2">= </span><span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;&quot;</span>
+
+                    <span class="s3"># Sometimes we pick up too much in the url match, so look for</span>
+                    <span class="s3"># bits we should drop and remove them from the match</span>
+                    <span class="s1">url</span><span class="s2">, </span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">suffix </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">strip_non_url_bits</span><span class="s2">(</span><span class="s1">url</span><span class="s2">)</span>
+
+                    <span class="s3"># If there's no protocol, add one</span>
+                    <span class="s0">if </span><span class="s1">PROTO_RE</span><span class="s2">.</span><span class="s1">search</span><span class="s2">(</span><span class="s1">url</span><span class="s2">):</span>
+                        <span class="s1">href </span><span class="s2">= </span><span class="s1">url</span>
+                    <span class="s0">else</span><span class="s2">:</span>
+                        <span class="s1">href </span><span class="s2">= </span><span class="s4">&quot;http://%s&quot; </span><span class="s2">% </span><span class="s1">url</span>
+
+                    <span class="s1">attrs </span><span class="s2">= {(</span><span class="s0">None</span><span class="s2">, </span><span class="s4">&quot;href&quot;</span><span class="s2">): </span><span class="s1">href</span><span class="s2">, </span><span class="s4">&quot;_text&quot;</span><span class="s2">: </span><span class="s1">url</span><span class="s2">}</span>
+                    <span class="s1">attrs </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">apply_callbacks</span><span class="s2">(</span><span class="s1">attrs</span><span class="s2">, </span><span class="s0">True</span><span class="s2">)</span>
+
+                    <span class="s0">if </span><span class="s1">attrs </span><span class="s0">is None</span><span class="s2">:</span>
+                        <span class="s3"># Just add the text</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span>
+                            <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">prefix </span><span class="s2">+ </span><span class="s1">url </span><span class="s2">+ </span><span class="s1">suffix</span><span class="s2">}</span>
+                        <span class="s2">)</span>
+
+                    <span class="s0">else</span><span class="s2">:</span>
+                        <span class="s3"># Add the &quot;a&quot; tag!</span>
+                        <span class="s0">if </span><span class="s1">prefix</span><span class="s2">:</span>
+                            <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">prefix</span><span class="s2">})</span>
+
+                        <span class="s1">_text </span><span class="s2">= </span><span class="s1">attrs</span><span class="s2">.</span><span class="s1">pop</span><span class="s2">(</span><span class="s4">&quot;_text&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">)</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">extend</span><span class="s2">(</span>
+                            <span class="s2">[</span>
+                                <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;StartTag&quot;</span><span class="s2">, </span><span class="s4">&quot;name&quot;</span><span class="s2">: </span><span class="s4">&quot;a&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">attrs</span><span class="s2">},</span>
+                                <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">str</span><span class="s2">(</span><span class="s1">_text</span><span class="s2">)},</span>
+                                <span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;EndTag&quot;</span><span class="s2">, </span><span class="s4">&quot;name&quot;</span><span class="s2">: </span><span class="s4">&quot;a&quot;</span><span class="s2">},</span>
+                            <span class="s2">]</span>
+                        <span class="s2">)</span>
+
+                        <span class="s0">if </span><span class="s1">suffix</span><span class="s2">:</span>
+                            <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">suffix</span><span class="s2">})</span>
+
+                    <span class="s1">end </span><span class="s2">= </span><span class="s1">match</span><span class="s2">.</span><span class="s1">end</span><span class="s2">()</span>
+
+                <span class="s0">if </span><span class="s1">new_tokens</span><span class="s2">:</span>
+                    <span class="s3"># Yield the adjusted set of tokens and then continue</span>
+                    <span class="s3"># through the loop</span>
+                    <span class="s0">if </span><span class="s1">end </span><span class="s2">&lt; </span><span class="s1">len</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">text</span><span class="s2">[</span><span class="s1">end</span><span class="s2">:]})</span>
+
+                    <span class="s0">yield from </span><span class="s1">new_tokens</span>
+
+                    <span class="s0">continue</span>
+
+            <span class="s0">yield </span><span class="s1">token</span>
+
+    <span class="s0">def </span><span class="s1">handle_a_tag</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">token_buffer</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Handle the &quot;a&quot; tag 
+ 
+        This could adjust the link or drop it altogether depending on what the 
+        callbacks return. 
+ 
+        This yields the new set of tokens. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">a_token </span><span class="s2">= </span><span class="s1">token_buffer</span><span class="s2">[</span><span class="s6">0</span><span class="s2">]</span>
+        <span class="s0">if </span><span class="s1">a_token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">]:</span>
+            <span class="s1">attrs </span><span class="s2">= </span><span class="s1">a_token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">]</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s1">attrs </span><span class="s2">= {}</span>
+        <span class="s1">text </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">extract_character_data</span><span class="s2">(</span><span class="s1">token_buffer</span><span class="s2">)</span>
+        <span class="s1">attrs</span><span class="s2">[</span><span class="s4">&quot;_text&quot;</span><span class="s2">] = </span><span class="s1">text</span>
+
+        <span class="s1">attrs </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">apply_callbacks</span><span class="s2">(</span><span class="s1">attrs</span><span class="s2">, </span><span class="s0">False</span><span class="s2">)</span>
+
+        <span class="s0">if </span><span class="s1">attrs </span><span class="s0">is None</span><span class="s2">:</span>
+            <span class="s3"># We're dropping the &quot;a&quot; tag and everything else and replacing</span>
+            <span class="s3"># it with character data. So emit that token.</span>
+            <span class="s0">yield </span><span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">text</span><span class="s2">}</span>
+
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s1">new_text </span><span class="s2">= </span><span class="s1">attrs</span><span class="s2">.</span><span class="s1">pop</span><span class="s2">(</span><span class="s4">&quot;_text&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">)</span>
+            <span class="s1">a_token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">] = </span><span class="s1">attrs</span>
+
+            <span class="s0">if </span><span class="s1">text </span><span class="s2">== </span><span class="s1">new_text</span><span class="s2">:</span>
+                <span class="s3"># The callbacks didn't change the text, so we yield the new &quot;a&quot;</span>
+                <span class="s3"># token, then whatever else was there, then the end &quot;a&quot; token</span>
+                <span class="s0">yield </span><span class="s1">a_token</span>
+                <span class="s0">yield from </span><span class="s1">token_buffer</span><span class="s2">[</span><span class="s6">1</span><span class="s2">:]</span>
+
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s3"># If the callbacks changed the text, then we're going to drop</span>
+                <span class="s3"># all the tokens between the start and end &quot;a&quot; tags and replace</span>
+                <span class="s3"># it with the new text</span>
+                <span class="s0">yield </span><span class="s1">a_token</span>
+                <span class="s0">yield </span><span class="s2">{</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">str</span><span class="s2">(</span><span class="s1">new_text</span><span class="s2">)}</span>
+                <span class="s0">yield </span><span class="s1">token_buffer</span><span class="s2">[-</span><span class="s6">1</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">extract_entities</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">token</span><span class="s2">):</span>
+        <span class="s5">&quot;&quot;&quot;Handles Characters tokens with entities 
+ 
+        Our overridden tokenizer doesn't do anything with entities. However, 
+        that means that the serializer will convert all ``&amp;`` in Characters 
+        tokens to ``&amp;amp;``. 
+ 
+        Since we don't want that, we extract entities here and convert them to 
+        Entity tokens so the serializer will let them be. 
+ 
+        :arg token: the Characters token to work on 
+ 
+        :returns: generator of tokens 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">data </span><span class="s2">= </span><span class="s1">token</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;data&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># If there isn't a &amp; in the data, we can return now</span>
+        <span class="s0">if </span><span class="s4">&quot;&amp;&quot; </span><span class="s0">not in </span><span class="s1">data</span><span class="s2">:</span>
+            <span class="s0">yield </span><span class="s1">token</span>
+            <span class="s0">return</span>
+
+        <span class="s1">new_tokens </span><span class="s2">= []</span>
+
+        <span class="s3"># For each possible entity that starts with a &quot;&amp;&quot;, we try to extract an</span>
+        <span class="s3"># actual entity and re-tokenize accordingly</span>
+        <span class="s0">for </span><span class="s1">part </span><span class="s0">in </span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">next_possible_entity</span><span class="s2">(</span><span class="s1">data</span><span class="s2">):</span>
+            <span class="s0">if not </span><span class="s1">part</span><span class="s2">:</span>
+                <span class="s0">continue</span>
+
+            <span class="s0">if </span><span class="s1">part</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;&amp;&quot;</span><span class="s2">):</span>
+                <span class="s1">entity </span><span class="s2">= </span><span class="s1">html5lib_shim</span><span class="s2">.</span><span class="s1">match_entity</span><span class="s2">(</span><span class="s1">part</span><span class="s2">)</span>
+                <span class="s0">if </span><span class="s1">entity </span><span class="s0">is not None</span><span class="s2">:</span>
+                    <span class="s0">if </span><span class="s1">entity </span><span class="s2">== </span><span class="s4">&quot;amp&quot;</span><span class="s2">:</span>
+                        <span class="s3"># LinkifyFilter can't match urls across token boundaries</span>
+                        <span class="s3"># which is problematic with &amp;amp; since that shows up in</span>
+                        <span class="s3"># querystrings all the time. This special-cases &amp;amp;</span>
+                        <span class="s3"># and converts it to a &amp; and sticks it in as a</span>
+                        <span class="s3"># Characters token. It'll get merged with surrounding</span>
+                        <span class="s3"># tokens in the BleachSanitizerfilter.__iter__ and</span>
+                        <span class="s3"># escaped in the serializer.</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s4">&quot;&amp;&quot;</span><span class="s2">})</span>
+                    <span class="s0">else</span><span class="s2">:</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Entity&quot;</span><span class="s2">, </span><span class="s4">&quot;name&quot;</span><span class="s2">: </span><span class="s1">entity</span><span class="s2">})</span>
+
+                    <span class="s3"># Length of the entity plus 2--one for &amp; at the beginning</span>
+                    <span class="s3"># and one for ; at the end</span>
+                    <span class="s1">remainder </span><span class="s2">= </span><span class="s1">part</span><span class="s2">[</span><span class="s1">len</span><span class="s2">(</span><span class="s1">entity</span><span class="s2">) + </span><span class="s6">2 </span><span class="s2">:]</span>
+                    <span class="s0">if </span><span class="s1">remainder</span><span class="s2">:</span>
+                        <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">remainder</span><span class="s2">})</span>
+                    <span class="s0">continue</span>
+
+            <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span><span class="s4">&quot;type&quot;</span><span class="s2">: </span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;data&quot;</span><span class="s2">: </span><span class="s1">part</span><span class="s2">})</span>
+
+        <span class="s0">yield from </span><span class="s1">new_tokens</span>
+
+    <span class="s0">def </span><span class="s1">__iter__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s1">in_a </span><span class="s2">= </span><span class="s0">False</span>
+        <span class="s1">in_skip_tag </span><span class="s2">= </span><span class="s0">None</span>
+
+        <span class="s1">token_buffer </span><span class="s2">= []</span>
+
+        <span class="s0">for </span><span class="s1">token </span><span class="s0">in </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__iter__</span><span class="s2">():</span>
+            <span class="s0">if </span><span class="s1">in_a</span><span class="s2">:</span>
+                <span class="s3"># Handle the case where we're in an &quot;a&quot; tag--we want to buffer tokens</span>
+                <span class="s3"># until we hit an end &quot;a&quot; tag.</span>
+                <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;EndTag&quot; </span><span class="s0">and </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">] == </span><span class="s4">&quot;a&quot;</span><span class="s2">:</span>
+                    <span class="s3"># Add the end tag to the token buffer and then handle them</span>
+                    <span class="s3"># and yield anything returned</span>
+                    <span class="s1">token_buffer</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">token</span><span class="s2">)</span>
+                    <span class="s0">yield from </span><span class="s1">self</span><span class="s2">.</span><span class="s1">handle_a_tag</span><span class="s2">(</span><span class="s1">token_buffer</span><span class="s2">)</span>
+
+                    <span class="s3"># Clear &quot;a&quot; related state and continue since we've yielded all</span>
+                    <span class="s3"># the tokens we're going to yield</span>
+                    <span class="s1">in_a </span><span class="s2">= </span><span class="s0">False</span>
+                    <span class="s1">token_buffer </span><span class="s2">= []</span>
+                <span class="s0">else</span><span class="s2">:</span>
+                    <span class="s1">token_buffer</span><span class="s2">.</span><span class="s1">extend</span><span class="s2">(</span><span class="s1">list</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">extract_entities</span><span class="s2">(</span><span class="s1">token</span><span class="s2">)))</span>
+                <span class="s0">continue</span>
+
+            <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] </span><span class="s0">in </span><span class="s2">[</span><span class="s4">&quot;StartTag&quot;</span><span class="s2">, </span><span class="s4">&quot;EmptyTag&quot;</span><span class="s2">]:</span>
+                <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">] </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">skip_tags</span><span class="s2">:</span>
+                    <span class="s3"># Skip tags start a &quot;special mode&quot; where we don't linkify</span>
+                    <span class="s3"># anything until the end tag.</span>
+                    <span class="s1">in_skip_tag </span><span class="s2">= </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">]</span>
+
+                <span class="s0">elif </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">] == </span><span class="s4">&quot;a&quot;</span><span class="s2">:</span>
+                    <span class="s3"># The &quot;a&quot; tag is special--we switch to a slurp mode and</span>
+                    <span class="s3"># slurp all the tokens until the end &quot;a&quot; tag and then</span>
+                    <span class="s3"># figure out what to do with them there.</span>
+                    <span class="s1">in_a </span><span class="s2">= </span><span class="s0">True</span>
+                    <span class="s1">token_buffer</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">token</span><span class="s2">)</span>
+
+                    <span class="s3"># We buffer the start tag, so we don't want to yield it,</span>
+                    <span class="s3"># yet</span>
+                    <span class="s0">continue</span>
+
+            <span class="s0">elif </span><span class="s1">in_skip_tag </span><span class="s0">and </span><span class="s1">self</span><span class="s2">.</span><span class="s1">skip_tags</span><span class="s2">:</span>
+                <span class="s3"># NOTE(willkg): We put this clause here since in_a and</span>
+                <span class="s3"># switching in and out of in_a takes precedence.</span>
+                <span class="s0">if </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;EndTag&quot; </span><span class="s0">and </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">] == </span><span class="s1">in_skip_tag</span><span class="s2">:</span>
+                    <span class="s1">in_skip_tag </span><span class="s2">= </span><span class="s0">None</span>
+
+            <span class="s0">elif not </span><span class="s1">in_a </span><span class="s0">and not </span><span class="s1">in_skip_tag </span><span class="s0">and </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">] == </span><span class="s4">&quot;Characters&quot;</span><span class="s2">:</span>
+                <span class="s1">new_stream </span><span class="s2">= </span><span class="s1">iter</span><span class="s2">([</span><span class="s1">token</span><span class="s2">])</span>
+                <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">parse_email</span><span class="s2">:</span>
+                    <span class="s1">new_stream </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">handle_email_addresses</span><span class="s2">(</span><span class="s1">new_stream</span><span class="s2">)</span>
+
+                <span class="s1">new_stream </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">handle_links</span><span class="s2">(</span><span class="s1">new_stream</span><span class="s2">)</span>
+
+                <span class="s0">for </span><span class="s1">new_token </span><span class="s0">in </span><span class="s1">new_stream</span><span class="s2">:</span>
+                    <span class="s0">yield from </span><span class="s1">self</span><span class="s2">.</span><span class="s1">extract_entities</span><span class="s2">(</span><span class="s1">new_token</span><span class="s2">)</span>
+
+                <span class="s3"># We've already yielded this token, so continue</span>
+                <span class="s0">continue</span>
+
+            <span class="s0">yield </span><span class="s1">token</span>
+</pre>
+</body>
+</html>

@@ -30,7 +30,6 @@ class CreateUserForm(BaseForm):
         DataRequired(),
         EqualTo('password', message='Les mots de passe doivent correspondre.')
     ])
-
         role_name = SelectField("Rôle", validators=[DataRequired()], choices=[])  # ← dynamique
 
 # TODO: Update User Form

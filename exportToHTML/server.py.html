@@ -1,0 +1,194 @@
+<html>
+<head>
+<title>server.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+server.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Communicate with one MongoDB server in a topology.&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">contextlib</span>
+
+<span class="s3">from </span><span class="s1">datetime </span><span class="s3">import </span><span class="s1">datetime</span>
+
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">message </span><span class="s3">import </span><span class="s1">_convert_exception</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">response </span><span class="s3">import </span><span class="s1">Response</span><span class="s4">, </span><span class="s1">ExhaustResponse</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_type </span><span class="s3">import </span><span class="s1">SERVER_TYPE</span>
+
+
+<span class="s3">class </span><span class="s1">Server</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server_description</span><span class="s4">, </span><span class="s1">pool</span><span class="s4">, </span><span class="s1">monitor</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">listeners</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">events</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Represent one MongoDB server.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_description </span><span class="s4">= </span><span class="s1">server_description</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_pool </span><span class="s4">= </span><span class="s1">pool</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_monitor </span><span class="s4">= </span><span class="s1">monitor</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_id </span><span class="s4">= </span><span class="s1">topology_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_publish </span><span class="s4">= </span><span class="s1">listeners </span><span class="s3">is not None and </span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">enabled_for_server</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_listener </span><span class="s4">= </span><span class="s1">listeners</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_events </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_publish</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_events </span><span class="s4">= </span><span class="s1">events</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">open</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Start monitoring, or restart after a fork. 
+ 
+        Multiple calls have no effect. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_monitor</span><span class="s4">.</span><span class="s1">open</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">reset</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Clear the connection pool.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">pool</span><span class="s4">.</span><span class="s1">reset</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">close</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Clear the connection pool and stop the monitor. 
+ 
+        Reconnect with open(). 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_publish</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_events</span><span class="s4">.</span><span class="s1">put</span><span class="s4">((</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_listener</span><span class="s4">.</span><span class="s1">publish_server_closed</span><span class="s4">,</span>
+                              <span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_id</span><span class="s4">)))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_monitor</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_pool</span><span class="s4">.</span><span class="s1">reset</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">request_check</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Check the server's state soon.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_monitor</span><span class="s4">.</span><span class="s1">request_check</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">send_message_with_response</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">,</span>
+            <span class="s1">operation</span><span class="s4">,</span>
+            <span class="s1">set_slave_okay</span><span class="s4">,</span>
+            <span class="s1">all_credentials</span><span class="s4">,</span>
+            <span class="s1">listeners</span><span class="s4">,</span>
+            <span class="s1">exhaust</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Send a message to MongoDB and return a Response object. 
+ 
+        Can raise ConnectionFailure. 
+ 
+        :Parameters: 
+          - `operation`: A _Query or _GetMore object. 
+          - `set_slave_okay`: Pass to operation.get_message. 
+          - `all_credentials`: dict, maps auth source to MongoCredential. 
+          - `listeners`: Instance of _EventListeners or None. 
+          - `exhaust` (optional): If True, the socket used stays checked out. 
+            It is returned along with its Pool in the Response. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">get_socket</span><span class="s4">(</span><span class="s1">all_credentials</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+
+            <span class="s1">duration </span><span class="s4">= </span><span class="s3">None</span>
+            <span class="s1">publish </span><span class="s4">= </span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">enabled_for_commands</span>
+            <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+
+            <span class="s1">use_find_cmd </span><span class="s4">= </span><span class="s1">operation</span><span class="s4">.</span><span class="s1">use_command</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">)</span>
+            <span class="s1">message </span><span class="s4">= </span><span class="s1">operation</span><span class="s4">.</span><span class="s1">get_message</span><span class="s4">(</span>
+                <span class="s1">set_slave_okay</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">use_find_cmd</span><span class="s4">)</span>
+            <span class="s1">request_id</span><span class="s4">, </span><span class="s1">data</span><span class="s4">, </span><span class="s1">max_doc_size </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_split_message</span><span class="s4">(</span><span class="s1">message</span><span class="s4">)</span>
+
+            <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">encoding_duration </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span>
+                <span class="s1">cmd</span><span class="s4">, </span><span class="s1">dbn </span><span class="s4">= </span><span class="s1">operation</span><span class="s4">.</span><span class="s1">as_command</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">)</span>
+                <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_start</span><span class="s4">(</span>
+                    <span class="s1">cmd</span><span class="s4">, </span><span class="s1">dbn</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+                <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">send_message</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">max_doc_size</span><span class="s4">)</span>
+                <span class="s1">reply </span><span class="s4">= </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">receive_message</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                    <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">encoding_duration</span>
+                    <span class="s1">failure </span><span class="s4">= </span><span class="s1">_convert_exception</span><span class="s4">(</span><span class="s1">exc</span><span class="s4">)</span>
+                    <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_failure</span><span class="s4">(</span>
+                        <span class="s1">duration</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">)), </span><span class="s1">request_id</span><span class="s4">,</span>
+                        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+                <span class="s3">raise</span>
+
+            <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">encoding_duration</span>
+
+            <span class="s3">if </span><span class="s1">exhaust</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s1">ExhaustResponse</span><span class="s4">(</span>
+                    <span class="s1">data</span><span class="s4">=</span><span class="s1">reply</span><span class="s4">,</span>
+                    <span class="s1">address</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">,</span>
+                    <span class="s1">socket_info</span><span class="s4">=</span><span class="s1">sock_info</span><span class="s4">,</span>
+                    <span class="s1">pool</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_pool</span><span class="s4">,</span>
+                    <span class="s1">duration</span><span class="s4">=</span><span class="s1">duration</span><span class="s4">,</span>
+                    <span class="s1">request_id</span><span class="s4">=</span><span class="s1">request_id</span><span class="s4">,</span>
+                    <span class="s1">from_command</span><span class="s4">=</span><span class="s1">use_find_cmd</span><span class="s4">)</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s1">Response</span><span class="s4">(</span>
+                    <span class="s1">data</span><span class="s4">=</span><span class="s1">reply</span><span class="s4">,</span>
+                    <span class="s1">address</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">,</span>
+                    <span class="s1">duration</span><span class="s4">=</span><span class="s1">duration</span><span class="s4">,</span>
+                    <span class="s1">request_id</span><span class="s4">=</span><span class="s1">request_id</span><span class="s4">,</span>
+                    <span class="s1">from_command</span><span class="s4">=</span><span class="s1">use_find_cmd</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">contextlib</span><span class="s4">.</span><span class="s1">contextmanager</span>
+    <span class="s3">def </span><span class="s1">get_socket</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">all_credentials</span><span class="s4">, </span><span class="s1">checkout</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">pool</span><span class="s4">.</span><span class="s1">get_socket</span><span class="s4">(</span><span class="s1">all_credentials</span><span class="s4">, </span><span class="s1">checkout</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+            <span class="s3">yield </span><span class="s1">sock_info</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_description</span>
+
+    <span class="s4">@</span><span class="s1">description</span><span class="s4">.</span><span class="s1">setter</span>
+    <span class="s3">def </span><span class="s1">description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server_description</span><span class="s4">):</span>
+        <span class="s3">assert </span><span class="s1">server_description</span><span class="s4">.</span><span class="s1">address </span><span class="s4">== </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_description</span><span class="s4">.</span><span class="s1">address</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_description </span><span class="s4">= </span><span class="s1">server_description</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">pool</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_pool</span>
+
+    <span class="s3">def </span><span class="s1">_split_message</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">message</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return request_id, data, max_doc_size. 
+ 
+        :Parameters: 
+          - `message`: (request_id, data, max_doc_size) or (request_id, data) 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">message</span><span class="s4">) == </span><span class="s5">3</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">message</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># get_more and kill_cursors messages don't include BSON documents.</span>
+            <span class="s1">request_id</span><span class="s4">, </span><span class="s1">data </span><span class="s4">= </span><span class="s1">message</span>
+            <span class="s3">return </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">data</span><span class="s4">, </span><span class="s5">0</span>
+
+    <span class="s3">def </span><span class="s1">__str__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">d </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_description</span>
+        <span class="s3">return </span><span class="s6">'&lt;Server &quot;%s:%s&quot; %s&gt;' </span><span class="s4">% (</span>
+            <span class="s1">d</span><span class="s4">.</span><span class="s1">address</span><span class="s4">[</span><span class="s5">0</span><span class="s4">], </span><span class="s1">d</span><span class="s4">.</span><span class="s1">address</span><span class="s4">[</span><span class="s5">1</span><span class="s4">],</span>
+            <span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">_fields</span><span class="s4">[</span><span class="s1">d</span><span class="s4">.</span><span class="s1">server_type</span><span class="s4">])</span>
+</pre>
+</body>
+</html>

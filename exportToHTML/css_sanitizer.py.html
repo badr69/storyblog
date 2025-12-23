@@ -1,0 +1,127 @@
+<html>
+<head>
+<title>css_sanitizer.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+.s4 { color: #5f826b; font-style: italic;}
+.s5 { color: #2aacb8;}
+.s6 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+css_sanitizer.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">tinycss2</span>
+
+
+<span class="s1">ALLOWED_CSS_PROPERTIES </span><span class="s2">= </span><span class="s1">frozenset</span><span class="s2">(</span>
+    <span class="s2">(</span>
+        <span class="s3">&quot;azimuth&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;background-color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;border-bottom-color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;border-collapse&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;border-color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;border-left-color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;border-right-color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;border-top-color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;clear&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;color&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;cursor&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;direction&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;display&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;elevation&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;float&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;font&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;font-family&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;font-size&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;font-style&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;font-variant&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;font-weight&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;height&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;letter-spacing&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;line-height&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;overflow&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pause&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pause-after&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pause-before&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pitch&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pitch-range&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;richness&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;speak&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;speak-header&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;speak-numeral&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;speak-punctuation&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;speech-rate&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;stress&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;text-align&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;text-decoration&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;text-indent&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;unicode-bidi&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;vertical-align&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;voice-family&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;volume&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;white-space&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;width&quot;</span><span class="s2">,</span>
+    <span class="s2">)</span>
+<span class="s2">)</span>
+
+
+<span class="s1">ALLOWED_SVG_PROPERTIES </span><span class="s2">= </span><span class="s1">frozenset</span><span class="s2">(</span>
+    <span class="s2">(</span>
+        <span class="s3">&quot;fill&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;fill-opacity&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;fill-rule&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;stroke&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;stroke-width&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;stroke-linecap&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;stroke-linejoin&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;stroke-opacity&quot;</span><span class="s2">,</span>
+    <span class="s2">)</span>
+<span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">CSSSanitizer</span><span class="s2">:</span>
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span>
+        <span class="s1">self</span><span class="s2">,</span>
+        <span class="s1">allowed_css_properties</span><span class="s2">=</span><span class="s1">ALLOWED_CSS_PROPERTIES</span><span class="s2">,</span>
+        <span class="s1">allowed_svg_properties</span><span class="s2">=</span><span class="s1">ALLOWED_SVG_PROPERTIES</span><span class="s2">,</span>
+    <span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">allowed_css_properties </span><span class="s2">= </span><span class="s1">allowed_css_properties</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">allowed_svg_properties </span><span class="s2">= </span><span class="s1">allowed_svg_properties</span>
+
+    <span class="s0">def </span><span class="s1">sanitize_css</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">style</span><span class="s2">):</span>
+        <span class="s4">&quot;&quot;&quot;Sanitizes css in style tags&quot;&quot;&quot;</span>
+        <span class="s1">parsed </span><span class="s2">= </span><span class="s1">tinycss2</span><span class="s2">.</span><span class="s1">parse_declaration_list</span><span class="s2">(</span><span class="s1">style</span><span class="s2">)</span>
+
+        <span class="s0">if not </span><span class="s1">parsed</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s3">&quot;&quot;</span>
+
+        <span class="s1">new_tokens </span><span class="s2">= []</span>
+        <span class="s0">for </span><span class="s1">token </span><span class="s0">in </span><span class="s1">parsed</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">token</span><span class="s2">.</span><span class="s1">type </span><span class="s2">== </span><span class="s3">&quot;declaration&quot;</span><span class="s2">:</span>
+                <span class="s0">if </span><span class="s2">(</span>
+                    <span class="s1">token</span><span class="s2">.</span><span class="s1">lower_name </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">allowed_css_properties</span>
+                    <span class="s0">or </span><span class="s1">token</span><span class="s2">.</span><span class="s1">lower_name </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">allowed_svg_properties</span>
+                <span class="s2">):</span>
+                    <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">token</span><span class="s2">)</span>
+            <span class="s0">elif </span><span class="s1">token</span><span class="s2">.</span><span class="s1">type </span><span class="s0">in </span><span class="s2">(</span><span class="s3">&quot;comment&quot;</span><span class="s2">, </span><span class="s3">&quot;whitespace&quot;</span><span class="s2">):</span>
+                <span class="s0">if </span><span class="s1">new_tokens </span><span class="s0">and </span><span class="s1">new_tokens</span><span class="s2">[-</span><span class="s5">1</span><span class="s2">].</span><span class="s1">type </span><span class="s2">!= </span><span class="s1">token</span><span class="s2">.</span><span class="s1">type</span><span class="s2">:</span>
+                    <span class="s1">new_tokens</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">token</span><span class="s2">)</span>
+
+            <span class="s6"># NOTE(willkg): We currently don't handle AtRule or ParseError and</span>
+            <span class="s6"># so both get silently thrown out</span>
+
+        <span class="s0">if not </span><span class="s1">new_tokens</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s3">&quot;&quot;</span>
+
+        <span class="s0">return </span><span class="s1">tinycss2</span><span class="s2">.</span><span class="s1">serialize</span><span class="s2">(</span><span class="s1">new_tokens</span><span class="s2">).</span><span class="s1">strip</span><span class="s2">()</span>
+</pre>
+</body>
+</html>

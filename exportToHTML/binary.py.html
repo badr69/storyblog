@@ -1,0 +1,266 @@
+<html>
+<head>
+<title>binary.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+.s6 { color: #5f826b; font-style: italic;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+binary.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">from </span><span class="s1">uuid </span><span class="s2">import </span><span class="s1">UUID</span>
+
+<span class="s2">from </span><span class="s1">bson</span><span class="s3">.</span><span class="s1">py3compat </span><span class="s2">import </span><span class="s1">PY3</span>
+
+<span class="s4">&quot;&quot;&quot;Tools for representing BSON binary data. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">BINARY_SUBTYPE </span><span class="s3">= </span><span class="s5">0</span>
+<span class="s4">&quot;&quot;&quot;BSON binary subtype for binary data. 
+ 
+This is the default subtype for binary data. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">FUNCTION_SUBTYPE </span><span class="s3">= </span><span class="s5">1</span>
+<span class="s4">&quot;&quot;&quot;BSON binary subtype for functions. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">OLD_BINARY_SUBTYPE </span><span class="s3">= </span><span class="s5">2</span>
+<span class="s4">&quot;&quot;&quot;Old BSON binary subtype for binary data. 
+ 
+This is the old default subtype, the current 
+default is :data:`BINARY_SUBTYPE`. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">OLD_UUID_SUBTYPE </span><span class="s3">= </span><span class="s5">3</span>
+<span class="s4">&quot;&quot;&quot;Old BSON binary subtype for a UUID. 
+ 
+:class:`uuid.UUID` instances will automatically be encoded 
+by :mod:`bson` using this subtype. 
+ 
+.. versionadded:: 2.1 
+&quot;&quot;&quot;</span>
+
+<span class="s1">UUID_SUBTYPE </span><span class="s3">= </span><span class="s5">4</span>
+<span class="s4">&quot;&quot;&quot;BSON binary subtype for a UUID. 
+ 
+This is the new BSON binary subtype for UUIDs. The 
+current default is :data:`OLD_UUID_SUBTYPE` but will 
+change to this in a future release. 
+ 
+.. versionchanged:: 2.1 
+   Changed to subtype 4. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">STANDARD </span><span class="s3">= </span><span class="s1">UUID_SUBTYPE</span>
+<span class="s4">&quot;&quot;&quot;The standard UUID representation. 
+ 
+:class:`uuid.UUID` instances will automatically be encoded to 
+and decoded from BSON binary, using RFC-4122 byte order with 
+binary subtype :data:`UUID_SUBTYPE`. 
+ 
+.. versionadded:: 3.0 
+&quot;&quot;&quot;</span>
+
+<span class="s1">PYTHON_LEGACY </span><span class="s3">= </span><span class="s1">OLD_UUID_SUBTYPE</span>
+<span class="s4">&quot;&quot;&quot;The Python legacy UUID representation. 
+ 
+:class:`uuid.UUID` instances will automatically be encoded to 
+and decoded from BSON binary, using RFC-4122 byte order with 
+binary subtype :data:`OLD_UUID_SUBTYPE`. 
+ 
+.. versionadded:: 3.0 
+&quot;&quot;&quot;</span>
+
+<span class="s1">JAVA_LEGACY </span><span class="s3">= </span><span class="s5">5</span>
+<span class="s4">&quot;&quot;&quot;The Java legacy UUID representation. 
+ 
+:class:`uuid.UUID` instances will automatically be encoded to 
+and decoded from BSON binary subtype :data:`OLD_UUID_SUBTYPE`, 
+using the Java driver's legacy byte order. 
+ 
+.. versionchanged:: 3.6 
+  BSON binary subtype 4 is decoded using RFC-4122 byte order. 
+.. versionadded:: 2.3 
+&quot;&quot;&quot;</span>
+
+<span class="s1">CSHARP_LEGACY </span><span class="s3">= </span><span class="s5">6</span>
+<span class="s4">&quot;&quot;&quot;The C#/.net legacy UUID representation. 
+ 
+:class:`uuid.UUID` instances will automatically be encoded to 
+and decoded from BSON binary subtype :data:`OLD_UUID_SUBTYPE`, 
+using the C# driver's legacy byte order. 
+ 
+.. versionchanged:: 3.6 
+  BSON binary subtype 4 is decoded using RFC-4122 byte order. 
+.. versionadded:: 2.3 
+&quot;&quot;&quot;</span>
+
+<span class="s1">ALL_UUID_SUBTYPES </span><span class="s3">= (</span><span class="s1">OLD_UUID_SUBTYPE</span><span class="s3">, </span><span class="s1">UUID_SUBTYPE</span><span class="s3">)</span>
+<span class="s1">ALL_UUID_REPRESENTATIONS </span><span class="s3">= (</span><span class="s1">STANDARD</span><span class="s3">, </span><span class="s1">PYTHON_LEGACY</span><span class="s3">, </span><span class="s1">JAVA_LEGACY</span><span class="s3">, </span><span class="s1">CSHARP_LEGACY</span><span class="s3">)</span>
+<span class="s1">UUID_REPRESENTATION_NAMES </span><span class="s3">= {</span>
+    <span class="s1">PYTHON_LEGACY</span><span class="s3">: </span><span class="s4">'PYTHON_LEGACY'</span><span class="s3">,</span>
+    <span class="s1">STANDARD</span><span class="s3">: </span><span class="s4">'STANDARD'</span><span class="s3">,</span>
+    <span class="s1">JAVA_LEGACY</span><span class="s3">: </span><span class="s4">'JAVA_LEGACY'</span><span class="s3">,</span>
+    <span class="s1">CSHARP_LEGACY</span><span class="s3">: </span><span class="s4">'CSHARP_LEGACY'</span><span class="s3">}</span>
+
+<span class="s1">MD5_SUBTYPE </span><span class="s3">= </span><span class="s5">5</span>
+<span class="s4">&quot;&quot;&quot;BSON binary subtype for an MD5 hash. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">USER_DEFINED_SUBTYPE </span><span class="s3">= </span><span class="s5">128</span>
+<span class="s4">&quot;&quot;&quot;BSON binary subtype for any user defined structure. 
+&quot;&quot;&quot;</span>
+
+
+<span class="s2">class </span><span class="s1">Binary</span><span class="s3">(</span><span class="s1">bytes</span><span class="s3">):</span>
+    <span class="s6">&quot;&quot;&quot;Representation of BSON binary data. 
+ 
+    This is necessary because we want to represent Python strings as 
+    the BSON string type. We need to wrap binary data so we can tell 
+    the difference between what should be considered binary data and 
+    what should be considered a string when we encode to BSON. 
+ 
+    Raises TypeError if `data` is not an instance of :class:`str` 
+    (:class:`bytes` in python 3) or `subtype` is not an instance of 
+    :class:`int`. Raises ValueError if `subtype` is not in [0, 256). 
+ 
+    .. note:: 
+      In python 3 instances of Binary with subtype 0 will be decoded 
+      directly to :class:`bytes`. 
+ 
+    :Parameters: 
+      - `data`: the binary data to represent 
+      - `subtype` (optional): the `binary subtype 
+        &lt;http://bsonspec.org/#/specification&gt;`_ 
+        to use 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">_type_marker </span><span class="s3">= </span><span class="s5">5</span>
+
+    <span class="s2">def </span><span class="s1">__new__</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">, </span><span class="s1">data</span><span class="s3">, </span><span class="s1">subtype</span><span class="s3">=</span><span class="s1">BINARY_SUBTYPE</span><span class="s3">):</span>
+        <span class="s2">if not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">data</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;data must be an instance of bytes&quot;</span><span class="s3">)</span>
+        <span class="s2">if not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">subtype</span><span class="s3">, </span><span class="s1">int</span><span class="s3">):</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;subtype must be an instance of int&quot;</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">subtype </span><span class="s3">&gt;= </span><span class="s5">256 </span><span class="s2">or </span><span class="s1">subtype </span><span class="s3">&lt; </span><span class="s5">0</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;subtype must be contained in [0, 256)&quot;</span><span class="s3">)</span>
+        <span class="s1">self </span><span class="s3">= </span><span class="s1">bytes</span><span class="s3">.</span><span class="s1">__new__</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">, </span><span class="s1">data</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">__subtype </span><span class="s3">= </span><span class="s1">subtype</span>
+        <span class="s2">return </span><span class="s1">self</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">subtype</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s6">&quot;&quot;&quot;Subtype of this binary data. 
+        &quot;&quot;&quot;</span>
+        <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">__subtype</span>
+
+    <span class="s2">def </span><span class="s1">__getnewargs__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s0"># Work around http://bugs.python.org/issue7382</span>
+        <span class="s1">data </span><span class="s3">= </span><span class="s1">super</span><span class="s3">(</span><span class="s1">Binary</span><span class="s3">, </span><span class="s1">self</span><span class="s3">).</span><span class="s1">__getnewargs__</span><span class="s3">()[</span><span class="s5">0</span><span class="s3">]</span>
+        <span class="s2">if </span><span class="s1">PY3 </span><span class="s2">and not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">data</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+            <span class="s1">data </span><span class="s3">= </span><span class="s1">data</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s4">'latin-1'</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">data</span><span class="s3">, </span><span class="s1">self</span><span class="s3">.</span><span class="s1">__subtype</span>
+
+    <span class="s2">def </span><span class="s1">__eq__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">other</span><span class="s3">):</span>
+        <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">other</span><span class="s3">, </span><span class="s1">Binary</span><span class="s3">):</span>
+            <span class="s2">return </span><span class="s3">((</span><span class="s1">self</span><span class="s3">.</span><span class="s1">__subtype</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">(</span><span class="s1">self</span><span class="s3">)) ==</span>
+                    <span class="s3">(</span><span class="s1">other</span><span class="s3">.</span><span class="s1">subtype</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">(</span><span class="s1">other</span><span class="s3">)))</span>
+        <span class="s0"># We don't return NotImplemented here because if we did then</span>
+        <span class="s0"># Binary(&quot;foo&quot;) == &quot;foo&quot; would return True, since Binary is a</span>
+        <span class="s0"># subclass of str...</span>
+        <span class="s2">return False</span>
+
+    <span class="s2">def </span><span class="s1">__hash__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">super</span><span class="s3">(</span><span class="s1">Binary</span><span class="s3">, </span><span class="s1">self</span><span class="s3">).</span><span class="s1">__hash__</span><span class="s3">() ^ </span><span class="s1">hash</span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">__subtype</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">__ne__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">other</span><span class="s3">):</span>
+        <span class="s2">return not </span><span class="s1">self </span><span class="s3">== </span><span class="s1">other</span>
+
+    <span class="s2">def </span><span class="s1">__repr__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s4">&quot;Binary(%s, %s)&quot; </span><span class="s3">% (</span><span class="s1">bytes</span><span class="s3">.</span><span class="s1">__repr__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">), </span><span class="s1">self</span><span class="s3">.</span><span class="s1">__subtype</span><span class="s3">)</span>
+
+
+<span class="s2">class </span><span class="s1">UUIDLegacy</span><span class="s3">(</span><span class="s1">Binary</span><span class="s3">):</span>
+    <span class="s6">&quot;&quot;&quot;UUID wrapper to support working with UUIDs stored as PYTHON_LEGACY. 
+ 
+    .. doctest:: 
+ 
+      &gt;&gt;&gt; import uuid 
+      &gt;&gt;&gt; from bson.binary import Binary, UUIDLegacy, STANDARD 
+      &gt;&gt;&gt; from bson.codec_options import CodecOptions 
+      &gt;&gt;&gt; my_uuid = uuid.uuid4() 
+      &gt;&gt;&gt; coll = db.get_collection('test', 
+      ...                          CodecOptions(uuid_representation=STANDARD)) 
+      &gt;&gt;&gt; coll.insert_one({'uuid': Binary(my_uuid.bytes, 3)}).inserted_id 
+      ObjectId('...') 
+      &gt;&gt;&gt; coll.find({'uuid': my_uuid}).count() 
+      0 
+      &gt;&gt;&gt; coll.find({'uuid': UUIDLegacy(my_uuid)}).count() 
+      1 
+      &gt;&gt;&gt; coll.find({'uuid': UUIDLegacy(my_uuid)})[0]['uuid'] 
+      UUID('...') 
+      &gt;&gt;&gt; 
+      &gt;&gt;&gt; # Convert from subtype 3 to subtype 4 
+      &gt;&gt;&gt; doc = coll.find_one({'uuid': UUIDLegacy(my_uuid)}) 
+      &gt;&gt;&gt; coll.replace_one({&quot;_id&quot;: doc[&quot;_id&quot;]}, doc).matched_count 
+      1 
+      &gt;&gt;&gt; coll.find({'uuid': UUIDLegacy(my_uuid)}).count() 
+      0 
+      &gt;&gt;&gt; coll.find({'uuid': {'$in': [UUIDLegacy(my_uuid), my_uuid]}}).count() 
+      1 
+      &gt;&gt;&gt; coll.find_one({'uuid': my_uuid})['uuid'] 
+      UUID('...') 
+ 
+    Raises TypeError if `obj` is not an instance of :class:`~uuid.UUID`. 
+ 
+    :Parameters: 
+      - `obj`: An instance of :class:`~uuid.UUID`. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s2">def </span><span class="s1">__new__</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">, </span><span class="s1">obj</span><span class="s3">):</span>
+        <span class="s2">if not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">obj</span><span class="s3">, </span><span class="s1">UUID</span><span class="s3">):</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;obj must be an instance of uuid.UUID&quot;</span><span class="s3">)</span>
+        <span class="s1">self </span><span class="s3">= </span><span class="s1">Binary</span><span class="s3">.</span><span class="s1">__new__</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">, </span><span class="s1">obj</span><span class="s3">.</span><span class="s1">bytes</span><span class="s3">, </span><span class="s1">OLD_UUID_SUBTYPE</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">__uuid </span><span class="s3">= </span><span class="s1">obj</span>
+        <span class="s2">return </span><span class="s1">self</span>
+
+    <span class="s2">def </span><span class="s1">__getnewargs__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s0"># Support copy and deepcopy</span>
+        <span class="s2">return </span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">__uuid</span><span class="s3">,)</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">uuid</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s6">&quot;&quot;&quot;UUID instance wrapped by this UUIDLegacy instance. 
+        &quot;&quot;&quot;</span>
+        <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">__uuid</span>
+
+    <span class="s2">def </span><span class="s1">__repr__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s4">&quot;UUIDLegacy('%s')&quot; </span><span class="s3">% </span><span class="s1">self</span><span class="s3">.</span><span class="s1">__uuid</span>
+</pre>
+</body>
+</html>

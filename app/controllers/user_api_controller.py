@@ -8,6 +8,9 @@ class UserApiController:
 
     @staticmethod
     def list_all_users():
+        """
+        Récupère tous les utilisateurs
+        """
         users = UserService.list_all_users()
         return jsonify([
             {
@@ -20,6 +23,9 @@ class UserApiController:
 
     @staticmethod
     def get_user_by_id(user_id):
+        """
+        Récupère un utilisateur par ID
+        """
         user = UserService.get_user_by_id(user_id)
         if not user:
             return jsonify({"error": "User not found"}), 404
@@ -32,6 +38,10 @@ class UserApiController:
 
     @staticmethod
     def create_user():
+        """
+        Crée un utilisateur via JSON
+
+        """
         data = normalize_json(request.get_json())
         if data is None:
             return jsonify({"error": "Invalid JSON format"}), 400
@@ -49,6 +59,9 @@ class UserApiController:
 
     @staticmethod
     def update_user(user_id):
+        """
+        Met à jour un utilisateur
+        """
         data = normalize_json(request.get_json())
         if data is None:
             return jsonify({"error": "Invalid JSON format"}), 400
@@ -65,5 +78,8 @@ class UserApiController:
 
     @staticmethod
     def delete_user(user_id):
+        """
+        Supprime un utilisateur
+        """
         result, status = UserService.delete_user(user_id)
         return jsonify(result), status

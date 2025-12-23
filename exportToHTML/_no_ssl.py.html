@@ -1,0 +1,83 @@
+<html>
+<head>
+<title>_no_ssl.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #2aacb8;}
+.s4 { color: #6aab73;}
+.s5 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+_no_ssl.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">enum</span>
+<span class="s0">from </span><span class="s1">typing </span><span class="s0">import </span><span class="s1">Any</span>
+
+<span class="s1">CERT_NONE </span><span class="s2">= </span><span class="s3">0</span>
+
+
+<span class="s0">class </span><span class="s1">TLSVersion</span><span class="s2">(</span><span class="s1">enum</span><span class="s2">.</span><span class="s1">IntEnum</span><span class="s2">):</span>
+    <span class="s1">TLSv1_2 </span><span class="s2">= </span><span class="s3">12</span>
+
+
+<span class="s0">class </span><span class="s1">WantReadException</span><span class="s2">(</span><span class="s1">Exception</span><span class="s2">):</span>
+    <span class="s0">pass</span>
+
+
+<span class="s0">class </span><span class="s1">WantWriteException</span><span class="s2">(</span><span class="s1">Exception</span><span class="s2">):</span>
+    <span class="s0">pass</span>
+
+
+<span class="s0">class </span><span class="s1">SSLWantReadError</span><span class="s2">(</span><span class="s1">Exception</span><span class="s2">):</span>
+    <span class="s0">pass</span>
+
+
+<span class="s0">class </span><span class="s1">SSLWantWriteError</span><span class="s2">(</span><span class="s1">Exception</span><span class="s2">):</span>
+    <span class="s0">pass</span>
+
+
+<span class="s0">class </span><span class="s1">SSLContext</span><span class="s2">:</span>
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s0">None</span><span class="s2">:</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">minimum_version</span><span class="s2">: </span><span class="s1">Any </span><span class="s2">= </span><span class="s1">TLSVersion</span><span class="s2">.</span><span class="s1">TLSv1_2</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">check_hostname</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">verify_mode</span><span class="s2">: </span><span class="s1">int </span><span class="s2">= </span><span class="s1">CERT_NONE</span>
+
+    <span class="s0">def </span><span class="s1">wrap_socket</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, *</span><span class="s1">args</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s4">&quot;SSLSocket&quot;</span><span class="s2">:  </span><span class="s5"># type: ignore</span>
+        <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s4">&quot;no ssl support&quot;</span><span class="s2">)  </span><span class="s5"># pylint: disable=broad-exception-raised</span>
+
+    <span class="s0">def </span><span class="s1">set_alpn_protocols</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, *</span><span class="s1">args</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):  </span><span class="s5"># type: ignore</span>
+        <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s4">&quot;no ssl support&quot;</span><span class="s2">)  </span><span class="s5"># pylint: disable=broad-exception-raised</span>
+
+
+<span class="s0">class </span><span class="s1">SSLSocket</span><span class="s2">:</span>
+    <span class="s0">def </span><span class="s1">pending</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; bool</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s4">&quot;no ssl support&quot;</span><span class="s2">)  </span><span class="s5"># pylint: disable=broad-exception-raised</span>
+
+    <span class="s0">def </span><span class="s1">do_handshake</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s0">None</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s4">&quot;no ssl support&quot;</span><span class="s2">)  </span><span class="s5"># pylint: disable=broad-exception-raised</span>
+
+    <span class="s0">def </span><span class="s1">settimeout</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">value</span><span class="s2">: </span><span class="s1">Any</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s0">None</span><span class="s2">:</span>
+        <span class="s0">pass</span>
+
+    <span class="s0">def </span><span class="s1">getpeercert</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; Any</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s4">&quot;no ssl support&quot;</span><span class="s2">)  </span><span class="s5"># pylint: disable=broad-exception-raised</span>
+
+    <span class="s0">def </span><span class="s1">__enter__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s1">self</span>
+
+    <span class="s0">def </span><span class="s1">__exit__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">exc_type</span><span class="s2">, </span><span class="s1">exc_val</span><span class="s2">, </span><span class="s1">exc_tb</span><span class="s2">):</span>
+        <span class="s0">return False</span>
+
+
+<span class="s0">def </span><span class="s1">create_default_context</span><span class="s2">(*</span><span class="s1">args</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">) </span><span class="s1">-&gt; SSLContext</span><span class="s2">:  </span><span class="s5"># type: ignore</span>
+    <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s4">&quot;no ssl support&quot;</span><span class="s2">)  </span><span class="s5"># pylint: disable=broad-exception-raised</span>
+</pre>
+</body>
+</html>

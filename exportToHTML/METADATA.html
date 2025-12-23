@@ -1,0 +1,262 @@
+<html>
+<head>
+<title>METADATA</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+METADATA</font>
+</center></td></tr></table>
+<pre><span class="s0">Metadata-Version: 2.4</span>
+<span class="s0">Name: pymongo-amplidata</span>
+<span class="s0">Version: 3.6.0.post1</span>
+<span class="s0">Summary: Python driver for MongoDB &lt;http://www.mongodb.org&gt;</span>
+<span class="s0">Home-page: https://github.com/amplidata/mongo-python-driver</span>
+<span class="s0">Author: Mike Dirolf</span>
+<span class="s0">Author-email: mongodb-user@googlegroups.com</span>
+<span class="s0">Maintainer: Bret Curtis</span>
+<span class="s0">Maintainer-email: bret.curtis@wdc.com</span>
+<span class="s0">License: Apache License, Version 2.0</span>
+<span class="s0">Keywords: mongo,mongodb,pymongo,gridfs,bson</span>
+<span class="s0">Classifier: Development Status :: 5 - Production/Stable</span>
+<span class="s0">Classifier: Intended Audience :: Developers</span>
+<span class="s0">Classifier: License :: OSI Approved :: Apache Software License</span>
+<span class="s0">Classifier: Operating System :: MacOS :: MacOS X</span>
+<span class="s0">Classifier: Operating System :: Microsoft :: Windows</span>
+<span class="s0">Classifier: Operating System :: POSIX</span>
+<span class="s0">Classifier: Programming Language :: Python :: 2</span>
+<span class="s0">Classifier: Programming Language :: Python :: 2.6</span>
+<span class="s0">Classifier: Programming Language :: Python :: 2.7</span>
+<span class="s0">Classifier: Programming Language :: Python :: 3</span>
+<span class="s0">Classifier: Programming Language :: Python :: 3.4</span>
+<span class="s0">Classifier: Programming Language :: Python :: 3.5</span>
+<span class="s0">Classifier: Programming Language :: Python :: 3.6</span>
+<span class="s0">Classifier: Programming Language :: Python :: Implementation :: CPython</span>
+<span class="s0">Classifier: Programming Language :: Python :: Implementation :: PyPy</span>
+<span class="s0">Classifier: Topic :: Database</span>
+<span class="s0">License-File: LICENSE</span>
+<span class="s0">Provides-Extra: tls</span>
+<span class="s0">Provides-Extra: srv</span>
+<span class="s0">Requires-Dist: dnspython&lt;2.0.0,&gt;=1.13.0; extra == &quot;srv&quot;</span>
+<span class="s0">Provides-Extra: gssapi</span>
+<span class="s0">Requires-Dist: pykerberos; extra == &quot;gssapi&quot;</span>
+<span class="s0">Dynamic: author</span>
+<span class="s0">Dynamic: author-email</span>
+<span class="s0">Dynamic: classifier</span>
+<span class="s0">Dynamic: description</span>
+<span class="s0">Dynamic: home-page</span>
+<span class="s0">Dynamic: keywords</span>
+<span class="s0">Dynamic: license</span>
+<span class="s0">Dynamic: license-file</span>
+<span class="s0">Dynamic: maintainer</span>
+<span class="s0">Dynamic: maintainer-email</span>
+<span class="s0">Dynamic: provides-extra</span>
+<span class="s0">Dynamic: summary</span>
+
+<span class="s0">=======</span>
+<span class="s0">PyMongo</span>
+<span class="s0">=======</span>
+<span class="s0">:Info: See `the mongo site &lt;http://www.mongodb.org&gt;`_ for more information. See `github &lt;http://github.com/mongodb/mongo-python-driver/tree&gt;`_ for the latest source.</span>
+<span class="s0">:Author: Mike Dirolf</span>
+<span class="s0">:Maintainer: Bernie Hackett &lt;bernie@mongodb.com&gt;</span>
+
+<span class="s0">About</span>
+<span class="s0">=====</span>
+
+<span class="s0">The PyMongo distribution contains tools for interacting with MongoDB</span>
+<span class="s0">database from Python.  The ``bson`` package is an implementation of</span>
+<span class="s0">the `BSON format &lt;http://bsonspec.org&gt;`_ for Python. The ``pymongo``</span>
+<span class="s0">package is a native Python driver for MongoDB. The ``gridfs`` package</span>
+<span class="s0">is a `gridfs</span>
+<span class="s0">&lt;http://www.mongodb.org/display/DOCS/GridFS+Specification&gt;`_</span>
+<span class="s0">implementation on top of ``pymongo``.</span>
+
+<span class="s0">PyMongo supports MongoDB 2.6, 3.0, 3.2, 3.4, and 3.6.</span>
+
+<span class="s0">Support / Feedback</span>
+<span class="s0">==================</span>
+
+<span class="s0">For issues with, questions about, or feedback for PyMongo, please look into</span>
+<span class="s0">our `support channels &lt;http://www.mongodb.org/about/support&gt;`_. Please</span>
+<span class="s0">do not email any of the PyMongo developers directly with issues or</span>
+<span class="s0">questions - you're more likely to get an answer on the `mongodb-user</span>
+<span class="s0">&lt;http://groups.google.com/group/mongodb-user&gt;`_ list on Google Groups.</span>
+
+<span class="s0">Bugs / Feature Requests</span>
+<span class="s0">=======================</span>
+
+<span class="s0">Think you’ve found a bug? Want to see a new feature in PyMongo? Please open a</span>
+<span class="s0">case in our issue management tool, JIRA:</span>
+
+<span class="s0">- `Create an account and login &lt;https://jira.mongodb.org&gt;`_.</span>
+<span class="s0">- Navigate to `the PYTHON project &lt;https://jira.mongodb.org/browse/PYTHON&gt;`_.</span>
+<span class="s0">- Click **Create Issue** - Please provide as much information as possible about the issue type and how to reproduce it.</span>
+
+<span class="s0">Bug reports in JIRA for all driver projects (i.e. PYTHON, CSHARP, JAVA) and the</span>
+<span class="s0">Core Server (i.e. SERVER) project are **public**.</span>
+
+<span class="s0">How To Ask For Help</span>
+<span class="s0">-------------------</span>
+
+<span class="s0">Please include all of the following information when opening an issue:</span>
+
+<span class="s0">- Detailed steps to reproduce the problem, including full traceback, if possible.</span>
+<span class="s0">- The exact python version used, with patch level::</span>
+
+  <span class="s0">$ python -c &quot;import sys; print(sys.version)&quot;</span>
+
+<span class="s0">- The exact version of PyMongo used, with patch level::</span>
+
+  <span class="s0">$ python -c &quot;import pymongo; print(pymongo.version); print(pymongo.has_c())&quot;</span>
+
+<span class="s0">- The operating system and version (e.g. Windows 7, OSX 10.8, ...)</span>
+<span class="s0">- Web framework or asynchronous network library used, if any, with version (e.g.</span>
+  <span class="s0">Django 1.7, mod_wsgi 4.3.0, gevent 1.0.1, Tornado 4.0.2, ...)</span>
+
+<span class="s0">Security Vulnerabilities</span>
+<span class="s0">------------------------</span>
+
+<span class="s0">If you’ve identified a security vulnerability in a driver or any other</span>
+<span class="s0">MongoDB project, please report it according to the `instructions here</span>
+<span class="s0">&lt;http://docs.mongodb.org/manual/tutorial/create-a-vulnerability-report&gt;`_.</span>
+
+<span class="s0">Installation</span>
+<span class="s0">============</span>
+
+<span class="s0">PyMongo can be installed with `pip &lt;http://pypi.python.org/pypi/pip&gt;`_::</span>
+
+  <span class="s0">$ python -m pip install pymongo</span>
+
+<span class="s0">Or ``easy_install`` from</span>
+<span class="s0">`setuptools &lt;http://pypi.python.org/pypi/setuptools&gt;`_::</span>
+
+  <span class="s0">$ python -m easy_install pymongo</span>
+
+<span class="s0">You can also download the project source and do::</span>
+
+  <span class="s0">$ python setup.py install</span>
+
+<span class="s0">Do **not** install the &quot;bson&quot; package. PyMongo comes with its own bson package;</span>
+<span class="s0">doing &quot;easy_install bson&quot; installs a third-party package that is incompatible</span>
+<span class="s0">with PyMongo.</span>
+
+<span class="s0">Dependencies</span>
+<span class="s0">============</span>
+
+<span class="s0">PyMongo supports CPython 2.6, 2.7, 3.4+, PyPy, and PyPy3.</span>
+
+<span class="s0">Optional dependencies:</span>
+
+<span class="s0">GSSAPI authentication requires `pykerberos</span>
+<span class="s0">&lt;https://pypi.python.org/pypi/pykerberos&gt;`_ on Unix or `WinKerberos</span>
+<span class="s0">&lt;https://pypi.python.org/pypi/winkerberos&gt;`_ on Windows. The correct</span>
+<span class="s0">dependency can be installed automatically along with PyMongo::</span>
+
+  <span class="s0">$ python -m pip install pymongo[gssapi]</span>
+
+<span class="s0">Support for mongodb+srv:// URIs requires `dnspython</span>
+<span class="s0">&lt;https://pypi.python.org/pypi/dnspython&gt;`_::</span>
+
+  <span class="s0">$ python -m pip install pymongo[srv]</span>
+
+<span class="s0">TLS / SSL support may require `ipaddress</span>
+<span class="s0">&lt;https://pypi.python.org/pypi/ipaddress&gt;`_ and `certifi</span>
+<span class="s0">&lt;https://pypi.python.org/pypi/certifi&gt;`_ or `wincertstore</span>
+<span class="s0">&lt;https://pypi.python.org/pypi/wincertstore&gt;`_ depending on the Python</span>
+<span class="s0">version in use. The necessary dependencies can be installed along with</span>
+<span class="s0">PyMongo::</span>
+
+  <span class="s0">$ python -m pip install pymongo[tls]</span>
+
+<span class="s0">You can install all dependencies automatically with the following</span>
+<span class="s0">command::</span>
+
+  <span class="s0">$ python -m pip install pymongo[gssapi,srv,tls]</span>
+
+<span class="s0">Other optional packages:</span>
+
+<span class="s0">- `backports.pbkdf2 &lt;https://pypi.python.org/pypi/backports.pbkdf2/&gt;`_,</span>
+  <span class="s0">improves authentication performance with SCRAM-SHA-1, the default</span>
+  <span class="s0">authentication mechanism for MongoDB 3.0+. It especially improves</span>
+  <span class="s0">performance on Python older than 2.7.8, or on Python 3 before Python 3.4.</span>
+<span class="s0">- `monotonic &lt;https://pypi.python.org/pypi/monotonic&gt;`_ adds support for</span>
+  <span class="s0">a monotonic clock, which improves reliability in environments</span>
+  <span class="s0">where clock adjustments are frequent. Not needed in Python 3.3+.</span>
+
+
+<span class="s0">Additional dependencies are:</span>
+
+<span class="s0">- (to generate documentation) sphinx_</span>
+<span class="s0">- (to run the tests under Python 2.6) unittest2_</span>
+
+<span class="s0">Examples</span>
+<span class="s0">========</span>
+<span class="s0">Here's a basic example (for more see the *examples* section of the docs):</span>
+
+<span class="s0">.. code-block:: python</span>
+
+  <span class="s0">&gt;&gt;&gt; import pymongo</span>
+  <span class="s0">&gt;&gt;&gt; client = pymongo.MongoClient(&quot;localhost&quot;, 27017)</span>
+  <span class="s0">&gt;&gt;&gt; db = client.test</span>
+  <span class="s0">&gt;&gt;&gt; db.name</span>
+  <span class="s0">u'test'</span>
+  <span class="s0">&gt;&gt;&gt; db.my_collection</span>
+  <span class="s0">Collection(Database(MongoClient('localhost', 27017), u'test'), u'my_collection')</span>
+  <span class="s0">&gt;&gt;&gt; db.my_collection.insert_one({&quot;x&quot;: 10}).inserted_id</span>
+  <span class="s0">ObjectId('4aba15ebe23f6b53b0000000')</span>
+  <span class="s0">&gt;&gt;&gt; db.my_collection.insert_one({&quot;x&quot;: 8}).inserted_id</span>
+  <span class="s0">ObjectId('4aba160ee23f6b543e000000')</span>
+  <span class="s0">&gt;&gt;&gt; db.my_collection.insert_one({&quot;x&quot;: 11}).inserted_id</span>
+  <span class="s0">ObjectId('4aba160ee23f6b543e000002')</span>
+  <span class="s0">&gt;&gt;&gt; db.my_collection.find_one()</span>
+  <span class="s0">{u'x': 10, u'_id': ObjectId('4aba15ebe23f6b53b0000000')}</span>
+  <span class="s0">&gt;&gt;&gt; for item in db.my_collection.find():</span>
+  <span class="s0">...     print(item[&quot;x&quot;])</span>
+  <span class="s0">...</span>
+  <span class="s0">10</span>
+  <span class="s0">8</span>
+  <span class="s0">11</span>
+  <span class="s0">&gt;&gt;&gt; db.my_collection.create_index(&quot;x&quot;)</span>
+  <span class="s0">u'x_1'</span>
+  <span class="s0">&gt;&gt;&gt; for item in db.my_collection.find().sort(&quot;x&quot;, pymongo.ASCENDING):</span>
+  <span class="s0">...     print(item[&quot;x&quot;])</span>
+  <span class="s0">...</span>
+  <span class="s0">8</span>
+  <span class="s0">10</span>
+  <span class="s0">11</span>
+  <span class="s0">&gt;&gt;&gt; [item[&quot;x&quot;] for item in db.my_collection.find().limit(2).skip(1)]</span>
+  <span class="s0">[8, 11]</span>
+
+<span class="s0">Documentation</span>
+<span class="s0">=============</span>
+
+<span class="s0">You will need sphinx_ installed to generate the</span>
+<span class="s0">documentation. Documentation can be generated by running **python</span>
+<span class="s0">setup.py doc**. Generated documentation can be found in the</span>
+<span class="s0">*doc/build/html/* directory.</span>
+
+<span class="s0">Testing</span>
+<span class="s0">=======</span>
+
+<span class="s0">The easiest way to run the tests is to run **python setup.py test** in</span>
+<span class="s0">the root of the distribution. Note that you will need unittest2_ to</span>
+<span class="s0">run the tests under Python 2.6.</span>
+
+<span class="s0">To verify that PyMongo works with Gevent's monkey-patching::</span>
+
+    <span class="s0">$ python green_framework_test.py gevent</span>
+
+<span class="s0">Or with Eventlet's::</span>
+
+    <span class="s0">$ python green_framework_test.py eventlet</span>
+
+<span class="s0">.. _sphinx: http://sphinx.pocoo.org/</span>
+<span class="s0">.. _unittest2: https://pypi.python.org/pypi/unittest2</span>
+</pre>
+</body>
+</html>

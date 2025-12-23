@@ -1,0 +1,955 @@
+<html>
+<head>
+<title>monitoring.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+monitoring.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2015-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools to monitor driver events. 
+ 
+.. versionadded:: 3.1 
+ 
+Use :func:`register` to register global listeners for specific events. 
+Listeners must inherit from one of the abstract classes below and implement 
+the correct functions for that class. 
+ 
+For example, a simple command logger might be implemented like this:: 
+ 
+    import logging 
+ 
+    from pymongo import monitoring 
+ 
+    class CommandLogger(monitoring.CommandListener): 
+ 
+        def started(self, event): 
+            logging.info(&quot;Command {0.command_name} with request id &quot; 
+                         &quot;{0.request_id} started on server &quot; 
+                         &quot;{0.connection_id}&quot;.format(event)) 
+ 
+        def succeeded(self, event): 
+            logging.info(&quot;Command {0.command_name} with request id &quot; 
+                         &quot;{0.request_id} on server {0.connection_id} &quot; 
+                         &quot;succeeded in {0.duration_micros} &quot; 
+                         &quot;microseconds&quot;.format(event)) 
+ 
+        def failed(self, event): 
+            logging.info(&quot;Command {0.command_name} with request id &quot; 
+                         &quot;{0.request_id} on server {0.connection_id} &quot; 
+                         &quot;failed in {0.duration_micros} &quot; 
+                         &quot;microseconds&quot;.format(event)) 
+ 
+    monitoring.register(CommandLogger()) 
+ 
+Server discovery and monitoring events are also available. For example:: 
+ 
+    class ServerLogger(monitoring.ServerListener): 
+ 
+        def opened(self, event): 
+            logging.info(&quot;Server {0.server_address} added to topology &quot; 
+                         &quot;{0.topology_id}&quot;.format(event)) 
+ 
+        def description_changed(self, event): 
+            previous_server_type = event.previous_description.server_type 
+            new_server_type = event.new_description.server_type 
+            if new_server_type != previous_server_type: 
+                # server_type_name was added in PyMongo 3.4 
+                logging.info( 
+                    &quot;Server {0.server_address} changed type from &quot; 
+                    &quot;{0.previous_description.server_type_name} to &quot; 
+                    &quot;{0.new_description.server_type_name}&quot;.format(event)) 
+ 
+        def closed(self, event): 
+            logging.warning(&quot;Server {0.server_address} removed from topology &quot; 
+                            &quot;{0.topology_id}&quot;.format(event)) 
+ 
+ 
+    class HeartbeatLogger(monitoring.ServerHeartbeatListener): 
+ 
+        def started(self, event): 
+            logging.info(&quot;Heartbeat sent to server &quot; 
+                         &quot;{0.connection_id}&quot;.format(event)) 
+ 
+        def succeeded(self, event): 
+            # The reply.document attribute was added in PyMongo 3.4. 
+            logging.info(&quot;Heartbeat to server {0.connection_id} &quot; 
+                         &quot;succeeded with reply &quot; 
+                         &quot;{0.reply.document}&quot;.format(event)) 
+ 
+        def failed(self, event): 
+            logging.warning(&quot;Heartbeat to server {0.connection_id} &quot; 
+                            &quot;failed with error {0.reply}&quot;.format(event)) 
+ 
+    class TopologyLogger(monitoring.TopologyListener): 
+ 
+        def opened(self, event): 
+            logging.info(&quot;Topology with id {0.topology_id} &quot; 
+                         &quot;opened&quot;.format(event)) 
+ 
+        def description_changed(self, event): 
+            logging.info(&quot;Topology description updated for &quot; 
+                         &quot;topology id {0.topology_id}&quot;.format(event)) 
+            previous_topology_type = event.previous_description.topology_type 
+            new_topology_type = event.new_description.topology_type 
+            if new_topology_type != previous_topology_type: 
+                # topology_type_name was added in PyMongo 3.4 
+                logging.info( 
+                    &quot;Topology {0.topology_id} changed type from &quot; 
+                    &quot;{0.previous_description.topology_type_name} to &quot; 
+                    &quot;{0.new_description.topology_type_name}&quot;.format(event)) 
+            # The has_writable_server and has_readable_server methods 
+            # were added in PyMongo 3.4. 
+            if not event.new_description.has_writable_server(): 
+                logging.warning(&quot;No writable servers available.&quot;) 
+            if not event.new_description.has_readable_server(): 
+                logging.warning(&quot;No readable servers available.&quot;) 
+ 
+        def closed(self, event): 
+            logging.info(&quot;Topology with id {0.topology_id} &quot; 
+                         &quot;closed&quot;.format(event)) 
+ 
+ 
+Event listeners can also be registered per instance of 
+:class:`~pymongo.mongo_client.MongoClient`:: 
+ 
+    client = MongoClient(event_listeners=[CommandLogger()]) 
+ 
+Note that previously registered global listeners are automatically included 
+when configuring per client event listeners. Registering a new global listener 
+will not add that listener to existing client instances. 
+ 
+.. note:: Events are delivered **synchronously**. Application threads block 
+  waiting for event handlers (e.g. :meth:`~CommandListener.started`) to 
+  return. Care must be taken to ensure that your event handlers are efficient 
+  enough to not adversely affect overall application performance. 
+ 
+.. warning:: The command documents published through this API are *not* copies. 
+  If you intend to modify them in any way you must copy them in your event 
+  handler first. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">sys</span>
+<span class="s3">import </span><span class="s1">traceback</span>
+
+<span class="s3">from </span><span class="s1">collections </span><span class="s3">import </span><span class="s1">namedtuple</span><span class="s4">, </span><span class="s1">Sequence</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">helpers </span><span class="s3">import </span><span class="s1">_handle_exception</span>
+
+<span class="s1">_Listeners </span><span class="s4">= </span><span class="s1">namedtuple</span><span class="s4">(</span><span class="s5">'Listeners'</span><span class="s4">,</span>
+                        <span class="s4">(</span><span class="s5">'command_listeners'</span><span class="s4">, </span><span class="s5">'server_listeners'</span><span class="s4">,</span>
+                         <span class="s5">'server_heartbeat_listeners'</span><span class="s4">, </span><span class="s5">'topology_listeners'</span><span class="s4">))</span>
+
+<span class="s1">_LISTENERS </span><span class="s4">= </span><span class="s1">_Listeners</span><span class="s4">([], [], [], [])</span>
+
+
+<span class="s3">class </span><span class="s1">_EventListener</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Abstract base class for all event listeners.&quot;&quot;&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">CommandListener</span><span class="s4">(</span><span class="s1">_EventListener</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Abstract base class for command listeners. 
+    Handles `CommandStartedEvent`, `CommandSucceededEvent`, 
+    and `CommandFailedEvent`.&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">started</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `CommandStartedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`CommandStartedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">succeeded</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `CommandSucceededEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`CommandSucceededEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">failed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `CommandFailedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`CommandFailedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+
+<span class="s3">class </span><span class="s1">ServerHeartbeatListener</span><span class="s4">(</span><span class="s1">_EventListener</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Abstract base class for server heartbeat listeners. 
+    Handles `ServerHeartbeatStartedEvent`, `ServerHeartbeatSucceededEvent`, 
+    and `ServerHeartbeatFailedEvent`. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">started</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `ServerHeartbeatStartedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`ServerHeartbeatStartedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">succeeded</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `ServerHeartbeatSucceededEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`ServerHeartbeatSucceededEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">failed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `ServerHeartbeatFailedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`ServerHeartbeatFailedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+
+<span class="s3">class </span><span class="s1">TopologyListener</span><span class="s4">(</span><span class="s1">_EventListener</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Abstract base class for topology monitoring listeners. 
+    Handles `TopologyOpenedEvent`, `TopologyDescriptionChangedEvent`, and 
+    `TopologyClosedEvent`. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">opened</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `TopologyOpenedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`TopologyOpenedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">description_changed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `TopologyDescriptionChangedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`TopologyDescriptionChangedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">closed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `TopologyClosedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`TopologyClosedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+
+<span class="s3">class </span><span class="s1">ServerListener</span><span class="s4">(</span><span class="s1">_EventListener</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Abstract base class for server listeners. 
+    Handles `ServerOpeningEvent`, `ServerDescriptionChangedEvent`, and 
+    `ServerClosedEvent`. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">opened</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `ServerOpeningEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`ServerOpeningEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">description_changed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `ServerDescriptionChangedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`ServerDescriptionChangedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">closed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">event</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Abstract method to handle a `ServerClosedEvent`. 
+ 
+        :Parameters: 
+          - `event`: An instance of :class:`ServerClosedEvent`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+
+<span class="s3">def </span><span class="s1">_to_micros</span><span class="s4">(</span><span class="s1">dur</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Convert duration 'dur' to microseconds.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">hasattr</span><span class="s4">(</span><span class="s1">dur</span><span class="s4">, </span><span class="s5">'total_seconds'</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">int</span><span class="s4">(</span><span class="s1">dur</span><span class="s4">.</span><span class="s1">total_seconds</span><span class="s4">() * </span><span class="s6">10e5</span><span class="s4">)</span>
+    <span class="s0"># Python 2.6</span>
+    <span class="s3">return </span><span class="s1">dur</span><span class="s4">.</span><span class="s1">microseconds </span><span class="s4">+ (</span><span class="s1">dur</span><span class="s4">.</span><span class="s1">seconds </span><span class="s4">+ </span><span class="s1">dur</span><span class="s4">.</span><span class="s1">days </span><span class="s4">* </span><span class="s6">24 </span><span class="s4">* </span><span class="s6">3600</span><span class="s4">) * </span><span class="s6">1000000</span>
+
+
+<span class="s3">def </span><span class="s1">_validate_event_listeners</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">listeners</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate event listeners&quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listeners</span><span class="s4">, </span><span class="s1">Sequence</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;%s must be a list or tuple&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">for </span><span class="s1">listener </span><span class="s3">in </span><span class="s1">listeners</span><span class="s4">:</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">, </span><span class="s1">_EventListener</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;Listeners for %s must be either a &quot;</span>
+                            <span class="s5">&quot;CommandListener, ServerHeartbeatListener, &quot;</span>
+                            <span class="s5">&quot;ServerListener, or TopologyListener.&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">listeners</span>
+
+
+<span class="s3">def </span><span class="s1">register</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Register a global event listener. 
+ 
+    :Parameters: 
+      - `listener`: A subclasses of :class:`CommandListener`, 
+        :class:`ServerHeartbeatListener`, :class:`ServerListener`, or 
+        :class:`TopologyListener`. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">, </span><span class="s1">_EventListener</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;Listeners for %s must be either a &quot;</span>
+                        <span class="s5">&quot;CommandListener, ServerHeartbeatListener, &quot;</span>
+                        <span class="s5">&quot;ServerListener, or TopologyListener.&quot; </span><span class="s4">% (</span><span class="s1">listener</span><span class="s4">,))</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">, </span><span class="s1">CommandListener</span><span class="s4">):</span>
+        <span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">command_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">, </span><span class="s1">ServerHeartbeatListener</span><span class="s4">):</span>
+        <span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">server_heartbeat_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">, </span><span class="s1">ServerListener</span><span class="s4">):</span>
+        <span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">server_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">, </span><span class="s1">TopologyListener</span><span class="s4">):</span>
+        <span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">topology_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">listener</span><span class="s4">)</span>
+
+
+<span class="s0"># Note - to avoid bugs from forgetting which if these is all lowercase and</span>
+<span class="s0"># which are camelCase, and at the same time avoid having to add a test for</span>
+<span class="s0"># every command, use all lowercase here and test against command_name.lower().</span>
+<span class="s1">_SENSITIVE_COMMANDS </span><span class="s4">= </span><span class="s1">set</span><span class="s4">(</span>
+    <span class="s4">[</span><span class="s5">&quot;authenticate&quot;</span><span class="s4">, </span><span class="s5">&quot;saslstart&quot;</span><span class="s4">, </span><span class="s5">&quot;saslcontinue&quot;</span><span class="s4">, </span><span class="s5">&quot;getnonce&quot;</span><span class="s4">, </span><span class="s5">&quot;createuser&quot;</span><span class="s4">,</span>
+     <span class="s5">&quot;updateuser&quot;</span><span class="s4">, </span><span class="s5">&quot;copydbgetnonce&quot;</span><span class="s4">, </span><span class="s5">&quot;copydbsaslstart&quot;</span><span class="s4">, </span><span class="s5">&quot;copydb&quot;</span><span class="s4">])</span>
+
+
+<span class="s3">class </span><span class="s1">_CommandEvent</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Base class for command events.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__cmd_name&quot;</span><span class="s4">, </span><span class="s5">&quot;__rqst_id&quot;</span><span class="s4">, </span><span class="s5">&quot;__conn_id&quot;</span><span class="s4">, </span><span class="s5">&quot;__op_id&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">command_name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">operation_id</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__cmd_name </span><span class="s4">= </span><span class="s1">command_name</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__rqst_id </span><span class="s4">= </span><span class="s1">request_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__conn_id </span><span class="s4">= </span><span class="s1">connection_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__op_id </span><span class="s4">= </span><span class="s1">operation_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">command_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The command name.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__cmd_name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">request_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The request id for this operation.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__rqst_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">connection_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The address (host, port) of the server this command was sent to.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__conn_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">operation_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;An id for this series of events or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__op_id</span>
+
+
+<span class="s3">class </span><span class="s1">CommandStartedEvent</span><span class="s4">(</span><span class="s1">_CommandEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Event published when a command starts. 
+ 
+    :Parameters: 
+      - `command`: The command document. 
+      - `database_name`: The name of the database this command was run against. 
+      - `request_id`: The request id for this operation. 
+      - `connection_id`: The address (host, port) of the server this command 
+        was sent to. 
+      - `operation_id`: An optional identifier for a series of related events. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__cmd&quot;</span><span class="s4">, </span><span class="s5">&quot;__db&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">database_name</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">command</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;%r is not a valid command&quot; </span><span class="s4">% (</span><span class="s1">command</span><span class="s4">,))</span>
+        <span class="s0"># Command name must be first key.</span>
+        <span class="s1">command_name </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">command</span><span class="s4">))</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">CommandStartedEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">command_name</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">command_name</span><span class="s4">.</span><span class="s1">lower</span><span class="s4">() </span><span class="s3">in </span><span class="s1">_SENSITIVE_COMMANDS</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__cmd </span><span class="s4">= {}</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__cmd </span><span class="s4">= </span><span class="s1">command</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__db </span><span class="s4">= </span><span class="s1">database_name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The command document.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__cmd</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">database_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The name of the database this command was run against.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__db</span>
+
+
+<span class="s3">class </span><span class="s1">CommandSucceededEvent</span><span class="s4">(</span><span class="s1">_CommandEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Event published when a command succeeds. 
+ 
+    :Parameters: 
+      - `duration`: The command duration as a datetime.timedelta. 
+      - `reply`: The server reply document. 
+      - `command_name`: The command name. 
+      - `request_id`: The request id for this operation. 
+      - `connection_id`: The address (host, port) of the server this command 
+        was sent to. 
+      - `operation_id`: An optional identifier for a series of related events. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__duration_micros&quot;</span><span class="s4">, </span><span class="s5">&quot;__reply&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">command_name</span><span class="s4">,</span>
+                 <span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">operation_id</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">CommandSucceededEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span>
+            <span class="s1">command_name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">operation_id</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__duration_micros </span><span class="s4">= </span><span class="s1">_to_micros</span><span class="s4">(</span><span class="s1">duration</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">command_name</span><span class="s4">.</span><span class="s1">lower</span><span class="s4">() </span><span class="s3">in </span><span class="s1">_SENSITIVE_COMMANDS</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__reply </span><span class="s4">= {}</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__reply </span><span class="s4">= </span><span class="s1">reply</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">duration_micros</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The duration of this operation in microseconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__duration_micros</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">reply</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The server failure document for this operation.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__reply</span>
+
+
+<span class="s3">class </span><span class="s1">CommandFailedEvent</span><span class="s4">(</span><span class="s1">_CommandEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Event published when a command fails. 
+ 
+    :Parameters: 
+      - `duration`: The command duration as a datetime.timedelta. 
+      - `failure`: The server reply document. 
+      - `command_name`: The command name. 
+      - `request_id`: The request id for this operation. 
+      - `connection_id`: The address (host, port) of the server this command 
+        was sent to. 
+      - `operation_id`: An optional identifier for a series of related events. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__duration_micros&quot;</span><span class="s4">, </span><span class="s5">&quot;__failure&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">CommandFailedEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(*</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__duration_micros </span><span class="s4">= </span><span class="s1">_to_micros</span><span class="s4">(</span><span class="s1">duration</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__failure </span><span class="s4">= </span><span class="s1">failure</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">duration_micros</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The duration of this operation in microseconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__duration_micros</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">failure</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The server failure document for this operation.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__failure</span>
+
+
+<span class="s3">class </span><span class="s1">_ServerEvent</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Base class for server events.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__server_address&quot;</span><span class="s4">, </span><span class="s5">&quot;__topology_id&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server_address</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_address </span><span class="s4">= </span><span class="s1">server_address</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_id </span><span class="s4">= </span><span class="s1">topology_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">server_address</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The address (host/port pair) of the server&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_address</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">topology_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A unique identifier for the topology this server is a part of.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_id</span>
+
+
+<span class="s3">class </span><span class="s1">ServerDescriptionChangedEvent</span><span class="s4">(</span><span class="s1">_ServerEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when server description changes. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">'__previous_description'</span><span class="s4">, </span><span class="s5">'__new_description'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">previous_description</span><span class="s4">, </span><span class="s1">new_description</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">ServerDescriptionChangedEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(*</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__previous_description </span><span class="s4">= </span><span class="s1">previous_description</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__new_description </span><span class="s4">= </span><span class="s1">new_description</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">previous_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The previous 
+        :class:`~pymongo.server_description.ServerDescription`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__previous_description</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">new_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The new 
+        :class:`~pymongo.server_description.ServerDescription`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__new_description</span>
+
+
+<span class="s3">class </span><span class="s1">ServerOpeningEvent</span><span class="s4">(</span><span class="s1">_ServerEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when server is initialized. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+
+<span class="s3">class </span><span class="s1">ServerClosedEvent</span><span class="s4">(</span><span class="s1">_ServerEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when server is closed. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+
+<span class="s3">class </span><span class="s1">TopologyEvent</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Base class for topology description events.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">'__topology_id'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_id </span><span class="s4">= </span><span class="s1">topology_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">topology_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A unique identifier for the topology this server is a part of.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_id</span>
+
+
+<span class="s3">class </span><span class="s1">TopologyDescriptionChangedEvent</span><span class="s4">(</span><span class="s1">TopologyEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when the topology description changes. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">'__previous_description'</span><span class="s4">, </span><span class="s5">'__new_description'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">previous_description</span><span class="s4">,  </span><span class="s1">new_description</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">TopologyDescriptionChangedEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(*</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__previous_description </span><span class="s4">= </span><span class="s1">previous_description</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__new_description </span><span class="s4">= </span><span class="s1">new_description</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">previous_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The previous 
+        :class:`~pymongo.topology_description.TopologyDescription`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__previous_description</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">new_description</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The new 
+        :class:`~pymongo.topology_description.TopologyDescription`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__new_description</span>
+
+
+<span class="s3">class </span><span class="s1">TopologyOpenedEvent</span><span class="s4">(</span><span class="s1">TopologyEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when the topology is initialized. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+
+<span class="s3">class </span><span class="s1">TopologyClosedEvent</span><span class="s4">(</span><span class="s1">TopologyEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when the topology is closed. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+
+<span class="s3">class </span><span class="s1">_ServerHeartbeatEvent</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Base class for server heartbeat events.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">'__connection_id'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__connection_id </span><span class="s4">= </span><span class="s1">connection_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">connection_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The address (host, port) of the server this heartbeat was sent 
+        to.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__connection_id</span>
+
+
+<span class="s3">class </span><span class="s1">ServerHeartbeatStartedEvent</span><span class="s4">(</span><span class="s1">_ServerHeartbeatEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Published when a heartbeat is started. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+
+<span class="s3">class </span><span class="s1">ServerHeartbeatSucceededEvent</span><span class="s4">(</span><span class="s1">_ServerHeartbeatEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Fired when the server heartbeat succeeds. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">'__duration'</span><span class="s4">, </span><span class="s5">'__reply'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">ServerHeartbeatSucceededEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(*</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__duration </span><span class="s4">= </span><span class="s1">duration</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__reply </span><span class="s4">= </span><span class="s1">reply</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">duration</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The duration of this heartbeat in microseconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__duration</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">reply</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;An instance of :class:`~pymongo.ismaster.IsMaster`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__reply</span>
+
+
+<span class="s3">class </span><span class="s1">ServerHeartbeatFailedEvent</span><span class="s4">(</span><span class="s1">_ServerHeartbeatEvent</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Fired when the server heartbeat fails, either with an &quot;ok: 0&quot; 
+    or a socket exception. 
+ 
+    .. versionadded:: 3.3 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">'__duration'</span><span class="s4">, </span><span class="s5">'__reply'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">ServerHeartbeatFailedEvent</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(*</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__duration </span><span class="s4">= </span><span class="s1">duration</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__reply </span><span class="s4">= </span><span class="s1">reply</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">duration</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The duration of this heartbeat in microseconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__duration</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">reply</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A subclass of :exc:`Exception`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__reply</span>
+
+
+<span class="s3">class </span><span class="s1">_EventListeners</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Configure event listeners for a client instance. 
+ 
+    Any event listeners registered globally are included by default. 
+ 
+    :Parameters: 
+      - `listeners`: A list of event listeners. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">listeners</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners </span><span class="s4">= </span><span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">command_listeners</span><span class="s4">[:]</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners </span><span class="s4">= </span><span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">server_listeners</span><span class="s4">[:]</span>
+        <span class="s1">lst </span><span class="s4">= </span><span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">server_heartbeat_listeners</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners </span><span class="s4">= </span><span class="s1">lst</span><span class="s4">[:]</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners </span><span class="s4">= </span><span class="s1">_LISTENERS</span><span class="s4">.</span><span class="s1">topology_listeners</span><span class="s4">[:]</span>
+        <span class="s3">if </span><span class="s1">listeners </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">for </span><span class="s1">lst </span><span class="s3">in </span><span class="s1">listeners</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">, </span><span class="s1">CommandListener</span><span class="s4">):</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">, </span><span class="s1">ServerListener</span><span class="s4">):</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">, </span><span class="s1">ServerHeartbeatListener</span><span class="s4">):</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">, </span><span class="s1">TopologyListener</span><span class="s4">):</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">lst</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_commands </span><span class="s4">= </span><span class="s1">bool</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_server </span><span class="s4">= </span><span class="s1">bool</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_server_heartbeat </span><span class="s4">= </span><span class="s1">bool</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_topology </span><span class="s4">= </span><span class="s1">bool</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">enabled_for_commands</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Are any CommandListener instances registered?&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_commands</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">enabled_for_server</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Are any ServerListener instances registered?&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_server</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">enabled_for_server_heartbeat</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Are any ServerHeartbeatListener instances registered?&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_server_heartbeat</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">enabled_for_topology</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Are any TopologyListener instances registered?&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__enabled_for_topology</span>
+
+    <span class="s3">def </span><span class="s1">event_listeners</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;List of registered event listeners.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners</span><span class="s4">[:],</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners</span><span class="s4">[:],</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners</span><span class="s4">[:],</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners</span><span class="s4">[:])</span>
+
+    <span class="s3">def </span><span class="s1">publish_command_start</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">database_name</span><span class="s4">,</span>
+                              <span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a CommandStartedEvent to all command listeners. 
+ 
+        :Parameters: 
+          - `command`: The command document. 
+          - `database_name`: The name of the database this command was run 
+            against. 
+          - `request_id`: The request id for this operation. 
+          - `connection_id`: The address (host, port) of the server this 
+            command was sent to. 
+          - `op_id`: The (optional) operation id for this operation. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">op_id </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">op_id </span><span class="s4">= </span><span class="s1">request_id</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">CommandStartedEvent</span><span class="s4">(</span>
+            <span class="s1">command</span><span class="s4">, </span><span class="s1">database_name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">started</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_command_success</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">command_name</span><span class="s4">,</span>
+                                <span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a CommandSucceededEvent to all command listeners. 
+ 
+        :Parameters: 
+          - `duration`: The command duration as a datetime.timedelta. 
+          - `reply`: The server reply document. 
+          - `command_name`: The command name. 
+          - `request_id`: The request id for this operation. 
+          - `connection_id`: The address (host, port) of the server this 
+            command was sent to. 
+          - `op_id`: The (optional) operation id for this operation. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">op_id </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">op_id </span><span class="s4">= </span><span class="s1">request_id</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">CommandSucceededEvent</span><span class="s4">(</span>
+            <span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">command_name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">succeeded</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_command_failure</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, </span><span class="s1">command_name</span><span class="s4">,</span>
+                                <span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a CommandFailedEvent to all command listeners. 
+ 
+        :Parameters: 
+          - `duration`: The command duration as a datetime.timedelta. 
+          - `failure`: The server reply document or failure description 
+            document. 
+          - `command_name`: The command name. 
+          - `request_id`: The request id for this operation. 
+          - `connection_id`: The address (host, port) of the server this 
+            command was sent to. 
+          - `op_id`: The (optional) operation id for this operation. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">op_id </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">op_id </span><span class="s4">= </span><span class="s1">request_id</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">CommandFailedEvent</span><span class="s4">(</span>
+            <span class="s1">duration</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, </span><span class="s1">command_name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__command_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">failed</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_server_heartbeat_started</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a ServerHeartbeatStartedEvent to all server heartbeat 
+        listeners. 
+ 
+        :Parameters: 
+         - `connection_id`: The address (host/port pair) of the connection. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">ServerHeartbeatStartedEvent</span><span class="s4">(</span><span class="s1">connection_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">started</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_server_heartbeat_succeeded</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">,</span>
+                                           <span class="s1">reply</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a ServerHeartbeatSucceededEvent to all server heartbeat 
+        listeners. 
+ 
+        :Parameters: 
+         - `connection_id`: The address (host/port pair) of the connection. 
+         - `duration`: The execution time of the event in the highest possible 
+            resolution for the platform. 
+         - `reply`: The command reply. 
+         &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">ServerHeartbeatSucceededEvent</span><span class="s4">(</span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">succeeded</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_server_heartbeat_failed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a ServerHeartbeatFailedEvent to all server heartbeat 
+        listeners. 
+ 
+        :Parameters: 
+         - `connection_id`: The address (host/port pair) of the connection. 
+         - `duration`: The execution time of the event in the highest possible 
+            resolution for the platform. 
+         - `reply`: The command reply. 
+         &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">ServerHeartbeatFailedEvent</span><span class="s4">(</span><span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">connection_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_heartbeat_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">failed</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_server_opened</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server_address</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a ServerOpeningEvent to all server listeners. 
+ 
+        :Parameters: 
+         - `server_address`: The address (host/port pair) of the server. 
+         - `topology_id`: A unique identifier for the topology this server 
+           is a part of. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">ServerOpeningEvent</span><span class="s4">(</span><span class="s1">server_address</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">opened</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_server_closed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server_address</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a ServerClosedEvent to all server listeners. 
+ 
+        :Parameters: 
+         - `server_address`: The address (host/port pair) of the server. 
+         - `topology_id`: A unique identifier for the topology this server 
+           is a part of. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">ServerClosedEvent</span><span class="s4">(</span><span class="s1">server_address</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">closed</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_server_description_changed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">previous_description</span><span class="s4">,</span>
+                                           <span class="s1">new_description</span><span class="s4">, </span><span class="s1">server_address</span><span class="s4">,</span>
+                                           <span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a ServerDescriptionChangedEvent to all server listeners. 
+ 
+        :Parameters: 
+         - `previous_description`: The previous server description. 
+         - `server_address`: The address (host/port pair) of the server. 
+         - `new_description`: The new server description. 
+         - `topology_id`: A unique identifier for the topology this server 
+           is a part of. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">ServerDescriptionChangedEvent</span><span class="s4">(</span><span class="s1">previous_description</span><span class="s4">,</span>
+                                              <span class="s1">new_description</span><span class="s4">, </span><span class="s1">server_address</span><span class="s4">,</span>
+                                              <span class="s1">topology_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">description_changed</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_topology_opened</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a TopologyOpenedEvent to all topology listeners. 
+ 
+        :Parameters: 
+         - `topology_id`: A unique identifier for the topology this server 
+           is a part of. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">TopologyOpenedEvent</span><span class="s4">(</span><span class="s1">topology_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">opened</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_topology_closed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a TopologyClosedEvent to all topology listeners. 
+ 
+        :Parameters: 
+         - `topology_id`: A unique identifier for the topology this server 
+           is a part of. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">TopologyClosedEvent</span><span class="s4">(</span><span class="s1">topology_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">closed</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">publish_topology_description_changed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">previous_description</span><span class="s4">,</span>
+                                             <span class="s1">new_description</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a TopologyDescriptionChangedEvent to all topology listeners. 
+ 
+        :Parameters: 
+         - `previous_description`: The previous topology description. 
+         - `new_description`: The new topology description. 
+         - `topology_id`: A unique identifier for the topology this server 
+           is a part of. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">event </span><span class="s4">= </span><span class="s1">TopologyDescriptionChangedEvent</span><span class="s4">(</span><span class="s1">previous_description</span><span class="s4">,</span>
+                                                <span class="s1">new_description</span><span class="s4">, </span><span class="s1">topology_id</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">subscriber </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__topology_listeners</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">subscriber</span><span class="s4">.</span><span class="s1">description_changed</span><span class="s4">(</span><span class="s1">event</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">_handle_exception</span><span class="s4">()</span>
+</pre>
+</body>
+</html>

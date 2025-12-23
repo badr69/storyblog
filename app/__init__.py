@@ -17,12 +17,20 @@ def create_app():
     # Init extensions
     csrf.init_app(app)
     login_manager.init_app(app)   # ✅ branche login_manager sur app
-    login_manager.login_view = "user.login"  # route de login (à adapter selon ton blueprint)
+    login_manager.login_view = "auth.login"  # route de login (à adapter selon ton blueprint)
 
     # Définir comment charger un utilisateur par ID
     @login_manager.user_loader
     def load_user(user_id):
         return UserModel.get_user_by_id(user_id)
+
+#TODO: Enregistrement Des Blueprints
+    # Blueprints main
+    from app.routes.main_routes import main_bp
+    app.register_blueprint(main_bp)
+
+    from app.routes.dash_routes import dash_bp
+    app.register_blueprint(dash_bp)
 
     # Blueprints users
     from app.routes.user_routes import user_bp

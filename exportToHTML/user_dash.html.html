@@ -1,0 +1,60 @@
+<html>
+<head>
+<title>user_dash.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #bababa;}
+.s7 { color: #6aab73;}
+.s8 { color: #7a7e85;}
+.s9 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+user_dash.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base_dashboard.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %}{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+<span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;main-content&quot;</span><span class="s5">&gt;</span>
+    <span class="s5">&lt;h1&gt;</span><span class="s4">Welcome to your User Dashboard</span><span class="s5">&lt;/h1&gt;</span>
+
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;container&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;h2 </span><span class="s6">class</span><span class="s7">=&quot;my-4 text-center&quot;</span><span class="s5">&gt;</span><span class="s4">List Off Your Posts</span><span class="s5">&lt;/h2&gt;</span>
+        <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;container mt-5&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;table </span><span class="s6">class</span><span class="s7">=&quot;table table-striped table-bordered&quot;</span><span class="s5">&gt;</span>
+                <span class="s5">&lt;thead&gt;</span>
+                <span class="s5">&lt;tr&gt;</span>
+                    <span class="s5">&lt;th&gt;</span><span class="s4">id</span><span class="s5">&lt;/th&gt;</span>
+                    <span class="s5">&lt;th&gt;</span><span class="s4">title</span><span class="s5">&lt;/th&gt;</span>
+                    <span class="s5">&lt;th&gt;</span><span class="s4">content</span><span class="s5">&lt;/th&gt;</span>
+                    <span class="s5">&lt;th&gt;</span><span class="s4">created_at</span><span class="s5">&lt;/th&gt;</span>
+                    <span class="s5">&lt;th&gt;</span><span class="s4">Action</span><span class="s5">&lt;/th&gt;</span>
+                <span class="s5">&lt;/tr&gt;</span>
+                <span class="s5">&lt;/thead&gt;</span>
+                <span class="s5">&lt;tbody </span><span class="s6">id</span><span class="s7">=&quot;Employee-Reviews-list&quot;</span><span class="s5">&gt;</span>
+                <span class="s8">&lt;!-- les lignes seront insérées ici --&gt;</span>
+                <span class="s5">&lt;/tbody&gt;</span>
+            <span class="s5">&lt;/table&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+
+<span class="s9">{#  {% block scripts %}#}</span>
+<span class="s9">{#        &lt;script src=&quot;{{ url_for('static', filename='js/review_1.js') }}&quot;&gt;&lt;/script&gt;#}</span>
+<span class="s9">{#    {% endblock %}#}</span>
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+</pre>
+</body>
+</html>

@@ -1,0 +1,780 @@
+<html>
+<head>
+<title>html5lib_shim.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+html5lib_shim.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># flake8: noqa</span>
+<span class="s2">&quot;&quot;&quot; 
+Shim module between Bleach and html5lib. This makes it easier to upgrade the 
+html5lib library without having to change a lot of code. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">re</span>
+<span class="s3">import </span><span class="s1">string</span>
+<span class="s3">import </span><span class="s1">warnings</span>
+
+<span class="s0"># ignore html5lib deprecation warnings to use bleach; we are bleach</span>
+<span class="s0"># apply before we import submodules that import html5lib</span>
+<span class="s1">warnings</span><span class="s4">.</span><span class="s1">filterwarnings</span><span class="s4">(</span>
+    <span class="s5">&quot;ignore&quot;</span><span class="s4">,</span>
+    <span class="s1">message</span><span class="s4">=</span><span class="s5">&quot;html5lib's sanitizer is deprecated&quot;</span><span class="s4">,</span>
+    <span class="s1">category</span><span class="s4">=</span><span class="s1">DeprecationWarning</span><span class="s4">,</span>
+    <span class="s1">module</span><span class="s4">=</span><span class="s5">&quot;bleach._vendor.html5lib&quot;</span><span class="s4">,</span>
+<span class="s4">)</span>
+
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib </span><span class="s3">import </span><span class="s4">(  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+    <span class="s1">HTMLParser</span><span class="s4">,</span>
+    <span class="s1">getTreeWalker</span><span class="s4">,</span>
+<span class="s4">)</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">constants</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">constants </span><span class="s3">import </span><span class="s4">(  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+    <span class="s1">namespaces</span><span class="s4">,</span>
+    <span class="s1">prefixes</span><span class="s4">,</span>
+<span class="s4">)</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">constants </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">_ReparseException </span><span class="s3">as </span><span class="s1">ReparseException</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">filters</span><span class="s4">.</span><span class="s1">base </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">Filter</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">filters</span><span class="s4">.</span><span class="s1">sanitizer </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">allowed_protocols</span><span class="s4">,</span>
+    <span class="s1">allowed_css_properties</span><span class="s4">,</span>
+    <span class="s1">allowed_svg_properties</span><span class="s4">,</span>
+    <span class="s1">attr_val_is_uri</span><span class="s4">,</span>
+    <span class="s1">svg_attr_val_allows_ref</span><span class="s4">,</span>
+    <span class="s1">svg_allow_local_href</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">filters</span><span class="s4">.</span><span class="s1">sanitizer </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">Filter </span><span class="s3">as </span><span class="s1">SanitizerFilter</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">_inputstream </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">HTMLInputStream</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">serializer </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">escape</span><span class="s4">,</span>
+    <span class="s1">HTMLSerializer</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">_tokenizer </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">attributeMap</span><span class="s4">,</span>
+    <span class="s1">HTMLTokenizer</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+<span class="s3">from </span><span class="s1">bleach</span><span class="s4">.</span><span class="s1">_vendor</span><span class="s4">.</span><span class="s1">html5lib</span><span class="s4">.</span><span class="s1">_trie </span><span class="s3">import </span><span class="s4">(</span>
+    <span class="s1">Trie</span><span class="s4">,</span>
+<span class="s4">)  </span><span class="s0"># noqa: E402 module level import not at top of file</span>
+
+
+<span class="s0">#: Map of entity name to expanded entity</span>
+<span class="s1">ENTITIES </span><span class="s4">= </span><span class="s1">constants</span><span class="s4">.</span><span class="s1">entities</span>
+
+<span class="s0">#: Trie of html entity string -&gt; character representation</span>
+<span class="s1">ENTITIES_TRIE </span><span class="s4">= </span><span class="s1">Trie</span><span class="s4">(</span><span class="s1">ENTITIES</span><span class="s4">)</span>
+
+<span class="s0">#: Token type constants--these never change</span>
+<span class="s1">TAG_TOKEN_TYPES </span><span class="s4">= {</span>
+    <span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;StartTag&quot;</span><span class="s4">],</span>
+    <span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;EndTag&quot;</span><span class="s4">],</span>
+    <span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;EmptyTag&quot;</span><span class="s4">],</span>
+<span class="s4">}</span>
+<span class="s1">TAG_TOKEN_TYPE_START </span><span class="s4">= </span><span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;StartTag&quot;</span><span class="s4">]</span>
+<span class="s1">TAG_TOKEN_TYPE_END </span><span class="s4">= </span><span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;EndTag&quot;</span><span class="s4">]</span>
+<span class="s1">TAG_TOKEN_TYPE_CHARACTERS </span><span class="s4">= </span><span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;Characters&quot;</span><span class="s4">]</span>
+<span class="s1">TAG_TOKEN_TYPE_PARSEERROR </span><span class="s4">= </span><span class="s1">constants</span><span class="s4">.</span><span class="s1">tokenTypes</span><span class="s4">[</span><span class="s5">&quot;ParseError&quot;</span><span class="s4">]</span>
+
+
+<span class="s0">#: List of valid HTML tags, from WHATWG HTML Living Standard as of 2018-10-17</span>
+<span class="s0">#: https://html.spec.whatwg.org/multipage/indices.html#elements-3</span>
+<span class="s1">HTML_TAGS </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">(</span>
+    <span class="s4">(</span>
+        <span class="s5">&quot;a&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;abbr&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;address&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;area&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;article&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;aside&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;audio&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;b&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;base&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;bdi&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;bdo&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;blockquote&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;body&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;br&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;button&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;canvas&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;caption&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;cite&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;code&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;col&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;colgroup&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;data&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;datalist&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dd&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;del&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;details&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dfn&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dialog&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;div&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dl&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dt&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;em&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;embed&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;fieldset&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;figcaption&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;figure&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;footer&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;form&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h1&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h2&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h3&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h4&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h5&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h6&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;head&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;header&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;hgroup&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;hr&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;html&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;i&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;iframe&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;img&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;input&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;ins&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;kbd&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;keygen&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;label&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;legend&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;li&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;link&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;map&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;mark&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;menu&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;meta&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;meter&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;nav&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;noscript&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;object&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;ol&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;optgroup&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;option&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;output&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;p&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;param&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;picture&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;pre&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;progress&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;q&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;rp&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;rt&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;ruby&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;s&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;samp&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;script&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;section&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;select&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;slot&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;small&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;source&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;span&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;strong&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;style&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;sub&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;summary&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;sup&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;table&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;tbody&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;td&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;template&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;textarea&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;tfoot&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;th&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;thead&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;time&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;title&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;tr&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;track&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;u&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;ul&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;var&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;video&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;wbr&quot;</span><span class="s4">,</span>
+    <span class="s4">)</span>
+<span class="s4">)</span>
+
+
+<span class="s0">#: List of block level HTML tags, as per https://github.com/mozilla/bleach/issues/369</span>
+<span class="s0">#: from mozilla on 2019.07.11</span>
+<span class="s0">#: https://developer.mozilla.org/en-US/docs/Web/HTML/Block-level_elements#Elements</span>
+<span class="s1">HTML_TAGS_BLOCK_LEVEL </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">(</span>
+    <span class="s4">(</span>
+        <span class="s5">&quot;address&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;article&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;aside&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;blockquote&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;details&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dialog&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dd&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;div&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dl&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;dt&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;fieldset&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;figcaption&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;figure&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;footer&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;form&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h1&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h2&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h3&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h4&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h5&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;h6&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;header&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;hgroup&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;hr&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;li&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;main&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;nav&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;ol&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;p&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;pre&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;section&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;table&quot;</span><span class="s4">,</span>
+        <span class="s5">&quot;ul&quot;</span><span class="s4">,</span>
+    <span class="s4">)</span>
+<span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">InputStreamWithMemory</span><span class="s4">:</span>
+    <span class="s2">&quot;&quot;&quot;Wraps an HTMLInputStream to remember characters since last &lt; 
+ 
+    This wraps existing HTMLInputStream classes to keep track of the stream 
+    since the last &lt; which marked an open tag state. 
+ 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">inner_stream</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream </span><span class="s4">= </span><span class="s1">inner_stream</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">reset </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">reset</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">position </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">position</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer </span><span class="s4">= []</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">errors</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">errors</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">charEncoding</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">charEncoding</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">changeEncoding</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">changeEncoding</span>
+
+    <span class="s3">def </span><span class="s1">char</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">c </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">char</span><span class="s4">()</span>
+        <span class="s0"># char() can return None if EOF, so ignore that</span>
+        <span class="s3">if </span><span class="s1">c</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">c</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">c</span>
+
+    <span class="s3">def </span><span class="s1">charsUntil</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">characters</span><span class="s4">, </span><span class="s1">opposite</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s1">chars </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">charsUntil</span><span class="s4">(</span><span class="s1">characters</span><span class="s4">, </span><span class="s1">opposite</span><span class="s4">=</span><span class="s1">opposite</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">list</span><span class="s4">(</span><span class="s1">chars</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">chars</span>
+
+    <span class="s3">def </span><span class="s1">unget</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">char</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(-</span><span class="s6">1</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_inner_stream</span><span class="s4">.</span><span class="s1">unget</span><span class="s4">(</span><span class="s1">char</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">get_tag</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Returns the stream history since last '&lt;' 
+ 
+        Since the buffer starts at the last '&lt;' as as seen by tagOpenState(), 
+        we know that everything from that point to when this method is called 
+        is the &quot;tag&quot; that is being tokenized. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s5">&quot;&quot;</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">start_tag</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Resets stream history to just '&lt;' 
+ 
+        This gets called by tagOpenState() which marks a '&lt;' that denotes an 
+        open tag. Any time we see that, we reset the buffer. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer </span><span class="s4">= [</span><span class="s5">&quot;&lt;&quot;</span><span class="s4">]</span>
+
+
+<span class="s3">class </span><span class="s1">BleachHTMLTokenizer</span><span class="s4">(</span><span class="s1">HTMLTokenizer</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Tokenizer that doesn't consume character entities&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">consume_entities</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(**</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">consume_entities </span><span class="s4">= </span><span class="s1">consume_entities</span>
+
+        <span class="s0"># Wrap the stream with one that remembers the history</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">stream </span><span class="s4">= </span><span class="s1">InputStreamWithMemory</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">stream</span><span class="s4">)</span>
+
+        <span class="s0"># Remember the last token emitted; needed for block element spacing</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">emitted_last_token </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">last_error_token </span><span class="s4">= </span><span class="s3">None</span>
+
+        <span class="s3">for </span><span class="s1">token </span><span class="s3">in </span><span class="s1">super</span><span class="s4">().</span><span class="s1">__iter__</span><span class="s4">():</span>
+            <span class="s3">if </span><span class="s1">last_error_token </span><span class="s3">is not None</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s4">(</span>
+                    <span class="s1">last_error_token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">] == </span><span class="s5">&quot;invalid-character-in-attribute-name&quot;</span>
+                    <span class="s3">and </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;type&quot;</span><span class="s4">] </span><span class="s3">in </span><span class="s1">TAG_TOKEN_TYPES</span>
+                    <span class="s3">and </span><span class="s1">token</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;data&quot;</span><span class="s4">)</span>
+                <span class="s4">):</span>
+                    <span class="s0"># token[&quot;data&quot;] is an html5lib attributeMap</span>
+                    <span class="s0"># (OrderedDict 3.7+ and dict otherwise)</span>
+                    <span class="s0"># of attr name to attr value</span>
+                    <span class="s0">#</span>
+                    <span class="s0"># Remove attribute names that have ', &quot; or &lt; in them</span>
+                    <span class="s0"># because those characters are invalid for attribute names.</span>
+                    <span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">] = </span><span class="s1">attributeMap</span><span class="s4">(</span>
+                        <span class="s4">(</span><span class="s1">attr_name</span><span class="s4">, </span><span class="s1">attr_value</span><span class="s4">)</span>
+                        <span class="s3">for </span><span class="s1">attr_name</span><span class="s4">, </span><span class="s1">attr_value </span><span class="s3">in </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">].</span><span class="s1">items</span><span class="s4">()</span>
+                        <span class="s3">if </span><span class="s4">(</span>
+                            <span class="s5">'&quot;' </span><span class="s3">not in </span><span class="s1">attr_name</span>
+                            <span class="s3">and </span><span class="s5">&quot;'&quot; </span><span class="s3">not in </span><span class="s1">attr_name</span>
+                            <span class="s3">and </span><span class="s5">&quot;&lt;&quot; </span><span class="s3">not in </span><span class="s1">attr_name</span>
+                        <span class="s4">)</span>
+                    <span class="s4">)</span>
+                    <span class="s1">last_error_token </span><span class="s4">= </span><span class="s3">None</span>
+                    <span class="s3">yield </span><span class="s1">token</span>
+
+                <span class="s3">elif </span><span class="s4">(</span>
+                    <span class="s1">last_error_token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">] == </span><span class="s5">&quot;expected-closing-tag-but-got-char&quot;</span>
+                    <span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parser</span><span class="s4">.</span><span class="s1">tags </span><span class="s3">is not None</span>
+                    <span class="s3">and </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">].</span><span class="s1">lower</span><span class="s4">().</span><span class="s1">strip</span><span class="s4">() </span><span class="s3">not in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parser</span><span class="s4">.</span><span class="s1">tags</span>
+                <span class="s4">):</span>
+                    <span class="s0"># We've got either a malformed tag or a pseudo-tag or</span>
+                    <span class="s0"># something that html5lib wants to turn into a malformed</span>
+                    <span class="s0"># comment which Bleach clean() will drop so we interfere</span>
+                    <span class="s0"># with the token stream to handle it more correctly.</span>
+                    <span class="s0">#</span>
+                    <span class="s0"># If this is an allowed tag, it's malformed and we just let</span>
+                    <span class="s0"># the html5lib parser deal with it--we don't enter into this</span>
+                    <span class="s0"># block.</span>
+                    <span class="s0">#</span>
+                    <span class="s0"># If this is not an allowed tag, then we convert it to</span>
+                    <span class="s0"># characters and it'll get escaped in the sanitizer.</span>
+                    <span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">stream</span><span class="s4">.</span><span class="s1">get_tag</span><span class="s4">()</span>
+                    <span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;type&quot;</span><span class="s4">] = </span><span class="s1">TAG_TOKEN_TYPE_CHARACTERS</span>
+
+                    <span class="s1">last_error_token </span><span class="s4">= </span><span class="s3">None</span>
+                    <span class="s3">yield </span><span class="s1">token</span>
+
+                <span class="s3">elif </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;type&quot;</span><span class="s4">] == </span><span class="s1">TAG_TOKEN_TYPE_PARSEERROR</span><span class="s4">:</span>
+                    <span class="s0"># If the token is a parse error, then let the last_error_token</span>
+                    <span class="s0"># go, and make token the new last_error_token</span>
+                    <span class="s3">yield </span><span class="s1">last_error_token</span>
+                    <span class="s1">last_error_token </span><span class="s4">= </span><span class="s1">token</span>
+
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s3">yield </span><span class="s1">last_error_token</span>
+                    <span class="s3">yield </span><span class="s1">token</span>
+                    <span class="s1">last_error_token </span><span class="s4">= </span><span class="s3">None</span>
+
+                <span class="s3">continue</span>
+
+            <span class="s0"># If the token is a ParseError, we hold on to it so we can get the</span>
+            <span class="s0"># next token and potentially fix it.</span>
+            <span class="s3">if </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;type&quot;</span><span class="s4">] == </span><span class="s1">TAG_TOKEN_TYPE_PARSEERROR</span><span class="s4">:</span>
+                <span class="s1">last_error_token </span><span class="s4">= </span><span class="s1">token</span>
+                <span class="s3">continue</span>
+
+            <span class="s3">yield </span><span class="s1">token</span>
+
+        <span class="s3">if </span><span class="s1">last_error_token</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">last_error_token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">] == </span><span class="s5">&quot;eof-in-tag-name&quot;</span><span class="s4">:</span>
+                <span class="s0"># Handle the case where the text being parsed ends with &lt;</span>
+                <span class="s0"># followed by a series of characters. It's treated as a tag</span>
+                <span class="s0"># name that abruptly ends, but we should treat that like</span>
+                <span class="s0"># character data</span>
+                <span class="s3">yield </span><span class="s4">{</span><span class="s5">&quot;type&quot;</span><span class="s4">: </span><span class="s1">TAG_TOKEN_TYPE_CHARACTERS</span><span class="s4">, </span><span class="s5">&quot;data&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">stream</span><span class="s4">.</span><span class="s1">get_tag</span><span class="s4">()}</span>
+
+            <span class="s3">elif </span><span class="s1">last_error_token</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">] </span><span class="s3">in </span><span class="s4">(</span>
+                <span class="s5">&quot;duplicate-attribute&quot;</span><span class="s4">,</span>
+                <span class="s5">&quot;eof-in-attribute-name&quot;</span><span class="s4">,</span>
+                <span class="s5">&quot;eof-in-attribute-value-no-quotes&quot;</span><span class="s4">,</span>
+                <span class="s5">&quot;expected-end-of-tag-but-got-eof&quot;</span><span class="s4">,</span>
+            <span class="s4">):</span>
+                <span class="s0"># Handle the case where the text being parsed ends with &lt;</span>
+                <span class="s0"># followed by characters and then space and then:</span>
+                <span class="s0">#</span>
+                <span class="s0"># * more characters</span>
+                <span class="s0"># * more characters repeated with a space between (e.g. &quot;abc abc&quot;)</span>
+                <span class="s0"># * more characters and then a space and then an EOF (e.g. &quot;abc def &quot;)</span>
+                <span class="s0">#</span>
+                <span class="s0"># These cases are treated as a tag name followed by an</span>
+                <span class="s0"># attribute that abruptly ends, but we should treat that like</span>
+                <span class="s0"># character data instead.</span>
+                <span class="s3">yield </span><span class="s4">{</span><span class="s5">&quot;type&quot;</span><span class="s4">: </span><span class="s1">TAG_TOKEN_TYPE_CHARACTERS</span><span class="s4">, </span><span class="s5">&quot;data&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">stream</span><span class="s4">.</span><span class="s1">get_tag</span><span class="s4">()}</span>
+
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">yield </span><span class="s1">last_error_token</span>
+
+    <span class="s3">def </span><span class="s1">consumeEntity</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">allowedChar</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">fromAttribute</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s0"># If this tokenizer is set to consume entities, then we can let the</span>
+        <span class="s0"># superclass do its thing.</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">consume_entities</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">super</span><span class="s4">().</span><span class="s1">consumeEntity</span><span class="s4">(</span><span class="s1">allowedChar</span><span class="s4">, </span><span class="s1">fromAttribute</span><span class="s4">)</span>
+
+        <span class="s0"># If this tokenizer is set to not consume entities, then we don't want</span>
+        <span class="s0"># to consume and convert them, so this overrides the html5lib tokenizer's</span>
+        <span class="s0"># consumeEntity so that it's now a no-op.</span>
+        <span class="s0">#</span>
+        <span class="s0"># However, when that gets called, it's consumed an &amp;, so we put that back in</span>
+        <span class="s0"># the stream.</span>
+        <span class="s3">if </span><span class="s1">fromAttribute</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">currentToken</span><span class="s4">[</span><span class="s5">&quot;data&quot;</span><span class="s4">][-</span><span class="s6">1</span><span class="s4">][</span><span class="s6">1</span><span class="s4">] += </span><span class="s5">&quot;&amp;&quot;</span>
+
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">tokenQueue</span><span class="s4">.</span><span class="s1">append</span><span class="s4">({</span><span class="s5">&quot;type&quot;</span><span class="s4">: </span><span class="s1">TAG_TOKEN_TYPE_CHARACTERS</span><span class="s4">, </span><span class="s5">&quot;data&quot;</span><span class="s4">: </span><span class="s5">&quot;&amp;&quot;</span><span class="s4">})</span>
+
+    <span class="s3">def </span><span class="s1">tagOpenState</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0"># This state marks a &lt; that is either a StartTag, EndTag, EmptyTag,</span>
+        <span class="s0"># or ParseError. In all cases, we want to drop any stream history</span>
+        <span class="s0"># we've collected so far and we do that by calling start_tag() on</span>
+        <span class="s0"># the input stream wrapper.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">stream</span><span class="s4">.</span><span class="s1">start_tag</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">super</span><span class="s4">().</span><span class="s1">tagOpenState</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">emitCurrentToken</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">token </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">currentToken</span>
+
+        <span class="s3">if </span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parser</span><span class="s4">.</span><span class="s1">tags </span><span class="s3">is not None</span>
+            <span class="s3">and </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;type&quot;</span><span class="s4">] </span><span class="s3">in </span><span class="s1">TAG_TOKEN_TYPES</span>
+            <span class="s3">and </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;name&quot;</span><span class="s4">].</span><span class="s1">lower</span><span class="s4">() </span><span class="s3">not in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parser</span><span class="s4">.</span><span class="s1">tags</span>
+        <span class="s4">):</span>
+            <span class="s0"># If this is a start/end/empty tag for a tag that's not in our</span>
+            <span class="s0"># allowed list, then it gets stripped or escaped. In both of these</span>
+            <span class="s0"># cases it gets converted to a Characters token.</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parser</span><span class="s4">.</span><span class="s1">strip</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s4">(</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">emitted_last_token</span>
+                    <span class="s3">and </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;type&quot;</span><span class="s4">] == </span><span class="s1">TAG_TOKEN_TYPE_START</span>
+                    <span class="s3">and </span><span class="s1">token</span><span class="s4">[</span><span class="s5">&quot;name&quot;</span><span class="s4">].</span><span class="s1">lower</span><span class="s4">() </span><span class="s3">in </span><span class="s1">HTML_TAGS_BLOCK_LEVEL</span>
+                <span class="s4">):</span>
+                    <span class="s0"># If this is a block level tag we're stripping, we drop it</span>
+                    <span class="s0"># for a newline because that's what a browser would parse</span>
+                    <span class="s0"># it as</span>
+                    <span class="s1">new_data </span><span class="s4">= </span><span class="s5">&quot;</span><span class="s3">\n</span><span class="s5">&quot;</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s0"># For all other things being stripped, we throw in an empty</span>
+                    <span class="s0"># string token</span>
+                    <span class="s1">new_data </span><span class="s4">= </span><span class="s5">&quot;&quot;</span>
+
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s0"># If we're escaping the token, we want to escape the exact</span>
+                <span class="s0"># original string. Since tokenizing also normalizes data</span>
+                <span class="s0"># and this is a tag-like thing, we've lost some information.</span>
+                <span class="s0"># So we go back through the stream to get the original</span>
+                <span class="s0"># string and use that.</span>
+                <span class="s1">new_data </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">stream</span><span class="s4">.</span><span class="s1">get_tag</span><span class="s4">()</span>
+
+            <span class="s1">new_token </span><span class="s4">= {</span><span class="s5">&quot;type&quot;</span><span class="s4">: </span><span class="s1">TAG_TOKEN_TYPE_CHARACTERS</span><span class="s4">, </span><span class="s5">&quot;data&quot;</span><span class="s4">: </span><span class="s1">new_data</span><span class="s4">}</span>
+
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">currentToken </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">emitted_last_token </span><span class="s4">= </span><span class="s1">new_token</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">tokenQueue</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">new_token</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">state </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">dataState</span>
+            <span class="s3">return</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">emitted_last_token </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">currentToken</span>
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">emitCurrentToken</span><span class="s4">()</span>
+
+
+<span class="s3">class </span><span class="s1">BleachHTMLParser</span><span class="s4">(</span><span class="s1">HTMLParser</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parser that uses BleachHTMLTokenizer&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">tags</span><span class="s4">, </span><span class="s1">strip</span><span class="s4">, </span><span class="s1">consume_entities</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot; 
+        :arg tags: set of allowed tags--everything else is either stripped or 
+            escaped; if None, then this doesn't look at tags at all 
+        :arg strip: whether to strip disallowed tags (True) or escape them (False); 
+            if tags=None, then this doesn't have any effect 
+        :arg consume_entities: whether to consume entities (default behavior) or 
+            leave them as is when tokenizing (BleachHTMLTokenizer-added behavior) 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">tags </span><span class="s4">= (</span>
+            <span class="s1">frozenset</span><span class="s4">((</span><span class="s1">tag</span><span class="s4">.</span><span class="s1">lower</span><span class="s4">() </span><span class="s3">for </span><span class="s1">tag </span><span class="s3">in </span><span class="s1">tags</span><span class="s4">)) </span><span class="s3">if </span><span class="s1">tags </span><span class="s3">is not None else None</span>
+        <span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">strip </span><span class="s4">= </span><span class="s1">strip</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">consume_entities </span><span class="s4">= </span><span class="s1">consume_entities</span>
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(**</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_parse</span><span class="s4">(</span>
+        <span class="s1">self</span><span class="s4">, </span><span class="s1">stream</span><span class="s4">, </span><span class="s1">innerHTML</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">container</span><span class="s4">=</span><span class="s5">&quot;div&quot;</span><span class="s4">, </span><span class="s1">scripting</span><span class="s4">=</span><span class="s3">True</span><span class="s4">, **</span><span class="s1">kwargs</span>
+    <span class="s4">):</span>
+        <span class="s0"># set scripting=True to parse &lt;noscript&gt; as though JS is enabled to</span>
+        <span class="s0"># match the expected context in browsers</span>
+        <span class="s0">#</span>
+        <span class="s0"># https://html.spec.whatwg.org/multipage/scripting.html#the-noscript-element</span>
+        <span class="s0">#</span>
+        <span class="s0"># Override HTMLParser so we can swap out the tokenizer for our own.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">innerHTMLMode </span><span class="s4">= </span><span class="s1">innerHTML</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">container </span><span class="s4">= </span><span class="s1">container</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">scripting </span><span class="s4">= </span><span class="s1">scripting</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">tokenizer </span><span class="s4">= </span><span class="s1">BleachHTMLTokenizer</span><span class="s4">(</span>
+            <span class="s1">stream</span><span class="s4">=</span><span class="s1">stream</span><span class="s4">, </span><span class="s1">consume_entities</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">consume_entities</span><span class="s4">, </span><span class="s1">parser</span><span class="s4">=</span><span class="s1">self</span><span class="s4">, **</span><span class="s1">kwargs</span>
+        <span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">reset</span><span class="s4">()</span>
+
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">mainLoop</span><span class="s4">()</span>
+        <span class="s3">except </span><span class="s1">ReparseException</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">reset</span><span class="s4">()</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">mainLoop</span><span class="s4">()</span>
+
+
+<span class="s3">def </span><span class="s1">convert_entity</span><span class="s4">(</span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Convert an entity (minus the &amp; and ; part) into what it represents 
+ 
+    This handles numeric, hex, and text entities. 
+ 
+    :arg value: the string (minus the ``&amp;`` and ``;`` part) to convert 
+ 
+    :returns: unicode character or None if it's an ambiguous ampersand that 
+        doesn't match a character entity 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] == </span><span class="s5">&quot;#&quot;</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">value</span><span class="s4">) &lt; </span><span class="s6">2</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+
+        <span class="s3">if </span><span class="s1">value</span><span class="s4">[</span><span class="s6">1</span><span class="s4">] </span><span class="s3">in </span><span class="s4">(</span><span class="s5">&quot;x&quot;</span><span class="s4">, </span><span class="s5">&quot;X&quot;</span><span class="s4">):</span>
+            <span class="s0"># hex-encoded code point</span>
+            <span class="s1">int_as_string</span><span class="s4">, </span><span class="s1">base </span><span class="s4">= </span><span class="s1">value</span><span class="s4">[</span><span class="s6">2</span><span class="s4">:], </span><span class="s6">16</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># decimal code point</span>
+            <span class="s1">int_as_string</span><span class="s4">, </span><span class="s1">base </span><span class="s4">= </span><span class="s1">value</span><span class="s4">[</span><span class="s6">1</span><span class="s4">:], </span><span class="s6">10</span>
+
+        <span class="s3">if </span><span class="s1">int_as_string </span><span class="s4">== </span><span class="s5">&quot;&quot;</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+
+        <span class="s1">code_point </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">int_as_string</span><span class="s4">, </span><span class="s1">base</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s6">0 </span><span class="s4">&lt; </span><span class="s1">code_point </span><span class="s4">&lt; </span><span class="s6">0x110000</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">chr</span><span class="s4">(</span><span class="s1">code_point</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+
+    <span class="s3">return </span><span class="s1">ENTITIES</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">convert_entities</span><span class="s4">(</span><span class="s1">text</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Converts all found entities in the text 
+ 
+    :arg text: the text to convert entities in 
+ 
+    :returns: unicode text with converted entities 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s5">&quot;&amp;&quot; </span><span class="s3">not in </span><span class="s1">text</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">text</span>
+
+    <span class="s1">new_text </span><span class="s4">= []</span>
+    <span class="s3">for </span><span class="s1">part </span><span class="s3">in </span><span class="s1">next_possible_entity</span><span class="s4">(</span><span class="s1">text</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">part</span><span class="s4">:</span>
+            <span class="s3">continue</span>
+
+        <span class="s3">if </span><span class="s1">part</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">&quot;&amp;&quot;</span><span class="s4">):</span>
+            <span class="s1">entity </span><span class="s4">= </span><span class="s1">match_entity</span><span class="s4">(</span><span class="s1">part</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">entity </span><span class="s3">is not None</span><span class="s4">:</span>
+                <span class="s1">converted </span><span class="s4">= </span><span class="s1">convert_entity</span><span class="s4">(</span><span class="s1">entity</span><span class="s4">)</span>
+
+                <span class="s0"># If it's not an ambiguous ampersand, then replace with the</span>
+                <span class="s0"># unicode character. Otherwise, we leave the entity in.</span>
+                <span class="s3">if </span><span class="s1">converted </span><span class="s3">is not None</span><span class="s4">:</span>
+                    <span class="s1">new_text</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">converted</span><span class="s4">)</span>
+                    <span class="s1">remainder </span><span class="s4">= </span><span class="s1">part</span><span class="s4">[</span><span class="s1">len</span><span class="s4">(</span><span class="s1">entity</span><span class="s4">) + </span><span class="s6">2 </span><span class="s4">:]</span>
+                    <span class="s3">if </span><span class="s1">part</span><span class="s4">:</span>
+                        <span class="s1">new_text</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">remainder</span><span class="s4">)</span>
+                    <span class="s3">continue</span>
+
+        <span class="s1">new_text</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">part</span><span class="s4">)</span>
+
+    <span class="s3">return </span><span class="s5">&quot;&quot;</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">new_text</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">match_entity</span><span class="s4">(</span><span class="s1">stream</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Returns first entity in stream or None if no entity exists 
+ 
+    Note: For Bleach purposes, entities must start with a &quot;&amp;&quot; and end with a 
+    &quot;;&quot;. This ignores ambiguous character entities that have no &quot;;&quot; at the end. 
+ 
+    :arg stream: the character stream 
+ 
+    :returns: the entity string without &quot;&amp;&quot; or &quot;;&quot; if it's a valid character 
+        entity; ``None`` otherwise 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s0"># Nix the &amp; at the beginning</span>
+    <span class="s3">if </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] != </span><span class="s5">&quot;&amp;&quot;</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">'Stream should begin with &quot;&amp;&quot;'</span><span class="s4">)</span>
+
+    <span class="s1">stream </span><span class="s4">= </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">1</span><span class="s4">:]</span>
+
+    <span class="s1">stream </span><span class="s4">= </span><span class="s1">list</span><span class="s4">(</span><span class="s1">stream</span><span class="s4">)</span>
+    <span class="s1">possible_entity </span><span class="s4">= </span><span class="s5">&quot;&quot;</span>
+    <span class="s1">end_characters </span><span class="s4">= </span><span class="s5">&quot;&lt;&amp;=;&quot; </span><span class="s4">+ </span><span class="s1">string</span><span class="s4">.</span><span class="s1">whitespace</span>
+
+    <span class="s0"># Handle number entities</span>
+    <span class="s3">if </span><span class="s1">stream </span><span class="s3">and </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] == </span><span class="s5">&quot;#&quot;</span><span class="s4">:</span>
+        <span class="s1">possible_entity </span><span class="s4">= </span><span class="s5">&quot;#&quot;</span>
+        <span class="s1">stream</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">0</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">stream </span><span class="s3">and </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] </span><span class="s3">in </span><span class="s4">(</span><span class="s5">&quot;x&quot;</span><span class="s4">, </span><span class="s5">&quot;X&quot;</span><span class="s4">):</span>
+            <span class="s1">allowed </span><span class="s4">= </span><span class="s5">&quot;0123456789abcdefABCDEF&quot;</span>
+            <span class="s1">possible_entity </span><span class="s4">+= </span><span class="s1">stream</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">0</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">allowed </span><span class="s4">= </span><span class="s5">&quot;0123456789&quot;</span>
+
+        <span class="s0"># FIXME(willkg): Do we want to make sure these are valid number</span>
+        <span class="s0"># entities? This doesn't do that currently.</span>
+        <span class="s3">while </span><span class="s1">stream </span><span class="s3">and </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] </span><span class="s3">not in </span><span class="s1">end_characters</span><span class="s4">:</span>
+            <span class="s1">c </span><span class="s4">= </span><span class="s1">stream</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">0</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">c </span><span class="s3">not in </span><span class="s1">allowed</span><span class="s4">:</span>
+                <span class="s3">break</span>
+            <span class="s1">possible_entity </span><span class="s4">+= </span><span class="s1">c</span>
+
+        <span class="s3">if </span><span class="s1">possible_entity </span><span class="s3">and </span><span class="s1">stream </span><span class="s3">and </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] == </span><span class="s5">&quot;;&quot;</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">possible_entity</span>
+        <span class="s3">return None</span>
+
+    <span class="s0"># Handle character entities</span>
+    <span class="s3">while </span><span class="s1">stream </span><span class="s3">and </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] </span><span class="s3">not in </span><span class="s1">end_characters</span><span class="s4">:</span>
+        <span class="s1">c </span><span class="s4">= </span><span class="s1">stream</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">0</span><span class="s4">)</span>
+        <span class="s1">possible_entity </span><span class="s4">+= </span><span class="s1">c</span>
+        <span class="s3">if not </span><span class="s1">ENTITIES_TRIE</span><span class="s4">.</span><span class="s1">has_keys_with_prefix</span><span class="s4">(</span><span class="s1">possible_entity</span><span class="s4">):</span>
+            <span class="s0"># If it's not a prefix, then it's not an entity and we're</span>
+            <span class="s0"># out</span>
+            <span class="s3">return None</span>
+
+    <span class="s3">if </span><span class="s1">possible_entity </span><span class="s3">and </span><span class="s1">stream </span><span class="s3">and </span><span class="s1">stream</span><span class="s4">[</span><span class="s6">0</span><span class="s4">] == </span><span class="s5">&quot;;&quot;</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">possible_entity</span>
+
+    <span class="s3">return None</span>
+
+
+<span class="s1">AMP_SPLIT_RE </span><span class="s4">= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">compile</span><span class="s4">(</span><span class="s5">&quot;(&amp;)&quot;</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">next_possible_entity</span><span class="s4">(</span><span class="s1">text</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Takes a text and generates a list of possible entities 
+ 
+    :arg text: the text to look at 
+ 
+    :returns: generator where each part (except the first) starts with an 
+        &quot;&amp;&quot; 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s3">for </span><span class="s1">i</span><span class="s4">, </span><span class="s1">part </span><span class="s3">in </span><span class="s1">enumerate</span><span class="s4">(</span><span class="s1">AMP_SPLIT_RE</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s1">text</span><span class="s4">)):</span>
+        <span class="s3">if </span><span class="s1">i </span><span class="s4">== </span><span class="s6">0</span><span class="s4">:</span>
+            <span class="s3">yield </span><span class="s1">part</span>
+        <span class="s3">elif </span><span class="s1">i </span><span class="s4">% </span><span class="s6">2 </span><span class="s4">== </span><span class="s6">0</span><span class="s4">:</span>
+            <span class="s3">yield </span><span class="s5">&quot;&amp;&quot; </span><span class="s4">+ </span><span class="s1">part</span>
+
+
+<span class="s3">class </span><span class="s1">BleachHTMLSerializer</span><span class="s4">(</span><span class="s1">HTMLSerializer</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;HTMLSerializer that undoes &amp; -&gt; &amp;amp; in attributes and sets 
+    escape_rcdata to True 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0"># per the HTMLSerializer.__init__ docstring:</span>
+    <span class="s0">#</span>
+    <span class="s0"># Whether to escape characters that need to be</span>
+    <span class="s0"># escaped within normal elements within rcdata elements such as</span>
+    <span class="s0"># style.</span>
+    <span class="s0">#</span>
+    <span class="s1">escape_rcdata </span><span class="s4">= </span><span class="s3">True</span>
+
+    <span class="s3">def </span><span class="s1">escape_base_amp</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">stoken</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Escapes just bare &amp; in HTML attribute values&quot;&quot;&quot;</span>
+        <span class="s0"># First, undo escaping of &amp;. We need to do this because html5lib's</span>
+        <span class="s0"># HTMLSerializer expected the tokenizer to consume all the character</span>
+        <span class="s0"># entities and convert them to their respective characters, but the</span>
+        <span class="s0"># BleachHTMLTokenizer doesn't do that. For example, this fixes</span>
+        <span class="s0"># &amp;amp;entity; back to &amp;entity; .</span>
+        <span class="s1">stoken </span><span class="s4">= </span><span class="s1">stoken</span><span class="s4">.</span><span class="s1">replace</span><span class="s4">(</span><span class="s5">&quot;&amp;amp;&quot;</span><span class="s4">, </span><span class="s5">&quot;&amp;&quot;</span><span class="s4">)</span>
+
+        <span class="s0"># However, we do want all bare &amp; that are not marking character</span>
+        <span class="s0"># entities to be changed to &amp;amp;, so let's do that carefully here.</span>
+        <span class="s3">for </span><span class="s1">part </span><span class="s3">in </span><span class="s1">next_possible_entity</span><span class="s4">(</span><span class="s1">stoken</span><span class="s4">):</span>
+            <span class="s3">if not </span><span class="s1">part</span><span class="s4">:</span>
+                <span class="s3">continue</span>
+
+            <span class="s3">if </span><span class="s1">part</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">&quot;&amp;&quot;</span><span class="s4">):</span>
+                <span class="s1">entity </span><span class="s4">= </span><span class="s1">match_entity</span><span class="s4">(</span><span class="s1">part</span><span class="s4">)</span>
+                <span class="s0"># Only leave entities in that are not ambiguous. If they're</span>
+                <span class="s0"># ambiguous, then we escape the ampersand.</span>
+                <span class="s3">if </span><span class="s1">entity </span><span class="s3">is not None and </span><span class="s1">convert_entity</span><span class="s4">(</span><span class="s1">entity</span><span class="s4">) </span><span class="s3">is not None</span><span class="s4">:</span>
+                    <span class="s3">yield </span><span class="s5">f&quot;&amp;</span><span class="s3">{</span><span class="s1">entity</span><span class="s3">}</span><span class="s5">;&quot;</span>
+
+                    <span class="s0"># Length of the entity plus 2--one for &amp; at the beginning</span>
+                    <span class="s0"># and one for ; at the end</span>
+                    <span class="s1">part </span><span class="s4">= </span><span class="s1">part</span><span class="s4">[</span><span class="s1">len</span><span class="s4">(</span><span class="s1">entity</span><span class="s4">) + </span><span class="s6">2 </span><span class="s4">:]</span>
+                    <span class="s3">if </span><span class="s1">part</span><span class="s4">:</span>
+                        <span class="s3">yield </span><span class="s1">part</span>
+                    <span class="s3">continue</span>
+
+            <span class="s3">yield </span><span class="s1">part</span><span class="s4">.</span><span class="s1">replace</span><span class="s4">(</span><span class="s5">&quot;&amp;&quot;</span><span class="s4">, </span><span class="s5">&quot;&amp;amp;&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">serialize</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">treewalker</span><span class="s4">, </span><span class="s1">encoding</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Wrap HTMLSerializer.serialize and conver &amp; to &amp;amp; in attribute values 
+ 
+        Note that this converts &amp; to &amp;amp; in attribute values where the &amp; isn't 
+        already part of an unambiguous character entity. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">in_tag </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">after_equals </span><span class="s4">= </span><span class="s3">False</span>
+
+        <span class="s3">for </span><span class="s1">stoken </span><span class="s3">in </span><span class="s1">super</span><span class="s4">().</span><span class="s1">serialize</span><span class="s4">(</span><span class="s1">treewalker</span><span class="s4">, </span><span class="s1">encoding</span><span class="s4">):</span>
+            <span class="s3">if </span><span class="s1">in_tag</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">stoken </span><span class="s4">== </span><span class="s5">&quot;&gt;&quot;</span><span class="s4">:</span>
+                    <span class="s1">in_tag </span><span class="s4">= </span><span class="s3">False</span>
+
+                <span class="s3">elif </span><span class="s1">after_equals</span><span class="s4">:</span>
+                    <span class="s3">if </span><span class="s1">stoken </span><span class="s4">!= </span><span class="s5">'&quot;'</span><span class="s4">:</span>
+                        <span class="s3">yield from </span><span class="s1">self</span><span class="s4">.</span><span class="s1">escape_base_amp</span><span class="s4">(</span><span class="s1">stoken</span><span class="s4">)</span>
+
+                        <span class="s1">after_equals </span><span class="s4">= </span><span class="s3">False</span>
+                        <span class="s3">continue</span>
+
+                <span class="s3">elif </span><span class="s1">stoken </span><span class="s4">== </span><span class="s5">&quot;=&quot;</span><span class="s4">:</span>
+                    <span class="s1">after_equals </span><span class="s4">= </span><span class="s3">True</span>
+
+                <span class="s3">yield </span><span class="s1">stoken</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">stoken</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">&quot;&lt;&quot;</span><span class="s4">):</span>
+                    <span class="s1">in_tag </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s3">yield </span><span class="s1">stoken</span>
+</pre>
+</body>
+</html>

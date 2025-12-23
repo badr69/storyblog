@@ -1,0 +1,125 @@
+<html>
+<head>
+<title>change_stream.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+change_stream.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2017 MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;ChangeStream cursor to iterate over changes on a collection.&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">copy</span>
+
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">ConnectionFailure</span><span class="s4">, </span><span class="s1">CursorNotFound</span><span class="s4">,</span>
+                            <span class="s1">InvalidOperation</span><span class="s4">, </span><span class="s1">PyMongoError</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">ChangeStream</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A change stream cursor. 
+ 
+    Should not be called directly by application developers. Use 
+    :meth:`~pymongo.collection.Collection.watch` instead. 
+ 
+    .. versionadded: 3.6 
+    .. mongodoc:: changeStreams 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">pipeline</span><span class="s4">, </span><span class="s1">full_document</span><span class="s4">,</span>
+                 <span class="s1">resume_after</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">max_await_time_ms</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">batch_size</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_collection </span><span class="s4">= </span><span class="s1">collection</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_pipeline </span><span class="s4">= </span><span class="s1">copy</span><span class="s4">.</span><span class="s1">deepcopy</span><span class="s4">(</span><span class="s1">pipeline</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_full_document </span><span class="s4">= </span><span class="s1">full_document</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_resume_token </span><span class="s4">= </span><span class="s1">copy</span><span class="s4">.</span><span class="s1">deepcopy</span><span class="s4">(</span><span class="s1">resume_after</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_await_time_ms </span><span class="s4">= </span><span class="s1">max_await_time_ms</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_batch_size </span><span class="s4">= </span><span class="s1">batch_size</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation </span><span class="s4">= </span><span class="s1">collation</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_session </span><span class="s4">= </span><span class="s1">session</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_cursor </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_create_cursor</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">_full_pipeline</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return the full aggregation pipeline for this ChangeStream.&quot;&quot;&quot;</span>
+        <span class="s1">options </span><span class="s4">= {}</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_full_document </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">options</span><span class="s4">[</span><span class="s5">'fullDocument'</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_full_document</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_resume_token </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">options</span><span class="s4">[</span><span class="s5">'resumeAfter'</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_resume_token</span>
+        <span class="s1">full_pipeline </span><span class="s4">= [{</span><span class="s5">'$changeStream'</span><span class="s4">: </span><span class="s1">options</span><span class="s4">}]</span>
+        <span class="s1">full_pipeline</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_pipeline</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">full_pipeline</span>
+
+    <span class="s3">def </span><span class="s1">_create_cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Initialize the cursor or raise a fatal error&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collection</span><span class="s4">.</span><span class="s1">aggregate</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_full_pipeline</span><span class="s4">(), </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">, </span><span class="s1">batchSize</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_batch_size</span><span class="s4">,</span>
+            <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">, </span><span class="s1">maxAwaitTimeMS</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_await_time_ms</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">close</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Close this ChangeStream.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_cursor</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">next</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Advance the cursor. 
+ 
+        This method blocks until the next change document is returned or an 
+        unrecoverable error is raised. 
+ 
+        Raises :exc:`StopIteration` if this ChangeStream is closed. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">while True</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">change </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_cursor</span><span class="s4">.</span><span class="s1">next</span><span class="s4">()</span>
+            <span class="s3">except </span><span class="s4">(</span><span class="s1">ConnectionFailure</span><span class="s4">, </span><span class="s1">CursorNotFound</span><span class="s4">):</span>
+                <span class="s3">try</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">_cursor</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+                <span class="s3">except </span><span class="s1">PyMongoError</span><span class="s4">:</span>
+                    <span class="s3">pass</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_cursor </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_create_cursor</span><span class="s4">()</span>
+                <span class="s3">continue</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">resume_token </span><span class="s4">= </span><span class="s1">change</span><span class="s4">[</span><span class="s5">'_id'</span><span class="s4">]</span>
+            <span class="s3">except </span><span class="s1">KeyError</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+                <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span>
+                    <span class="s5">&quot;Cannot provide resume functionality when the resume &quot;</span>
+                    <span class="s5">&quot;token is missing.&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_resume_token </span><span class="s4">= </span><span class="s1">copy</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">(</span><span class="s1">resume_token</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s1">change</span>
+
+    <span class="s1">__next__ </span><span class="s4">= </span><span class="s1">next</span>
+
+    <span class="s3">def </span><span class="s1">__enter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__exit__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">exc_type</span><span class="s4">, </span><span class="s1">exc_val</span><span class="s4">, </span><span class="s1">exc_tb</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+</pre>
+</body>
+</html>

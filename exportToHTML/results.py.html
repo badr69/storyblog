@@ -1,0 +1,249 @@
+<html>
+<head>
+<title>results.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+results.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2015-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Result class definitions.&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">InvalidOperation</span>
+
+
+<span class="s3">class </span><span class="s1">_WriteResult</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Base class for write result classes.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">,)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__acknowledged </span><span class="s4">= </span><span class="s1">acknowledged</span>
+
+    <span class="s3">def </span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">property_name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Raise an exception on property access if unacknowledged.&quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__acknowledged</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s5">&quot;A value for %s is not available when &quot;</span>
+                                   <span class="s5">&quot;the write is unacknowledged. Check the &quot;</span>
+                                   <span class="s5">&quot;acknowledged attribute to avoid this &quot;</span>
+                                   <span class="s5">&quot;error.&quot; </span><span class="s4">% (</span><span class="s1">property_name</span><span class="s4">,))</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">acknowledged</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Is this the result of an acknowledged write operation? 
+ 
+        The :attr:`acknowledged` attribute will be ``False`` when using 
+        ``WriteConcern(w=0)``, otherwise ``True``. 
+ 
+        .. note:: 
+          If the :attr:`acknowledged` attribute is ``False`` all other 
+          attibutes of this class will raise 
+          :class:`~pymongo.errors.InvalidOperation` when accessed. Values for 
+          other attributes cannot be determined if the write operation was 
+          unacknowledged. 
+ 
+        .. seealso:: 
+          :class:`~pymongo.write_concern.WriteConcern` 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__acknowledged</span>
+
+
+<span class="s3">class </span><span class="s1">InsertOneResult</span><span class="s4">(</span><span class="s1">_WriteResult</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The return type for :meth:`~pymongo.collection.Collection.insert_one`. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__inserted_id&quot;</span><span class="s4">, </span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">inserted_id</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__inserted_id </span><span class="s4">= </span><span class="s1">inserted_id</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">InsertOneResult</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">acknowledged</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">inserted_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The inserted document's _id.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__inserted_id</span>
+
+
+<span class="s3">class </span><span class="s1">InsertManyResult</span><span class="s4">(</span><span class="s1">_WriteResult</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The return type for :meth:`~pymongo.collection.Collection.insert_many`. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__inserted_ids&quot;</span><span class="s4">, </span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">inserted_ids</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__inserted_ids </span><span class="s4">= </span><span class="s1">inserted_ids</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">InsertManyResult</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">acknowledged</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">inserted_ids</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A list of _ids of the inserted documents, in the order provided. 
+ 
+        .. note:: If ``False`` is passed for the `ordered` parameter to 
+          :meth:`~pymongo.collection.Collection.insert_many` the server 
+          may have inserted the documents in a different order than what 
+          is presented here. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__inserted_ids</span>
+
+
+<span class="s3">class </span><span class="s1">UpdateResult</span><span class="s4">(</span><span class="s1">_WriteResult</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The return type for :meth:`~pymongo.collection.Collection.update_one`, 
+    :meth:`~pymongo.collection.Collection.update_many`, and 
+    :meth:`~pymongo.collection.Collection.replace_one`. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__raw_result&quot;</span><span class="s4">, </span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">raw_result</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result </span><span class="s4">= </span><span class="s1">raw_result</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">UpdateResult</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">acknowledged</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">raw_result</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The raw result document returned by the server.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">matched_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents matched for this update.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;matched_count&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">upserted_id </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s6">0</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;n&quot;</span><span class="s4">, </span><span class="s6">0</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">modified_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents modified. 
+ 
+        .. note:: modified_count is only reported by MongoDB 2.6 and later. 
+          When connected to an earlier server version, or in certain mixed 
+          version sharding configurations, this attribute will be set to 
+          ``None``. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;modified_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;nModified&quot;</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">upserted_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The _id of the inserted document if an upsert took place. Otherwise 
+        ``None``. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;upserted_id&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;upserted&quot;</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">DeleteResult</span><span class="s4">(</span><span class="s1">_WriteResult</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The return type for :meth:`~pymongo.collection.Collection.delete_one` 
+    and :meth:`~pymongo.collection.Collection.delete_many`&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__raw_result&quot;</span><span class="s4">, </span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">raw_result</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result </span><span class="s4">= </span><span class="s1">raw_result</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">DeleteResult</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">acknowledged</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">raw_result</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The raw result document returned by the server.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">deleted_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents deleted.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;deleted_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__raw_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;n&quot;</span><span class="s4">, </span><span class="s6">0</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">BulkWriteResult</span><span class="s4">(</span><span class="s1">_WriteResult</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;An object wrapper for bulk API write results.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__bulk_api_result&quot;</span><span class="s4">, </span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulk_api_result</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a BulkWriteResult instance. 
+ 
+        :Parameters: 
+          - `bulk_api_result`: A result dict from the bulk API 
+          - `acknowledged`: Was this write result acknowledged? If ``False`` 
+            then all properties of this object will raise 
+            :exc:`~pymongo.errors.InvalidOperation`. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result </span><span class="s4">= </span><span class="s1">bulk_api_result</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">BulkWriteResult</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">acknowledged</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">bulk_api_result</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The raw bulk API result.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">inserted_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents inserted.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;inserted_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;nInserted&quot;</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">matched_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents matched for an update.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;matched_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;nMatched&quot;</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">modified_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents modified. 
+ 
+        .. note:: modified_count is only reported by MongoDB 2.6 and later. 
+          When connected to an earlier server version, or in certain mixed 
+          version sharding configurations, this attribute will be set to 
+          ``None``. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;modified_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;nModified&quot;</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">deleted_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents deleted.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;deleted_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;nRemoved&quot;</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">upserted_count</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The number of documents upserted.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;upserted_count&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;nUpserted&quot;</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">upserted_ids</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A map of operation index to the _id of the upserted document.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_if_unacknowledged</span><span class="s4">(</span><span class="s5">&quot;upserted_ids&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk_api_result</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">dict</span><span class="s4">((</span><span class="s1">upsert</span><span class="s4">[</span><span class="s5">&quot;index&quot;</span><span class="s4">], </span><span class="s1">upsert</span><span class="s4">[</span><span class="s5">&quot;_id&quot;</span><span class="s4">])</span>
+                        <span class="s3">for </span><span class="s1">upsert </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">bulk_api_result</span><span class="s4">[</span><span class="s5">&quot;upserted&quot;</span><span class="s4">])</span>
+</pre>
+</body>
+</html>

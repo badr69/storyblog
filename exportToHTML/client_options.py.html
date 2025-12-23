@@ -1,0 +1,238 @@
+<html>
+<head>
+<title>client_options.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+client_options.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools to parse mongo client options.&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s3">import </span><span class="s1">_parse_codec_options</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">auth </span><span class="s3">import </span><span class="s1">_build_credentials_tuple</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">common </span><span class="s3">import </span><span class="s1">validate_boolean</span>
+<span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s1">common</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">monitoring </span><span class="s3">import </span><span class="s1">_EventListeners</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">pool </span><span class="s3">import </span><span class="s1">PoolOptions</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_concern </span><span class="s3">import </span><span class="s1">ReadConcern</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s4">(</span><span class="s1">make_read_preference</span><span class="s4">,</span>
+                                      <span class="s1">read_pref_mode_from_name</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">ssl_support </span><span class="s3">import </span><span class="s1">get_ssl_context</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">write_concern </span><span class="s3">import </span><span class="s1">WriteConcern</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_credentials</span><span class="s4">(</span><span class="s1">username</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">database</span><span class="s4">, </span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse authentication credentials.&quot;&quot;&quot;</span>
+    <span class="s1">mechanism </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'authmechanism'</span><span class="s4">, </span><span class="s5">'DEFAULT'</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">username </span><span class="s3">is None and </span><span class="s1">mechanism </span><span class="s4">!= </span><span class="s5">'MONGODB-X509'</span><span class="s4">:</span>
+        <span class="s3">return None</span>
+    <span class="s1">source </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'authsource'</span><span class="s4">, </span><span class="s1">database </span><span class="s3">or </span><span class="s5">'admin'</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">_build_credentials_tuple</span><span class="s4">(</span>
+        <span class="s1">mechanism</span><span class="s4">, </span><span class="s1">source</span><span class="s4">, </span><span class="s1">username</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">options</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_read_preference</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse read preference options.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s5">'read_preference' </span><span class="s3">in </span><span class="s1">options</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">options</span><span class="s4">[</span><span class="s5">'read_preference'</span><span class="s4">]</span>
+
+    <span class="s1">name </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'readpreference'</span><span class="s4">, </span><span class="s5">'primary'</span><span class="s4">)</span>
+    <span class="s1">mode </span><span class="s4">= </span><span class="s1">read_pref_mode_from_name</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+    <span class="s1">tags </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'readpreferencetags'</span><span class="s4">)</span>
+    <span class="s1">max_staleness </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'maxstalenessseconds'</span><span class="s4">, -</span><span class="s6">1</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">make_read_preference</span><span class="s4">(</span><span class="s1">mode</span><span class="s4">, </span><span class="s1">tags</span><span class="s4">, </span><span class="s1">max_staleness</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_write_concern</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse write concern options.&quot;&quot;&quot;</span>
+    <span class="s1">concern </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'w'</span><span class="s4">)</span>
+    <span class="s1">wtimeout </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'wtimeout'</span><span class="s4">)</span>
+    <span class="s1">j </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'j'</span><span class="s4">, </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'journal'</span><span class="s4">))</span>
+    <span class="s1">fsync </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'fsync'</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">WriteConcern</span><span class="s4">(</span><span class="s1">concern</span><span class="s4">, </span><span class="s1">wtimeout</span><span class="s4">, </span><span class="s1">j</span><span class="s4">, </span><span class="s1">fsync</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_read_concern</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse read concern options.&quot;&quot;&quot;</span>
+    <span class="s1">concern </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'readconcernlevel'</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">ReadConcern</span><span class="s4">(</span><span class="s1">concern</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_ssl_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse ssl options.&quot;&quot;&quot;</span>
+    <span class="s1">use_ssl </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl'</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">use_ssl </span><span class="s3">is not None</span><span class="s4">:</span>
+        <span class="s1">validate_boolean</span><span class="s4">(</span><span class="s5">'ssl'</span><span class="s4">, </span><span class="s1">use_ssl</span><span class="s4">)</span>
+
+    <span class="s1">certfile </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_certfile'</span><span class="s4">)</span>
+    <span class="s1">keyfile </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_keyfile'</span><span class="s4">)</span>
+    <span class="s1">passphrase </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_pem_passphrase'</span><span class="s4">)</span>
+    <span class="s1">ca_certs </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_ca_certs'</span><span class="s4">)</span>
+    <span class="s1">cert_reqs </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_cert_reqs'</span><span class="s4">)</span>
+    <span class="s1">match_hostname </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_match_hostname'</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+    <span class="s1">crlfile </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'ssl_crlfile'</span><span class="s4">)</span>
+
+    <span class="s1">ssl_kwarg_keys </span><span class="s4">= [</span><span class="s1">k </span><span class="s3">for </span><span class="s1">k </span><span class="s3">in </span><span class="s1">options</span>
+                      <span class="s3">if </span><span class="s1">k</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">'ssl_'</span><span class="s4">) </span><span class="s3">and </span><span class="s1">options</span><span class="s4">[</span><span class="s1">k</span><span class="s4">]]</span>
+    <span class="s3">if </span><span class="s1">use_ssl </span><span class="s4">== </span><span class="s3">False and </span><span class="s1">ssl_kwarg_keys</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">&quot;ssl has not been enabled but the &quot;</span>
+                                 <span class="s5">&quot;following ssl parameters have been set: &quot;</span>
+                                 <span class="s5">&quot;%s. Please set `ssl=True` or remove.&quot;</span>
+                                 <span class="s4">% </span><span class="s5">', '</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">ssl_kwarg_keys</span><span class="s4">))</span>
+
+    <span class="s3">if </span><span class="s1">ssl_kwarg_keys </span><span class="s3">and </span><span class="s1">use_ssl </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s0"># ssl options imply ssl = True</span>
+        <span class="s1">use_ssl </span><span class="s4">= </span><span class="s3">True</span>
+
+    <span class="s3">if </span><span class="s1">use_ssl </span><span class="s3">is True</span><span class="s4">:</span>
+        <span class="s1">ctx </span><span class="s4">= </span><span class="s1">get_ssl_context</span><span class="s4">(</span>
+            <span class="s1">certfile</span><span class="s4">, </span><span class="s1">keyfile</span><span class="s4">, </span><span class="s1">passphrase</span><span class="s4">, </span><span class="s1">ca_certs</span><span class="s4">, </span><span class="s1">cert_reqs</span><span class="s4">, </span><span class="s1">crlfile</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">ctx</span><span class="s4">, </span><span class="s1">match_hostname</span>
+    <span class="s3">return None</span><span class="s4">, </span><span class="s1">match_hostname</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_pool_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse connection pool options.&quot;&quot;&quot;</span>
+    <span class="s1">max_pool_size </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'maxpoolsize'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MAX_POOL_SIZE</span><span class="s4">)</span>
+    <span class="s1">min_pool_size </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'minpoolsize'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MIN_POOL_SIZE</span><span class="s4">)</span>
+    <span class="s1">max_idle_time_ms </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'maxidletimems'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MAX_IDLE_TIME_MS</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">max_pool_size </span><span class="s3">is not None and </span><span class="s1">min_pool_size </span><span class="s4">&gt; </span><span class="s1">max_pool_size</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;minPoolSize must be smaller or equal to maxPoolSize&quot;</span><span class="s4">)</span>
+    <span class="s1">connect_timeout </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'connecttimeoutms'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">CONNECT_TIMEOUT</span><span class="s4">)</span>
+    <span class="s1">socket_keepalive </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'socketkeepalive'</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+    <span class="s1">socket_timeout </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'sockettimeoutms'</span><span class="s4">)</span>
+    <span class="s1">wait_queue_timeout </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'waitqueuetimeoutms'</span><span class="s4">)</span>
+    <span class="s1">wait_queue_multiple </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'waitqueuemultiple'</span><span class="s4">)</span>
+    <span class="s1">event_listeners </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'event_listeners'</span><span class="s4">)</span>
+    <span class="s1">appname </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'appname'</span><span class="s4">)</span>
+    <span class="s1">ssl_context</span><span class="s4">, </span><span class="s1">ssl_match_hostname </span><span class="s4">= </span><span class="s1">_parse_ssl_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">PoolOptions</span><span class="s4">(</span><span class="s1">max_pool_size</span><span class="s4">,</span>
+                       <span class="s1">min_pool_size</span><span class="s4">,</span>
+                       <span class="s1">max_idle_time_ms</span><span class="s4">,</span>
+                       <span class="s1">connect_timeout</span><span class="s4">, </span><span class="s1">socket_timeout</span><span class="s4">,</span>
+                       <span class="s1">wait_queue_timeout</span><span class="s4">, </span><span class="s1">wait_queue_multiple</span><span class="s4">,</span>
+                       <span class="s1">ssl_context</span><span class="s4">, </span><span class="s1">ssl_match_hostname</span><span class="s4">, </span><span class="s1">socket_keepalive</span><span class="s4">,</span>
+                       <span class="s1">_EventListeners</span><span class="s4">(</span><span class="s1">event_listeners</span><span class="s4">),</span>
+                       <span class="s1">appname</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">ClientOptions</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+
+    <span class="s2">&quot;&quot;&quot;ClientOptions&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">username</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">database</span><span class="s4">, </span><span class="s1">options</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__options </span><span class="s4">= </span><span class="s1">options</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__codec_options </span><span class="s4">= </span><span class="s1">_parse_codec_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__credentials </span><span class="s4">= </span><span class="s1">_parse_credentials</span><span class="s4">(</span>
+            <span class="s1">username</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">database</span><span class="s4">, </span><span class="s1">options</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__local_threshold_ms </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s5">'localthresholdms'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">LOCAL_THRESHOLD_MS</span><span class="s4">)</span>
+        <span class="s0"># self.__server_selection_timeout is in seconds. Must use full name for</span>
+        <span class="s0"># common.SERVER_SELECTION_TIMEOUT because it is set directly by tests.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__server_selection_timeout </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s5">'serverselectiontimeoutms'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">SERVER_SELECTION_TIMEOUT</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__pool_options </span><span class="s4">= </span><span class="s1">_parse_pool_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__read_preference </span><span class="s4">= </span><span class="s1">_parse_read_preference</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__replica_set_name </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'replicaset'</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__write_concern </span><span class="s4">= </span><span class="s1">_parse_write_concern</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__read_concern </span><span class="s4">= </span><span class="s1">_parse_read_concern</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__connect </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'connect'</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__heartbeat_frequency </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s5">'heartbeatfrequencyms'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">HEARTBEAT_FREQUENCY</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__retry_writes </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'retrywrites'</span><span class="s4">, </span><span class="s1">common</span><span class="s4">.</span><span class="s1">RETRY_WRITES</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The original options used to create this ClientOptions.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">connect</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Whether to begin discovering a MongoDB topology automatically.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__connect</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">codec_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A :class:`~bson.codec_options.CodecOptions` instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__codec_options</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">credentials</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A :class:`~pymongo.auth.MongoCredentials` instance or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__credentials</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">local_threshold_ms</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The local threshold for this instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__local_threshold_ms</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">server_selection_timeout</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The server selection timeout for this instance in seconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__server_selection_timeout</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">heartbeat_frequency</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The monitoring frequency in seconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__heartbeat_frequency</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">pool_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A :class:`~pymongo.pool.PoolOptions` instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__pool_options</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">read_preference</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A read preference instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__read_preference</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">replica_set_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Replica set name or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__replica_set_name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">write_concern</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A :class:`~pymongo.write_concern.WriteConcern` instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__write_concern</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">read_concern</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A :class:`~pymongo.read_concern.ReadConcern` instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__read_concern</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">retry_writes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If this instance should retry supported write operations.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__retry_writes</span>
+</pre>
+</body>
+</html>

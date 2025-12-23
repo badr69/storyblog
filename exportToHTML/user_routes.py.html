@@ -1,0 +1,57 @@
+<html>
+<head>
+<title>user_routes.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+.s4 { color: #2aacb8;}
+.s5 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+user_routes.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">Blueprint</span><span class="s2">, </span><span class="s1">render_template</span><span class="s2">,</span><span class="s1">abort</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">controllers</span><span class="s2">.</span><span class="s1">user_controller </span><span class="s0">import </span><span class="s1">UserController</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">decorators </span><span class="s0">import </span><span class="s1">roles_required</span>
+
+
+<span class="s1">user_bp </span><span class="s2">= </span><span class="s1">Blueprint</span><span class="s2">(</span><span class="s3">'user'</span><span class="s2">, </span><span class="s1">__name__</span><span class="s2">, </span><span class="s1">url_prefix</span><span class="s2">=</span><span class="s3">&quot;/user&quot;</span><span class="s2">)</span>
+
+<span class="s2">@</span><span class="s1">user_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">&quot;/list_all_users&quot;</span><span class="s2">)</span>
+<span class="s2">@</span><span class="s1">roles_required</span><span class="s2">(</span><span class="s3">&quot;admin&quot;</span><span class="s2">)</span>
+<span class="s0">def </span><span class="s1">list_all_users</span><span class="s2">():</span>
+     <span class="s0">return </span><span class="s1">UserController</span><span class="s2">.</span><span class="s1">list_all_users</span><span class="s2">()</span>
+
+<span class="s2">@</span><span class="s1">user_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">&quot;/&lt;int:user_id&gt;&quot;</span><span class="s2">)</span>
+<span class="s2">@</span><span class="s1">roles_required</span><span class="s2">(</span><span class="s3">&quot;admin&quot;</span><span class="s2">)</span>
+<span class="s0">def </span><span class="s1">get_user_by_id</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+    <span class="s1">user </span><span class="s2">= </span><span class="s1">UserController</span><span class="s2">.</span><span class="s1">get_user_by_id</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+    <span class="s0">if not </span><span class="s1">user</span><span class="s2">:</span>
+        <span class="s1">abort</span><span class="s2">(</span><span class="s4">404</span><span class="s2">)  </span><span class="s5"># renvoie une erreur 404 si l'utilisateur n'existe pas</span>
+    <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s3">&quot;user/user_detail.html&quot;</span><span class="s2">, </span><span class="s1">user</span><span class="s2">=</span><span class="s1">user</span><span class="s2">)</span>
+
+<span class="s2">@</span><span class="s1">user_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">&quot;/create_user&quot;</span><span class="s2">, </span><span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;GET&quot;</span><span class="s2">, </span><span class="s3">&quot;POST&quot;</span><span class="s2">])</span>
+<span class="s5"># @roles_required(&quot;admin&quot;)</span>
+<span class="s0">def </span><span class="s1">create_user</span><span class="s2">():</span>
+    <span class="s0">return </span><span class="s1">UserController</span><span class="s2">.</span><span class="s1">create_user</span><span class="s2">()</span>
+
+<span class="s2">@</span><span class="s1">user_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">&quot;/update_user/&lt;int:user_id&gt;&quot;</span><span class="s2">, </span><span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;GET&quot;</span><span class="s2">, </span><span class="s3">&quot;POST&quot;</span><span class="s2">])</span>
+<span class="s2">@</span><span class="s1">roles_required</span><span class="s2">(</span><span class="s3">&quot;admin&quot;</span><span class="s2">)</span>
+<span class="s0">def </span><span class="s1">update_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+    <span class="s0">return </span><span class="s1">UserController</span><span class="s2">.</span><span class="s1">update_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+
+<span class="s2">@</span><span class="s1">user_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">&quot;/delete_user/&lt;int:user_id&gt;&quot;</span><span class="s2">, </span><span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;POST&quot;</span><span class="s2">])</span>
+<span class="s2">@</span><span class="s1">roles_required</span><span class="s2">(</span><span class="s3">&quot;admin&quot;</span><span class="s2">)</span>
+<span class="s0">def </span><span class="s1">delete_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+    <span class="s0">return </span><span class="s1">UserController</span><span class="s2">.</span><span class="s1">delete_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+
+</pre>
+</body>
+</html>

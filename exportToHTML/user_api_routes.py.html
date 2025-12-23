@@ -1,0 +1,60 @@
+<html>
+<head>
+<title>user_api_routes.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+.s4 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+user_api_routes.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">Blueprint</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">controllers</span><span class="s2">.</span><span class="s1">user_api_controller </span><span class="s0">import </span><span class="s1">UserApiController</span>
+
+<span class="s1">user_api_bp </span><span class="s2">= </span><span class="s1">Blueprint</span><span class="s2">(</span><span class="s3">&quot;user_api&quot;</span><span class="s2">, </span><span class="s1">__name__</span><span class="s2">, </span><span class="s1">url_prefix</span><span class="s2">=</span><span class="s3">&quot;/api/users&quot;</span><span class="s2">)</span>
+
+<span class="s4"># Liste tous les utilisateurs</span>
+<span class="s1">user_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">UserApiController</span><span class="s2">.</span><span class="s1">list_all_users</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;GET&quot;</span><span class="s2">]</span>
+<span class="s2">)</span>
+
+<span class="s4"># Récupère un utilisateur par ID</span>
+<span class="s1">user_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;/&lt;int:user_id&gt;&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">UserApiController</span><span class="s2">.</span><span class="s1">get_user_by_id</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;GET&quot;</span><span class="s2">]</span>
+<span class="s2">)</span>
+
+<span class="s4"># Crée un utilisateur</span>
+<span class="s1">user_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">UserApiController</span><span class="s2">.</span><span class="s1">create_user</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;POST&quot;</span><span class="s2">]</span>
+<span class="s2">)</span>
+
+<span class="s4"># Met à jour un utilisateur</span>
+<span class="s1">user_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;/&lt;int:user_id&gt;&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">UserApiController</span><span class="s2">.</span><span class="s1">update_user</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;PUT&quot;</span><span class="s2">]</span>
+<span class="s2">)</span>
+
+<span class="s4"># Supprime un utilisateur</span>
+<span class="s1">user_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;/&lt;int:user_id&gt;&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">UserApiController</span><span class="s2">.</span><span class="s1">delete_user</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;DELETE&quot;</span><span class="s2">]</span>
+<span class="s2">)</span>
+</pre>
+</body>
+</html>

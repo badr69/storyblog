@@ -1,0 +1,133 @@
+<html>
+<head>
+<title>write_concern.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+write_concern.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for working with write concerns.&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">integer_types</span><span class="s4">, </span><span class="s1">string_type</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+
+<span class="s3">class </span><span class="s1">WriteConcern</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;WriteConcern 
+ 
+    :Parameters: 
+        - `w`: (integer or string) Used with replication, write operations 
+          will block until they have been replicated to the specified number 
+          or tagged set of servers. `w=&lt;integer&gt;` always includes the replica 
+          set primary (e.g. w=3 means write to the primary and wait until 
+          replicated to **two** secondaries). **w=0 disables acknowledgement 
+          of write operations and can not be used with other write concern 
+          options.** 
+        - `wtimeout`: (integer) Used in conjunction with `w`. Specify a value 
+          in milliseconds to control how long to wait for write propagation 
+          to complete. If replication does not complete in the given 
+          timeframe, a timeout exception is raised. 
+        - `j`: If ``True`` block until write operations have been committed 
+          to the journal. Cannot be used in combination with `fsync`. Prior 
+          to MongoDB 2.6 this option was ignored if the server was running 
+          without journaling. Starting with MongoDB 2.6 write operations will 
+          fail with an exception if this option is used when the server is 
+          running without journaling. 
+        - `fsync`: If ``True`` and the server is running without journaling, 
+          blocks until the server has synced all data files to disk. If the 
+          server is running with journaling, this acts the same as the `j` 
+          option, blocking until write operations have been committed to the 
+          journal. Cannot be used in combination with `j`. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__document&quot;</span><span class="s4">, </span><span class="s5">&quot;__acknowledged&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">w</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">wtimeout</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">j</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">fsync</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__document </span><span class="s4">= {}</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__acknowledged </span><span class="s4">= </span><span class="s3">True</span>
+
+        <span class="s3">if </span><span class="s1">wtimeout </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">wtimeout</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;wtimeout must be an integer&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span><span class="s4">[</span><span class="s5">&quot;wtimeout&quot;</span><span class="s4">] = </span><span class="s1">wtimeout</span>
+
+        <span class="s3">if </span><span class="s1">j </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">j</span><span class="s4">, </span><span class="s1">bool</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;j must be True or False&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span><span class="s4">[</span><span class="s5">&quot;j&quot;</span><span class="s4">] = </span><span class="s1">j</span>
+
+        <span class="s3">if </span><span class="s1">fsync </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">fsync</span><span class="s4">, </span><span class="s1">bool</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;fsync must be True or False&quot;</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">j </span><span class="s3">and </span><span class="s1">fsync</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">&quot;Can't set both j &quot;</span>
+                                         <span class="s5">&quot;and fsync at the same time&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span><span class="s4">[</span><span class="s5">&quot;fsync&quot;</span><span class="s4">] = </span><span class="s1">fsync</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__document </span><span class="s3">and </span><span class="s1">w </span><span class="s4">== </span><span class="s6">0</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">&quot;Can not use w value &quot;</span>
+                                     <span class="s5">&quot;of 0 with other options&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">w </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">w</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">):</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__acknowledged </span><span class="s4">= </span><span class="s1">w </span><span class="s4">&gt; </span><span class="s6">0</span>
+            <span class="s3">elif not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">w</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;w must be an integer or string&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span><span class="s4">[</span><span class="s5">&quot;w&quot;</span><span class="s4">] = </span><span class="s1">w</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">document</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The document representation of this write concern. 
+ 
+        .. note:: 
+          :class:`WriteConcern` is immutable. Mutating the value of 
+          :attr:`document` does not mutate this :class:`WriteConcern`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">acknowledged</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If ``True`` write operations will wait for acknowledgement before 
+        returning. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__acknowledged</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s5">&quot;WriteConcern(%s)&quot; </span><span class="s4">% (</span>
+            <span class="s5">&quot;, &quot;</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s5">&quot;%s=%s&quot; </span><span class="s4">% </span><span class="s1">kvt </span><span class="s3">for </span><span class="s1">kvt </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">document</span><span class="s4">.</span><span class="s1">items</span><span class="s4">()),))</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">document </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">document</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">document </span><span class="s4">!= </span><span class="s1">other</span><span class="s4">.</span><span class="s1">document</span>
+
+    <span class="s3">def </span><span class="s1">__bool__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">bool</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">document</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

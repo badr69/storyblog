@@ -1,0 +1,181 @@
+<html>
+<head>
+<title>tz.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #5f826b; font-style: italic;}
+.s1 { color: #bcbec4;}
+.s2 { color: #7a7e85;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+tz.py</font>
+</center></td></tr></table>
+<pre><span class="s0">&quot;&quot;&quot;tzinfo implementations for psycopg2 
+ 
+This module holds two different tzinfo implementations that can be used as 
+the 'tzinfo' argument to datetime constructors, directly passed to psycopg 
+functions or used to set the .tzinfo_factory attribute in cursors. 
+&quot;&quot;&quot;</span>
+<span class="s2"># psycopg/tz.py - tzinfo implementation</span>
+<span class="s2">#</span>
+<span class="s2"># Copyright (C) 2003-2019 Federico Di Gregorio  &lt;fog@debian.org&gt;</span>
+<span class="s2"># Copyright (C) 2020-2021 The Psycopg Team</span>
+<span class="s2">#</span>
+<span class="s2"># psycopg2 is free software: you can redistribute it and/or modify it</span>
+<span class="s2"># under the terms of the GNU Lesser General Public License as published</span>
+<span class="s2"># by the Free Software Foundation, either version 3 of the License, or</span>
+<span class="s2"># (at your option) any later version.</span>
+<span class="s2">#</span>
+<span class="s2"># In addition, as a special exception, the copyright holders give</span>
+<span class="s2"># permission to link this program with the OpenSSL library (or with</span>
+<span class="s2"># modified versions of OpenSSL that use the same license as OpenSSL),</span>
+<span class="s2"># and distribute linked combinations including the two.</span>
+<span class="s2">#</span>
+<span class="s2"># You must obey the GNU Lesser General Public License in all respects for</span>
+<span class="s2"># all of the code used other than OpenSSL.</span>
+<span class="s2">#</span>
+<span class="s2"># psycopg2 is distributed in the hope that it will be useful, but WITHOUT</span>
+<span class="s2"># ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or</span>
+<span class="s2"># FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public</span>
+<span class="s2"># License for more details.</span>
+
+<span class="s3">import </span><span class="s1">datetime</span>
+<span class="s3">import </span><span class="s1">time</span>
+
+<span class="s1">ZERO </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">(</span><span class="s5">0</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">FixedOffsetTimezone</span><span class="s4">(</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot;Fixed offset in minutes east from UTC. 
+ 
+    This is exactly the implementation__ found in Python 2.3.x documentation, 
+    with a small change to the `!__init__()` method to allow for pickling 
+    and a default name in the form ``sHH:MM`` (``s`` is the sign.). 
+ 
+    The implementation also caches instances. During creation, if a 
+    FixedOffsetTimezone instance has previously been created with the same 
+    offset and name that instance will be returned. This saves memory and 
+    improves comparability. 
+ 
+    .. versionchanged:: 2.9 
+ 
+        The constructor can take either a timedelta or a number of minutes of 
+        offset. Previously only minutes were supported. 
+ 
+    .. __: https://docs.python.org/library/datetime.html 
+    &quot;&quot;&quot;</span>
+    <span class="s1">_name </span><span class="s4">= </span><span class="s3">None</span>
+    <span class="s1">_offset </span><span class="s4">= </span><span class="s1">ZERO</span>
+
+    <span class="s1">_cache </span><span class="s4">= {}</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">offset</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">offset </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">, </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">):</span>
+                <span class="s1">offset </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">(</span><span class="s1">minutes</span><span class="s4">=</span><span class="s1">offset</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_offset </span><span class="s4">= </span><span class="s1">offset</span>
+        <span class="s3">if </span><span class="s1">name </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_name </span><span class="s4">= </span><span class="s1">name</span>
+
+    <span class="s3">def </span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">offset</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;Return a suitable instance created earlier if it exists 
+        &quot;&quot;&quot;</span>
+        <span class="s1">key </span><span class="s4">= (</span><span class="s1">offset</span><span class="s4">, </span><span class="s1">name</span><span class="s4">)</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">cls</span><span class="s4">.</span><span class="s1">_cache</span><span class="s4">[</span><span class="s1">key</span><span class="s4">]</span>
+        <span class="s3">except </span><span class="s1">KeyError</span><span class="s4">:</span>
+            <span class="s1">tz </span><span class="s4">= </span><span class="s1">super</span><span class="s4">().</span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">offset</span><span class="s4">, </span><span class="s1">name</span><span class="s4">)</span>
+            <span class="s1">cls</span><span class="s4">.</span><span class="s1">_cache</span><span class="s4">[</span><span class="s1">key</span><span class="s4">] = </span><span class="s1">tz</span>
+            <span class="s3">return </span><span class="s1">tz</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s6">&quot;psycopg2.tz.FixedOffsetTimezone(offset=%r, name=%r)&quot; </span><span class="s1">\</span>
+            <span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_offset</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">FixedOffsetTimezone</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_offset </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_offset</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">FixedOffsetTimezone</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_offset </span><span class="s4">!= </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_offset</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__getinitargs__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_offset</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_name</span>
+
+    <span class="s3">def </span><span class="s1">utcoffset</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_offset</span>
+
+    <span class="s3">def </span><span class="s1">tzname</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_name </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_name</span>
+
+        <span class="s1">minutes</span><span class="s4">, </span><span class="s1">seconds </span><span class="s4">= </span><span class="s1">divmod</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_offset</span><span class="s4">.</span><span class="s1">total_seconds</span><span class="s4">(), </span><span class="s5">60</span><span class="s4">)</span>
+        <span class="s1">hours</span><span class="s4">, </span><span class="s1">minutes </span><span class="s4">= </span><span class="s1">divmod</span><span class="s4">(</span><span class="s1">minutes</span><span class="s4">, </span><span class="s5">60</span><span class="s4">)</span>
+        <span class="s1">rv </span><span class="s4">= </span><span class="s6">&quot;%+03d&quot; </span><span class="s4">% </span><span class="s1">hours</span>
+        <span class="s3">if </span><span class="s1">minutes </span><span class="s3">or </span><span class="s1">seconds</span><span class="s4">:</span>
+            <span class="s1">rv </span><span class="s4">+= </span><span class="s6">&quot;:%02d&quot; </span><span class="s4">% </span><span class="s1">minutes</span>
+            <span class="s3">if </span><span class="s1">seconds</span><span class="s4">:</span>
+                <span class="s1">rv </span><span class="s4">+= </span><span class="s6">&quot;:%02d&quot; </span><span class="s4">% </span><span class="s1">seconds</span>
+
+        <span class="s3">return </span><span class="s1">rv</span>
+
+    <span class="s3">def </span><span class="s1">dst</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">ZERO</span>
+
+
+<span class="s1">STDOFFSET </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">(</span><span class="s1">seconds</span><span class="s4">=-</span><span class="s1">time</span><span class="s4">.</span><span class="s1">timezone</span><span class="s4">)</span>
+<span class="s3">if </span><span class="s1">time</span><span class="s4">.</span><span class="s1">daylight</span><span class="s4">:</span>
+    <span class="s1">DSTOFFSET </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">(</span><span class="s1">seconds</span><span class="s4">=-</span><span class="s1">time</span><span class="s4">.</span><span class="s1">altzone</span><span class="s4">)</span>
+<span class="s3">else</span><span class="s4">:</span>
+    <span class="s1">DSTOFFSET </span><span class="s4">= </span><span class="s1">STDOFFSET</span>
+<span class="s1">DSTDIFF </span><span class="s4">= </span><span class="s1">DSTOFFSET </span><span class="s4">- </span><span class="s1">STDOFFSET</span>
+
+
+<span class="s3">class </span><span class="s1">LocalTimezone</span><span class="s4">(</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot;Platform idea of local timezone. 
+ 
+    This is the exact implementation from the Python 2.3 documentation. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">utcoffset</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_isdst</span><span class="s4">(</span><span class="s1">dt</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">DSTOFFSET</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">STDOFFSET</span>
+
+    <span class="s3">def </span><span class="s1">dst</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_isdst</span><span class="s4">(</span><span class="s1">dt</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">DSTDIFF</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">ZERO</span>
+
+    <span class="s3">def </span><span class="s1">tzname</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">time</span><span class="s4">.</span><span class="s1">tzname</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_isdst</span><span class="s4">(</span><span class="s1">dt</span><span class="s4">)]</span>
+
+    <span class="s3">def </span><span class="s1">_isdst</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">):</span>
+        <span class="s1">tt </span><span class="s4">= (</span><span class="s1">dt</span><span class="s4">.</span><span class="s1">year</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">.</span><span class="s1">month</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">.</span><span class="s1">day</span><span class="s4">,</span>
+              <span class="s1">dt</span><span class="s4">.</span><span class="s1">hour</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">.</span><span class="s1">minute</span><span class="s4">, </span><span class="s1">dt</span><span class="s4">.</span><span class="s1">second</span><span class="s4">,</span>
+              <span class="s1">dt</span><span class="s4">.</span><span class="s1">weekday</span><span class="s4">(), </span><span class="s5">0</span><span class="s4">, -</span><span class="s5">1</span><span class="s4">)</span>
+        <span class="s1">stamp </span><span class="s4">= </span><span class="s1">time</span><span class="s4">.</span><span class="s1">mktime</span><span class="s4">(</span><span class="s1">tt</span><span class="s4">)</span>
+        <span class="s1">tt </span><span class="s4">= </span><span class="s1">time</span><span class="s4">.</span><span class="s1">localtime</span><span class="s4">(</span><span class="s1">stamp</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">tt</span><span class="s4">.</span><span class="s1">tm_isdst </span><span class="s4">&gt; </span><span class="s5">0</span>
+
+
+<span class="s1">LOCAL </span><span class="s4">= </span><span class="s1">LocalTimezone</span><span class="s4">()</span>
+
+<span class="s2"># TODO: pre-generate some interesting time zones?</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{% extends "base_dashboard.html" %}
+
+{% block title %}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <h1>Welcome to your User Dashboard</h1>
+
+    <div class="container">
+        <h2 class="my-4 text-center">List Off Your Posts</h2>
+        <div class="container mt-5">
+            <table class="table table-striped table-bordered">
+                <thead>
+                <tr>
+                    <th>id</th>
+                    <th>title</th>
+                    <th>content</th>
+                    <th>created_at</th>
+                    <th>Action</th>
+                </tr>
+                </thead>
+                <tbody id="Employee-Reviews-list">
+                <!-- les lignes seront insérées ici -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+    </div>
+
+{#  {% block scripts %}#}
+{#        <script src="{{ url_for('static', filename='js/review_1.js') }}"></script>#}
+{#    {% endblock %}#}
+{% endblock %}
+

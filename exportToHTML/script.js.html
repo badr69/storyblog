@@ -1,0 +1,114 @@
+<html>
+<head>
+<title>script.js</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #6aab73;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #7a7e85;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+script.js</font>
+</center></td></tr></table>
+<pre><span class="s0">document</span><span class="s1">.</span><span class="s0">addEventListener</span><span class="s1">(</span><span class="s2">&quot;DOMContentLoaded&quot;</span><span class="s1">, () =&gt; {</span>
+    <span class="s3">const </span><span class="s0">container </span><span class="s1">= </span><span class="s0">document</span><span class="s1">.</span><span class="s0">getElementById</span><span class="s1">(</span><span class="s2">&quot;posts-container&quot;</span><span class="s1">);</span>
+
+    <span class="s4">// TODO: Récupérer les posts depuis l'API</span>
+    <span class="s0">fetch</span><span class="s1">(</span><span class="s2">&quot;/api/posts&quot;</span><span class="s1">)</span>
+        <span class="s1">.</span><span class="s0">then</span><span class="s1">(</span><span class="s0">response </span><span class="s1">=&gt; </span><span class="s0">response</span><span class="s1">.</span><span class="s0">json</span><span class="s1">())</span>
+        <span class="s1">.</span><span class="s0">then</span><span class="s1">(</span><span class="s0">posts </span><span class="s1">=&gt; {</span>
+            <span class="s3">if </span><span class="s1">(</span><span class="s0">posts</span><span class="s1">.</span><span class="s0">length </span><span class="s1">=== </span><span class="s5">0</span><span class="s1">) {</span>
+                <span class="s0">container</span><span class="s1">.</span><span class="s0">innerHTML </span><span class="s1">= </span><span class="s2">&quot;&lt;p class='text-center'&gt;Aucun post disponible.&lt;/p&gt;&quot;</span><span class="s1">;</span>
+                <span class="s3">return</span><span class="s1">;</span>
+            <span class="s1">}</span>
+
+            <span class="s0">posts</span><span class="s1">.</span><span class="s0">forEach</span><span class="s1">(</span><span class="s0">post </span><span class="s1">=&gt; {</span>
+                <span class="s4">// TODO: Créer la card pour chaque post</span>
+                <span class="s3">const </span><span class="s0">card </span><span class="s1">= </span><span class="s0">document</span><span class="s1">.</span><span class="s0">createElement</span><span class="s1">(</span><span class="s2">&quot;div&quot;</span><span class="s1">);</span>
+                <span class="s0">card</span><span class="s1">.</span><span class="s0">className </span><span class="s1">= </span><span class="s2">&quot;card mb-4 shadow-sm&quot;</span><span class="s1">;</span>
+
+                <span class="s4">// TODO: Ajouter contenu de la card avec lien détails et bouton signaler</span>
+                <span class="s0">card</span><span class="s1">.</span><span class="s0">innerHTML </span><span class="s1">= </span><span class="s2">`</span>
+                    <span class="s2">&lt;div class=&quot;card-body&quot;&gt; 
+                        &lt;h5 class=&quot;card-title&quot;&gt;</span><span class="s0">$</span><span class="s1">{</span><span class="s0">post</span><span class="s1">.</span><span class="s0">title</span><span class="s1">}</span><span class="s2">&lt;/h5&gt; 
+                        &lt;p class=&quot;card-text&quot;&gt;</span><span class="s0">$</span><span class="s1">{</span><span class="s0">post</span><span class="s1">.</span><span class="s0">content</span><span class="s1">}</span><span class="s2">&lt;/p&gt; 
+                        &lt;!-- Lien vers les détails du post --&gt; 
+                        &lt;a href=&quot;/posts/</span><span class="s0">$</span><span class="s1">{</span><span class="s0">post</span><span class="s1">.</span><span class="s0">id</span><span class="s1">}</span><span class="s2">&quot; class=&quot;btn btn-primary btn-sm&quot;&gt;Voir détails&lt;/a&gt; 
+                        &lt;!-- Bouton signaler abus --&gt; 
+                        &lt;button class=&quot;btn btn-danger btn-sm ms-2&quot; onclick=&quot;signalAbuse(</span><span class="s0">$</span><span class="s1">{</span><span class="s0">post</span><span class="s1">.</span><span class="s0">id</span><span class="s1">}</span><span class="s2">)&quot;&gt;Signaler abus&lt;/button&gt; 
+                    &lt;/div&gt; 
+                `</span><span class="s1">;</span>
+
+                <span class="s0">container</span><span class="s1">.</span><span class="s0">appendChild</span><span class="s1">(</span><span class="s0">card</span><span class="s1">);</span>
+            <span class="s1">});</span>
+        <span class="s1">})</span>
+        <span class="s1">.</span><span class="s0">catch</span><span class="s1">(</span><span class="s0">error </span><span class="s1">=&gt; {</span>
+            <span class="s0">console</span><span class="s1">.</span><span class="s0">error</span><span class="s1">(</span><span class="s2">&quot;Erreur lors du chargement des posts :&quot;</span><span class="s1">, </span><span class="s0">error</span><span class="s1">);</span>
+            <span class="s0">container</span><span class="s1">.</span><span class="s0">innerHTML </span><span class="s1">= </span><span class="s2">&quot;&lt;p class='text-danger text-center'&gt;Erreur de chargement des posts.&lt;/p&gt;&quot;</span><span class="s1">;</span>
+        <span class="s1">});</span>
+<span class="s1">});</span>
+
+<span class="s4">// TODO: Fonction pour signaler un abus</span>
+<span class="s3">function </span><span class="s0">signalAbuse</span><span class="s1">(</span><span class="s0">postId</span><span class="s1">) {</span>
+    <span class="s4">// FIXME: Ajouter authentification si nécessaire</span>
+    <span class="s0">fetch</span><span class="s1">(</span><span class="s2">`/posts/</span><span class="s0">$</span><span class="s1">{</span><span class="s0">postId</span><span class="s1">}</span><span class="s2">/report`</span><span class="s1">, {</span>
+        <span class="s0">method</span><span class="s1">: </span><span class="s2">&quot;POST&quot;</span><span class="s1">,</span>
+        <span class="s0">headers</span><span class="s1">: { </span><span class="s2">&quot;Content-Type&quot;</span><span class="s1">: </span><span class="s2">&quot;application/json&quot; </span><span class="s1">},</span>
+        <span class="s0">body</span><span class="s1">: </span><span class="s0">JSON</span><span class="s1">.</span><span class="s0">stringify</span><span class="s1">({ </span><span class="s0">reason</span><span class="s1">: </span><span class="s2">&quot;contenu abusif&quot; </span><span class="s1">}) </span><span class="s4">// TODO: Permettre choix du motif</span>
+    <span class="s1">})</span>
+    <span class="s1">.</span><span class="s0">then</span><span class="s1">(</span><span class="s0">response </span><span class="s1">=&gt; {</span>
+        <span class="s3">if </span><span class="s1">(</span><span class="s0">response</span><span class="s1">.</span><span class="s0">ok</span><span class="s1">) {</span>
+            <span class="s0">alert</span><span class="s1">(</span><span class="s2">&quot;Merci ! Le post a été signalé.&quot;</span><span class="s1">);</span>
+        <span class="s1">} </span><span class="s3">else </span><span class="s1">{</span>
+            <span class="s0">alert</span><span class="s1">(</span><span class="s2">&quot;Erreur lors du signalement.&quot;</span><span class="s1">);</span>
+        <span class="s1">}</span>
+    <span class="s1">})</span>
+    <span class="s1">.</span><span class="s0">catch</span><span class="s1">(</span><span class="s0">error </span><span class="s1">=&gt; {</span>
+        <span class="s0">console</span><span class="s1">.</span><span class="s0">error</span><span class="s1">(</span><span class="s2">&quot;Erreur:&quot;</span><span class="s1">, </span><span class="s0">error</span><span class="s1">);</span>
+        <span class="s0">alert</span><span class="s1">(</span><span class="s2">&quot;Erreur réseau.&quot;</span><span class="s1">);</span>
+    <span class="s1">});</span>
+<span class="s1">}</span>
+
+
+<span class="s4">// document.addEventListener(&quot;DOMContentLoaded&quot;, () =&gt; {</span>
+<span class="s4">//     const container = document.getElementById(&quot;posts-container&quot;);</span>
+<span class="s4">//</span>
+<span class="s4">//     // Récupérer les posts depuis l'API</span>
+<span class="s4">//     fetch(&quot;/api/posts&quot;)</span>
+<span class="s4">//         .then(response =&gt; response.json())</span>
+<span class="s4">//         .then(posts =&gt; {</span>
+<span class="s4">//             if (posts.length === 0) {</span>
+<span class="s4">//                 container.innerHTML = &quot;&lt;p class='text-center'&gt;Aucun post disponible.&lt;/p&gt;&quot;;</span>
+<span class="s4">//                 return;</span>
+<span class="s4">//             }</span>
+<span class="s4">//</span>
+<span class="s4">//             posts.forEach(post =&gt; {</span>
+<span class="s4">//                 // Créer la card pour chaque post</span>
+<span class="s4">//                 const card = document.createElement(&quot;div&quot;);</span>
+<span class="s4">//                 card.className = &quot;card mb-4 shadow-sm&quot;;</span>
+<span class="s4">//</span>
+<span class="s4">//                 card.innerHTML = `</span>
+<span class="s4">//                     &lt;div class=&quot;card-body&quot;&gt;</span>
+<span class="s4">//                         &lt;h5 class=&quot;card-title&quot;&gt;${post.title}&lt;/h5&gt;</span>
+<span class="s4">//                         &lt;p class=&quot;card-text&quot;&gt;${post.content}&lt;/p&gt;</span>
+<span class="s4">//                     &lt;/div&gt;</span>
+<span class="s4">//                 `;</span>
+<span class="s4">//</span>
+<span class="s4">//                 container.appendChild(card);</span>
+<span class="s4">//             });</span>
+<span class="s4">//         })</span>
+<span class="s4">//         .catch(error =&gt; {</span>
+<span class="s4">//             console.error(&quot;Erreur lors du chargement des posts :&quot;, error);</span>
+<span class="s4">//             container.innerHTML = &quot;&lt;p class='text-danger text-center'&gt;Erreur de chargement des posts.&lt;/p&gt;&quot;;</span>
+<span class="s4">//         });</span>
+<span class="s4">// });</span>
+</pre>
+</body>
+</html>

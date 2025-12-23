@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Dashboard - Gestion blog</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+    <style>
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: row;
+        }
+
+        #sidebar {
+            width: 250px;
+            min-height: 100vh;
+            background-color: #495057;
+            color: white;
+        }
+
+        #sidebar .nav-link {
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        #sidebar .nav-link.active {
+            background-color: #495057;
+            color: white;
+        }
+
+        #content {
+            flex-grow: 1;
+            padding: 20px;
+        }
+    </style>
+</head>
+
+<body>
+<nav id="sidebar" class="d-flex flex-column p-3">
+    <!-- Affichage du nom + bouton logout -->
+    <div class="admin-info">
+        <strong>{{ role | capitalize }}: {{ current_user.username }}</strong>
+        <form action="{{ url_for('auth.logout') }}" method="POST">
+            {{ form.hidden_tag() }}
+            <button type="submit" class="btn btn-danger logout-button w-100">Logout</button>
+        </form>
+    </div>
+
+    {% if role == 'admin' %}
+        <a href="{{ url_for('role.list_all_roles') }}" class="btn btn-dark">All Roles</a><br>
+        <a href="{{ url_for('user.list_all_users') }}" class="btn btn-dark">All Users</a><br>
+        <a href="{{ url_for('post.list_all_posts') }}" class="btn btn-dark">All Posts</a><br>
+    {% elif role == 'user' %}
+        <a href="{{ url_for('post.list_all_posts') }}" class="btn btn-dark">All Postss</a><br>
+        <a href="{{ url_for('post.create_post') }}" class="btn btn-dark">create Post</a><br>
+{% endif %}
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+
+
+
+
+

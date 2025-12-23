@@ -1,0 +1,235 @@
+<html>
+<head>
+<title>server_description.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+server_description.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Represent one server the driver is connected to.&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">bson </span><span class="s3">import </span><span class="s1">EPOCH_NAIVE</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_type </span><span class="s3">import </span><span class="s1">SERVER_TYPE</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">ismaster </span><span class="s3">import </span><span class="s1">IsMaster</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">monotonic </span><span class="s3">import </span><span class="s1">time </span><span class="s3">as </span><span class="s1">_time</span>
+
+
+<span class="s3">def </span><span class="s1">_total_seconds</span><span class="s4">(</span><span class="s1">delta</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Total seconds in the duration.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">hasattr</span><span class="s4">(</span><span class="s1">delta</span><span class="s4">, </span><span class="s5">'total_seconds'</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">delta</span><span class="s4">.</span><span class="s1">total_seconds</span><span class="s4">()</span>
+
+    <span class="s0"># Python 2.6.</span>
+    <span class="s3">return </span><span class="s4">((</span><span class="s1">delta</span><span class="s4">.</span><span class="s1">days </span><span class="s4">* </span><span class="s6">86400 </span><span class="s4">+ </span><span class="s1">delta</span><span class="s4">.</span><span class="s1">seconds</span><span class="s4">) * </span><span class="s6">10 </span><span class="s4">** </span><span class="s6">6 </span><span class="s4">+</span>
+            <span class="s1">delta</span><span class="s4">.</span><span class="s1">microseconds</span><span class="s4">) / </span><span class="s6">10.0 </span><span class="s4">** </span><span class="s6">6</span>
+
+
+<span class="s3">class </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Immutable representation of one server. 
+ 
+    :Parameters: 
+      - `address`: A (host, port) pair 
+      - `ismaster`: Optional IsMaster instance 
+      - `round_trip_time`: Optional float 
+      - `error`: Optional, the last error attempting to connect to the server 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span>
+        <span class="s5">'_address'</span><span class="s4">, </span><span class="s5">'_server_type'</span><span class="s4">, </span><span class="s5">'_all_hosts'</span><span class="s4">, </span><span class="s5">'_tags'</span><span class="s4">, </span><span class="s5">'_replica_set_name'</span><span class="s4">,</span>
+        <span class="s5">'_primary'</span><span class="s4">, </span><span class="s5">'_max_bson_size'</span><span class="s4">, </span><span class="s5">'_max_message_size'</span><span class="s4">,</span>
+        <span class="s5">'_max_write_batch_size'</span><span class="s4">, </span><span class="s5">'_min_wire_version'</span><span class="s4">, </span><span class="s5">'_max_wire_version'</span><span class="s4">,</span>
+        <span class="s5">'_round_trip_time'</span><span class="s4">, </span><span class="s5">'_me'</span><span class="s4">, </span><span class="s5">'_is_writable'</span><span class="s4">, </span><span class="s5">'_is_readable'</span><span class="s4">,</span>
+        <span class="s5">'_ls_timeout_minutes'</span><span class="s4">, </span><span class="s5">'_error'</span><span class="s4">, </span><span class="s5">'_set_version'</span><span class="s4">, </span><span class="s5">'_election_id'</span><span class="s4">,</span>
+        <span class="s5">'_cluster_time'</span><span class="s4">, </span><span class="s5">'_last_write_date'</span><span class="s4">, </span><span class="s5">'_last_update_time'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">,</span>
+            <span class="s1">address</span><span class="s4">,</span>
+            <span class="s1">ismaster</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+            <span class="s1">round_trip_time</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+            <span class="s1">error</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_address </span><span class="s4">= </span><span class="s1">address</span>
+        <span class="s3">if not </span><span class="s1">ismaster</span><span class="s4">:</span>
+            <span class="s1">ismaster </span><span class="s4">= </span><span class="s1">IsMaster</span><span class="s4">({})</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_server_type </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">server_type</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_all_hosts </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">all_hosts</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_tags </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">tags</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">replica_set_name</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_primary </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">primary</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_bson_size </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">max_bson_size</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_message_size </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">max_message_size</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_write_batch_size </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">max_write_batch_size</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_min_wire_version </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">min_wire_version</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_max_wire_version </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">max_wire_version</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_set_version </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">set_version</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_election_id </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">election_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_cluster_time </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">cluster_time</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_is_writable </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">is_writable</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_is_readable </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">is_readable</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">logical_session_timeout_minutes</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_round_trip_time </span><span class="s4">= </span><span class="s1">round_trip_time</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_me </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">me</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_last_update_time </span><span class="s4">= </span><span class="s1">_time</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_error </span><span class="s4">= </span><span class="s1">error</span>
+
+        <span class="s3">if </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">last_write_date</span><span class="s4">:</span>
+            <span class="s0"># Convert from datetime to seconds.</span>
+            <span class="s1">delta </span><span class="s4">= </span><span class="s1">ismaster</span><span class="s4">.</span><span class="s1">last_write_date </span><span class="s4">- </span><span class="s1">EPOCH_NAIVE</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_last_write_date </span><span class="s4">= </span><span class="s1">_total_seconds</span><span class="s4">(</span><span class="s1">delta</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_last_write_date </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">address</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The address (host, port) of this server.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_address</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">server_type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The type of this server.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_type</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">server_type_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The server type as a human readable string. 
+ 
+        .. versionadded:: 3.4 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">_fields</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_type</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">all_hosts</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;List of hosts, passives, and arbiters known to this server.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_all_hosts</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">tags</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_tags</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">replica_set_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Replica set name or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">primary</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;This server's opinion about who the primary is, or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_primary</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_bson_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_bson_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_message_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_message_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_write_batch_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_write_batch_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">min_wire_version</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_min_wire_version</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_wire_version</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_max_wire_version</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">set_version</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_set_version</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">election_id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_election_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">cluster_time</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_cluster_time</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">election_tuple</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_set_version</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_election_id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">me</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_me</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">logical_session_timeout_minutes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">last_write_date</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_last_write_date</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">last_update_time</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_last_update_time</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">round_trip_time</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The current average latency or None.&quot;&quot;&quot;</span>
+        <span class="s0"># This override is for unittesting only!</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_address </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_host_to_round_trip_time</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_host_to_round_trip_time</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_address</span><span class="s4">]</span>
+
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_round_trip_time</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">error</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The last error attempting to connect to the server, or None.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_error</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">is_writable</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_is_writable</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">is_readable</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_is_readable</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">is_server_type_known</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">server_type </span><span class="s4">!= </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Unknown</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">retryable_writes_supported</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Checks if this server supports retryable writes.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_ls_timeout_minutes </span><span class="s3">is not None and</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_server_type </span><span class="s3">in </span><span class="s4">(</span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span><span class="s4">, </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSPrimary</span><span class="s4">))</span>
+
+    <span class="s0"># For unittesting only. Use under no circumstances!</span>
+    <span class="s1">_host_to_round_trip_time </span><span class="s4">= {}</span>
+</pre>
+</body>
+</html>

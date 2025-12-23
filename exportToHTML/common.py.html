@@ -1,0 +1,690 @@
+<html>
+<head>
+<title>common.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+common.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2011-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+
+<span class="s2">&quot;&quot;&quot;Functions and classes common to multiple pymongo modules.&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">collections</span>
+<span class="s3">import </span><span class="s1">datetime</span>
+<span class="s3">import </span><span class="s1">warnings</span>
+
+<span class="s3">from </span><span class="s1">bson </span><span class="s3">import </span><span class="s1">SON</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">binary </span><span class="s3">import </span><span class="s4">(</span><span class="s1">STANDARD</span><span class="s4">, </span><span class="s1">PYTHON_LEGACY</span><span class="s4">,</span>
+                         <span class="s1">JAVA_LEGACY</span><span class="s4">, </span><span class="s1">CSHARP_LEGACY</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s3">import </span><span class="s1">CodecOptions</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">string_type</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">, </span><span class="s1">iteritems</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">raw_bson </span><span class="s3">import </span><span class="s1">RawBSONDocument</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">auth </span><span class="s3">import </span><span class="s1">MECHANISMS</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">monitoring </span><span class="s3">import </span><span class="s1">_validate_event_listeners</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_concern </span><span class="s3">import </span><span class="s1">ReadConcern</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s1">_MONGOS_MODES</span><span class="s4">, </span><span class="s1">_ServerMode</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">ssl_support </span><span class="s3">import </span><span class="s1">validate_cert_reqs</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">write_concern </span><span class="s3">import </span><span class="s1">WriteConcern</span>
+
+<span class="s3">try</span><span class="s4">:</span>
+    <span class="s3">from </span><span class="s1">collections </span><span class="s3">import </span><span class="s1">OrderedDict</span>
+    <span class="s1">ORDERED_TYPES </span><span class="s4">= (</span><span class="s1">SON</span><span class="s4">, </span><span class="s1">OrderedDict</span><span class="s4">)</span>
+<span class="s3">except </span><span class="s1">ImportError</span><span class="s4">:</span>
+    <span class="s1">ORDERED_TYPES </span><span class="s4">= (</span><span class="s1">SON</span><span class="s4">,)</span>
+
+
+<span class="s0"># Defaults until we connect to a server and get updated limits.</span>
+<span class="s1">MAX_BSON_SIZE </span><span class="s4">= </span><span class="s5">16 </span><span class="s4">* (</span><span class="s5">1024 </span><span class="s4">** </span><span class="s5">2</span><span class="s4">)</span>
+<span class="s1">MAX_MESSAGE_SIZE </span><span class="s4">= </span><span class="s5">2 </span><span class="s4">* </span><span class="s1">MAX_BSON_SIZE</span>
+<span class="s1">MIN_WIRE_VERSION </span><span class="s4">= </span><span class="s5">0</span>
+<span class="s1">MAX_WIRE_VERSION </span><span class="s4">= </span><span class="s5">0</span>
+<span class="s1">MAX_WRITE_BATCH_SIZE </span><span class="s4">= </span><span class="s5">1000</span>
+
+<span class="s0"># What this version of PyMongo supports.</span>
+<span class="s1">MIN_SUPPORTED_SERVER_VERSION </span><span class="s4">= </span><span class="s6">&quot;2.6&quot;</span>
+<span class="s1">MIN_SUPPORTED_WIRE_VERSION </span><span class="s4">= </span><span class="s5">2</span>
+<span class="s1">MAX_SUPPORTED_WIRE_VERSION </span><span class="s4">= </span><span class="s5">5</span>
+
+<span class="s0"># Frequency to call ismaster on servers, in seconds.</span>
+<span class="s1">HEARTBEAT_FREQUENCY </span><span class="s4">= </span><span class="s5">10</span>
+
+<span class="s0"># Frequency to process kill-cursors, in seconds. See MongoClient.close_cursor.</span>
+<span class="s1">KILL_CURSOR_FREQUENCY </span><span class="s4">= </span><span class="s5">1</span>
+
+<span class="s0"># Frequency to process events queue, in seconds.</span>
+<span class="s1">EVENTS_QUEUE_FREQUENCY </span><span class="s4">= </span><span class="s5">1</span>
+
+<span class="s0"># How long to wait, in seconds, for a suitable server to be found before</span>
+<span class="s0"># aborting an operation. For example, if the client attempts an insert</span>
+<span class="s0"># during a replica set election, SERVER_SELECTION_TIMEOUT governs the</span>
+<span class="s0"># longest it is willing to wait for a new primary to be found.</span>
+<span class="s1">SERVER_SELECTION_TIMEOUT </span><span class="s4">= </span><span class="s5">30</span>
+
+<span class="s0"># Spec requires at least 500ms between ismaster calls.</span>
+<span class="s1">MIN_HEARTBEAT_INTERVAL </span><span class="s4">= </span><span class="s5">0.5</span>
+
+<span class="s0"># Default connectTimeout in seconds.</span>
+<span class="s1">CONNECT_TIMEOUT </span><span class="s4">= </span><span class="s5">20.0</span>
+
+<span class="s0"># Default value for maxPoolSize.</span>
+<span class="s1">MAX_POOL_SIZE </span><span class="s4">= </span><span class="s5">100</span>
+
+<span class="s0"># Default value for minPoolSize.</span>
+<span class="s1">MIN_POOL_SIZE </span><span class="s4">= </span><span class="s5">0</span>
+
+<span class="s0"># Default value for maxIdleTimeMS.</span>
+<span class="s1">MAX_IDLE_TIME_MS </span><span class="s4">= </span><span class="s3">None</span>
+
+<span class="s0"># Default value for localThresholdMS.</span>
+<span class="s1">LOCAL_THRESHOLD_MS </span><span class="s4">= </span><span class="s5">15</span>
+
+<span class="s0"># Default value for retryWrites.</span>
+<span class="s1">RETRY_WRITES </span><span class="s4">= </span><span class="s3">False</span>
+
+<span class="s0"># mongod/s 2.6 and above return code 59 when a command doesn't exist.</span>
+<span class="s1">COMMAND_NOT_FOUND_CODES </span><span class="s4">= (</span><span class="s5">59</span><span class="s4">,)</span>
+
+<span class="s0"># Error codes to ignore if GridFS calls createIndex on a secondary</span>
+<span class="s1">UNAUTHORIZED_CODES </span><span class="s4">= (</span><span class="s5">13</span><span class="s4">, </span><span class="s5">16547</span><span class="s4">, </span><span class="s5">16548</span><span class="s4">)</span>
+
+<span class="s0"># Maximum number of sessions to send in a single endSessions command.</span>
+<span class="s0"># From the driver sessions spec.</span>
+<span class="s1">_MAX_END_SESSIONS </span><span class="s4">= </span><span class="s5">10000</span>
+
+
+<span class="s3">def </span><span class="s1">partition_node</span><span class="s4">(</span><span class="s1">node</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Split a host:port string into (host, int(port)) pair.&quot;&quot;&quot;</span>
+    <span class="s1">host </span><span class="s4">= </span><span class="s1">node</span>
+    <span class="s1">port </span><span class="s4">= </span><span class="s5">27017</span>
+    <span class="s1">idx </span><span class="s4">= </span><span class="s1">node</span><span class="s4">.</span><span class="s1">rfind</span><span class="s4">(</span><span class="s6">':'</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">idx </span><span class="s4">!= -</span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s1">host</span><span class="s4">, </span><span class="s1">port </span><span class="s4">= </span><span class="s1">node</span><span class="s4">[:</span><span class="s1">idx</span><span class="s4">], </span><span class="s1">int</span><span class="s4">(</span><span class="s1">node</span><span class="s4">[</span><span class="s1">idx </span><span class="s4">+ </span><span class="s5">1</span><span class="s4">:])</span>
+    <span class="s3">if </span><span class="s1">host</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s6">'['</span><span class="s4">):</span>
+        <span class="s1">host </span><span class="s4">= </span><span class="s1">host</span><span class="s4">[</span><span class="s5">1</span><span class="s4">:-</span><span class="s5">1</span><span class="s4">]</span>
+    <span class="s3">return </span><span class="s1">host</span><span class="s4">, </span><span class="s1">port</span>
+
+
+<span class="s3">def </span><span class="s1">clean_node</span><span class="s4">(</span><span class="s1">node</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Split and normalize a node name from an ismaster response.&quot;&quot;&quot;</span>
+    <span class="s1">host</span><span class="s4">, </span><span class="s1">port </span><span class="s4">= </span><span class="s1">partition_node</span><span class="s4">(</span><span class="s1">node</span><span class="s4">)</span>
+
+    <span class="s0"># Normalize hostname to lowercase, since DNS is case-insensitive:</span>
+    <span class="s0"># http://tools.ietf.org/html/rfc4343</span>
+    <span class="s0"># This prevents useless rediscovery if &quot;foo.com&quot; is in the seed list but</span>
+    <span class="s0"># &quot;FOO.com&quot; is in the ismaster response.</span>
+    <span class="s3">return </span><span class="s1">host</span><span class="s4">.</span><span class="s1">lower</span><span class="s4">(), </span><span class="s1">port</span>
+
+
+<span class="s3">def </span><span class="s1">raise_config_error</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">dummy</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Raise ConfigurationError with the given key name.&quot;&quot;&quot;</span>
+    <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s6">&quot;Unknown option %s&quot; </span><span class="s4">% (</span><span class="s1">key</span><span class="s4">,))</span>
+
+
+<span class="s0"># Mapping of URI uuid representation options to valid subtypes.</span>
+<span class="s1">_UUID_REPRESENTATIONS </span><span class="s4">= {</span>
+    <span class="s6">'standard'</span><span class="s4">: </span><span class="s1">STANDARD</span><span class="s4">,</span>
+    <span class="s6">'pythonLegacy'</span><span class="s4">: </span><span class="s1">PYTHON_LEGACY</span><span class="s4">,</span>
+    <span class="s6">'javaLegacy'</span><span class="s4">: </span><span class="s1">JAVA_LEGACY</span><span class="s4">,</span>
+    <span class="s6">'csharpLegacy'</span><span class="s4">: </span><span class="s1">CSHARP_LEGACY</span>
+<span class="s4">}</span>
+
+
+<span class="s3">def </span><span class="s1">validate_boolean</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is True or False.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">bool</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%s must be True or False&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_boolean_or_string</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that value is True, False, 'true', or 'false'.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">value </span><span class="s3">not in </span><span class="s4">(</span><span class="s6">'true'</span><span class="s4">, </span><span class="s6">'false'</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;The value of %s must be &quot;</span>
+                             <span class="s6">&quot;'true' or 'false'&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+        <span class="s3">return </span><span class="s1">value </span><span class="s4">== </span><span class="s6">'true'</span>
+    <span class="s3">return </span><span class="s1">validate_boolean</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is an integer (or basestring representation). 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">value</span><span class="s4">.</span><span class="s1">isdigit</span><span class="s4">():</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;The value of %s must be &quot;</span>
+                             <span class="s6">&quot;an integer&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+        <span class="s3">return </span><span class="s1">int</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;Wrong type for %s, value must be an integer&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_positive_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate that 'value' is a positive integer, which does not include 0. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">val </span><span class="s4">= </span><span class="s1">validate_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">val </span><span class="s4">&lt;= </span><span class="s5">0</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;The value of %s must be &quot;</span>
+                         <span class="s6">&quot;a positive integer&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">val</span>
+
+
+<span class="s3">def </span><span class="s1">validate_non_negative_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate that 'value' is a positive integer or 0. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">val </span><span class="s4">= </span><span class="s1">validate_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">val </span><span class="s4">&lt; </span><span class="s5">0</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;The value of %s must be &quot;</span>
+                         <span class="s6">&quot;a non negative integer&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">val</span>
+
+
+<span class="s3">def </span><span class="s1">validate_readable</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is file-like and readable. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s0"># First make sure its a string py3.3 open(True, 'r') succeeds</span>
+    <span class="s0"># Used in ssl cert checking due to poor ssl module error reporting</span>
+    <span class="s1">value </span><span class="s4">= </span><span class="s1">validate_string</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s1">open</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s6">'r'</span><span class="s4">).</span><span class="s1">close</span><span class="s4">()</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_positive_integer_or_none</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate that 'value' is a positive integer or None. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">return </span><span class="s1">validate_positive_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_non_negative_integer_or_none</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate that 'value' is a positive integer or 0 or None. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">return </span><span class="s1">validate_non_negative_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_string</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is an instance of `basestring` for Python 2 
+    or `str` for Python 3. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;Wrong type for %s, value must be &quot;</span>
+                    <span class="s6">&quot;an instance of %s&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_string_or_none</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is an instance of `basestring` or `None`. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">return </span><span class="s1">validate_string</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_int_or_basestring</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is an integer or string. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">isdigit</span><span class="s4">():</span>
+            <span class="s3">return </span><span class="s1">int</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;Wrong type for %s, value must be an &quot;</span>
+                    <span class="s6">&quot;integer or a string&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_positive_float</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is a float, or can be converted to one, and is 
+       positive. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">errmsg </span><span class="s4">= </span><span class="s6">&quot;%s must be an integer or float&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,)</span>
+    <span class="s3">try</span><span class="s4">:</span>
+        <span class="s1">value </span><span class="s4">= </span><span class="s1">float</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">except </span><span class="s1">ValueError</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s1">errmsg</span><span class="s4">)</span>
+    <span class="s3">except </span><span class="s1">TypeError</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s1">errmsg</span><span class="s4">)</span>
+
+    <span class="s0"># float('inf') doesn't work in 2.4 or 2.5 on Windows, so just cap floats at</span>
+    <span class="s0"># one billion - this is a reasonable approximation for infinity</span>
+    <span class="s3">if not </span><span class="s5">0 </span><span class="s4">&lt; </span><span class="s1">value </span><span class="s4">&lt; </span><span class="s5">1e9</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s must be greater than 0 and &quot;</span>
+                         <span class="s6">&quot;less than one billion&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_positive_float_or_zero</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is 0 or a positive float, or can be converted to 
+    0 or a positive float. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s4">== </span><span class="s5">0 </span><span class="s3">or </span><span class="s1">value </span><span class="s4">== </span><span class="s6">&quot;0&quot;</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s5">0</span>
+    <span class="s3">return </span><span class="s1">validate_positive_float</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_timeout_or_none</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates a timeout specified in milliseconds returning 
+    a value in floating point seconds. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">return </span><span class="s1">validate_positive_float</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">) / </span><span class="s5">1000.0</span>
+
+
+<span class="s3">def </span><span class="s1">validate_timeout_or_zero</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates a timeout specified in milliseconds returning 
+    a value in floating point seconds for the case where None is an error 
+    and 0 is valid. Setting the timeout to nothing in the URI string is a 
+    config error. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s6">&quot;%s cannot be None&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">, ))</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s4">== </span><span class="s5">0 </span><span class="s3">or </span><span class="s1">value </span><span class="s4">== </span><span class="s6">&quot;0&quot;</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s5">0</span>
+    <span class="s3">return </span><span class="s1">validate_positive_float</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">) / </span><span class="s5">1000.0</span>
+
+
+<span class="s3">def </span><span class="s1">validate_max_staleness</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates maxStalenessSeconds according to the Max Staleness Spec.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s4">== -</span><span class="s5">1 </span><span class="s3">or </span><span class="s1">value </span><span class="s4">== </span><span class="s6">&quot;-1&quot;</span><span class="s4">:</span>
+        <span class="s0"># Default: No maximum staleness.</span>
+        <span class="s3">return </span><span class="s4">-</span><span class="s5">1</span>
+    <span class="s3">return </span><span class="s1">validate_positive_integer</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_read_preference</span><span class="s4">(</span><span class="s1">dummy</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate a read preference. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">_ServerMode</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%r is not a read preference.&quot; </span><span class="s4">% (</span><span class="s1">value</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_read_preference_mode</span><span class="s4">(</span><span class="s1">dummy</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate read preference mode for a MongoReplicaSetClient. 
+ 
+    .. versionchanged:: 3.5 
+       Returns the original ``value`` instead of the validated read preference 
+       mode. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">not in </span><span class="s1">_MONGOS_MODES</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s is not a valid read preference&quot; </span><span class="s4">% (</span><span class="s1">value</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_auth_mechanism</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the authMechanism URI option. 
+    &quot;&quot;&quot;</span>
+    <span class="s0"># CRAM-MD5 is for server testing only. Undocumented,</span>
+    <span class="s0"># unsupported, may be removed at any time. You have</span>
+    <span class="s0"># been warned.</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">not in </span><span class="s1">MECHANISMS </span><span class="s3">and </span><span class="s1">value </span><span class="s4">!= </span><span class="s6">'CRAM-MD5'</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s must be in %s&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">, </span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">MECHANISMS</span><span class="s4">)))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_uuid_representation</span><span class="s4">(</span><span class="s1">dummy</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the uuid representation option selected in the URI. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">try</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_UUID_REPRESENTATIONS</span><span class="s4">[</span><span class="s1">value</span><span class="s4">]</span>
+    <span class="s3">except </span><span class="s1">KeyError</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s is an invalid UUID representation. &quot;</span>
+                         <span class="s6">&quot;Must be one of &quot;</span>
+                         <span class="s6">&quot;%s&quot; </span><span class="s4">% (</span><span class="s1">value</span><span class="s4">, </span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">_UUID_REPRESENTATIONS</span><span class="s4">)))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_read_preference_tags</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse readPreferenceTags if passed as a client kwarg. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">list</span><span class="s4">):</span>
+        <span class="s1">value </span><span class="s4">= [</span><span class="s1">value</span><span class="s4">]</span>
+
+    <span class="s1">tag_sets </span><span class="s4">= []</span>
+    <span class="s3">for </span><span class="s1">tag_set </span><span class="s3">in </span><span class="s1">value</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">tag_set </span><span class="s4">== </span><span class="s6">''</span><span class="s4">:</span>
+            <span class="s1">tag_sets</span><span class="s4">.</span><span class="s1">append</span><span class="s4">({})</span>
+            <span class="s3">continue</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">tag_sets</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">dict</span><span class="s4">([</span><span class="s1">tag</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s6">&quot;:&quot;</span><span class="s4">)</span>
+                                  <span class="s3">for </span><span class="s1">tag </span><span class="s3">in </span><span class="s1">tag_set</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s6">&quot;,&quot;</span><span class="s4">)]))</span>
+        <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%r not a valid &quot;</span>
+                             <span class="s6">&quot;value for %s&quot; </span><span class="s4">% (</span><span class="s1">tag_set</span><span class="s4">, </span><span class="s1">name</span><span class="s4">))</span>
+    <span class="s3">return </span><span class="s1">tag_sets</span>
+
+
+<span class="s1">_MECHANISM_PROPS </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">([</span><span class="s6">'SERVICE_NAME'</span><span class="s4">,</span>
+                              <span class="s6">'CANONICALIZE_HOST_NAME'</span><span class="s4">,</span>
+                              <span class="s6">'SERVICE_REALM'</span><span class="s4">])</span>
+
+
+<span class="s3">def </span><span class="s1">validate_auth_mechanism_properties</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate authMechanismProperties.&quot;&quot;&quot;</span>
+    <span class="s1">value </span><span class="s4">= </span><span class="s1">validate_string</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s1">props </span><span class="s4">= {}</span>
+    <span class="s3">for </span><span class="s1">opt </span><span class="s3">in </span><span class="s1">value</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s6">','</span><span class="s4">):</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">key</span><span class="s4">, </span><span class="s1">val </span><span class="s4">= </span><span class="s1">opt</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s6">':'</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">ValueError</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;auth mechanism properties must be &quot;</span>
+                             <span class="s6">&quot;key:value pairs like SERVICE_NAME:&quot;</span>
+                             <span class="s6">&quot;mongodb, not %s.&quot; </span><span class="s4">% (</span><span class="s1">opt</span><span class="s4">,))</span>
+        <span class="s3">if </span><span class="s1">key </span><span class="s3">not in </span><span class="s1">_MECHANISM_PROPS</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s is not a supported auth &quot;</span>
+                             <span class="s6">&quot;mechanism property. Must be one of &quot;</span>
+                             <span class="s6">&quot;%s.&quot; </span><span class="s4">% (</span><span class="s1">key</span><span class="s4">, </span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">_MECHANISM_PROPS</span><span class="s4">)))</span>
+        <span class="s3">if </span><span class="s1">key </span><span class="s4">== </span><span class="s6">'CANONICALIZE_HOST_NAME'</span><span class="s4">:</span>
+            <span class="s1">props</span><span class="s4">[</span><span class="s1">key</span><span class="s4">] = </span><span class="s1">validate_boolean_or_string</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">val</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">props</span><span class="s4">[</span><span class="s1">key</span><span class="s4">] = </span><span class="s1">val</span>
+
+    <span class="s3">return </span><span class="s1">props</span>
+
+
+<span class="s3">def </span><span class="s1">validate_document_class</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the document_class option.&quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">issubclass</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, (</span><span class="s1">collections</span><span class="s4">.</span><span class="s1">MutableMapping</span><span class="s4">, </span><span class="s1">RawBSONDocument</span><span class="s4">)):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%s must be dict, bson.son.SON, &quot;</span>
+                        <span class="s6">&quot;bson.raw_bson.RawBSONDocument, or a &quot;</span>
+                        <span class="s6">&quot;sublass of collections.MutableMapping&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_list</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is a list.&quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">list</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%s must be a list&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_list_or_none</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validates that 'value' is a list or None.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s3">return </span><span class="s1">validate_list</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the type of method arguments that expect a document.&quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">collections</span><span class="s4">.</span><span class="s1">Mapping</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%s must be an instance of dict, bson.son.SON, or &quot;</span>
+                        <span class="s6">&quot;other type that inherits from &quot;</span>
+                        <span class="s6">&quot;collections.Mapping&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_is_document_type</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the type of method arguments that expect a MongoDB document.&quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, (</span><span class="s1">collections</span><span class="s4">.</span><span class="s1">MutableMapping</span><span class="s4">, </span><span class="s1">RawBSONDocument</span><span class="s4">)):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%s must be an instance of dict, bson.son.SON, &quot;</span>
+                        <span class="s6">&quot;bson.raw_bson.RawBSONDocument, or &quot;</span>
+                        <span class="s6">&quot;a type that inherits from &quot;</span>
+                        <span class="s6">&quot;collections.MutableMapping&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+
+
+<span class="s3">def </span><span class="s1">validate_appname_or_none</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the appname option.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is None</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">value</span>
+    <span class="s1">validate_string</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s0"># We need length in bytes, so encode utf8 first.</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">value</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s6">'utf-8'</span><span class="s4">)) &gt; </span><span class="s5">128</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s must be &lt;= 128 bytes&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_ok_for_replace</span><span class="s4">(</span><span class="s1">replacement</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate a replacement document.&quot;&quot;&quot;</span>
+    <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s6">&quot;replacement&quot;</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">)</span>
+    <span class="s0"># Replacement can be {}</span>
+    <span class="s3">if </span><span class="s1">replacement </span><span class="s3">and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">replacement</span><span class="s4">, </span><span class="s1">RawBSONDocument</span><span class="s4">):</span>
+        <span class="s1">first </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">replacement</span><span class="s4">))</span>
+        <span class="s3">if </span><span class="s1">first</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s6">'$'</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">'replacement can not include $ operators'</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">validate_ok_for_update</span><span class="s4">(</span><span class="s1">update</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate an update document.&quot;&quot;&quot;</span>
+    <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s6">&quot;update&quot;</span><span class="s4">, </span><span class="s1">update</span><span class="s4">)</span>
+    <span class="s0"># Update can not be {}</span>
+    <span class="s3">if not </span><span class="s1">update</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">'update only works with $ operators'</span><span class="s4">)</span>
+    <span class="s1">first </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">update</span><span class="s4">))</span>
+    <span class="s3">if not </span><span class="s1">first</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s6">'$'</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">'update only works with $ operators'</span><span class="s4">)</span>
+
+
+<span class="s1">_UNICODE_DECODE_ERROR_HANDLERS </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">([</span><span class="s6">'strict'</span><span class="s4">, </span><span class="s6">'replace'</span><span class="s4">, </span><span class="s6">'ignore'</span><span class="s4">])</span>
+
+
+<span class="s3">def </span><span class="s1">validate_unicode_decode_error_handler</span><span class="s4">(</span><span class="s1">dummy</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the Unicode decode error handler option of CodecOptions. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">not in </span><span class="s1">_UNICODE_DECODE_ERROR_HANDLERS</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;%s is an invalid Unicode decode error handler. &quot;</span>
+                         <span class="s6">&quot;Must be one of &quot;</span>
+                         <span class="s6">&quot;%s&quot; </span><span class="s4">% (</span><span class="s1">value</span><span class="s4">, </span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">_UNICODE_DECODE_ERROR_HANDLERS</span><span class="s4">)))</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate_tzinfo</span><span class="s4">(</span><span class="s1">dummy</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate the tzinfo option 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">value </span><span class="s3">is not None and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%s must be an instance of datetime.tzinfo&quot; </span><span class="s4">% </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">value</span>
+
+
+<span class="s0"># journal is an alias for j,</span>
+<span class="s0"># wtimeoutms is an alias for wtimeout,</span>
+<span class="s1">URI_VALIDATORS </span><span class="s4">= {</span>
+    <span class="s6">'replicaset'</span><span class="s4">: </span><span class="s1">validate_string_or_none</span><span class="s4">,</span>
+    <span class="s6">'w'</span><span class="s4">: </span><span class="s1">validate_int_or_basestring</span><span class="s4">,</span>
+    <span class="s6">'wtimeout'</span><span class="s4">: </span><span class="s1">validate_integer</span><span class="s4">,</span>
+    <span class="s6">'wtimeoutms'</span><span class="s4">: </span><span class="s1">validate_integer</span><span class="s4">,</span>
+    <span class="s6">'fsync'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'j'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'journal'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'maxpoolsize'</span><span class="s4">: </span><span class="s1">validate_positive_integer_or_none</span><span class="s4">,</span>
+    <span class="s6">'socketkeepalive'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'waitqueuemultiple'</span><span class="s4">: </span><span class="s1">validate_non_negative_integer_or_none</span><span class="s4">,</span>
+    <span class="s6">'ssl'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'ssl_keyfile'</span><span class="s4">: </span><span class="s1">validate_readable</span><span class="s4">,</span>
+    <span class="s6">'ssl_certfile'</span><span class="s4">: </span><span class="s1">validate_readable</span><span class="s4">,</span>
+    <span class="s6">'ssl_pem_passphrase'</span><span class="s4">: </span><span class="s1">validate_string_or_none</span><span class="s4">,</span>
+    <span class="s6">'ssl_cert_reqs'</span><span class="s4">: </span><span class="s1">validate_cert_reqs</span><span class="s4">,</span>
+    <span class="s6">'ssl_ca_certs'</span><span class="s4">: </span><span class="s1">validate_readable</span><span class="s4">,</span>
+    <span class="s6">'ssl_match_hostname'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'ssl_crlfile'</span><span class="s4">: </span><span class="s1">validate_readable</span><span class="s4">,</span>
+    <span class="s6">'readconcernlevel'</span><span class="s4">: </span><span class="s1">validate_string_or_none</span><span class="s4">,</span>
+    <span class="s6">'readpreference'</span><span class="s4">: </span><span class="s1">validate_read_preference_mode</span><span class="s4">,</span>
+    <span class="s6">'readpreferencetags'</span><span class="s4">: </span><span class="s1">validate_read_preference_tags</span><span class="s4">,</span>
+    <span class="s6">'localthresholdms'</span><span class="s4">: </span><span class="s1">validate_positive_float_or_zero</span><span class="s4">,</span>
+    <span class="s6">'authmechanism'</span><span class="s4">: </span><span class="s1">validate_auth_mechanism</span><span class="s4">,</span>
+    <span class="s6">'authsource'</span><span class="s4">: </span><span class="s1">validate_string</span><span class="s4">,</span>
+    <span class="s6">'authmechanismproperties'</span><span class="s4">: </span><span class="s1">validate_auth_mechanism_properties</span><span class="s4">,</span>
+    <span class="s6">'tz_aware'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'uuidrepresentation'</span><span class="s4">: </span><span class="s1">validate_uuid_representation</span><span class="s4">,</span>
+    <span class="s6">'connect'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+    <span class="s6">'minpoolsize'</span><span class="s4">: </span><span class="s1">validate_non_negative_integer</span><span class="s4">,</span>
+    <span class="s6">'appname'</span><span class="s4">: </span><span class="s1">validate_appname_or_none</span><span class="s4">,</span>
+    <span class="s6">'unicode_decode_error_handler'</span><span class="s4">: </span><span class="s1">validate_unicode_decode_error_handler</span><span class="s4">,</span>
+    <span class="s6">'retrywrites'</span><span class="s4">: </span><span class="s1">validate_boolean_or_string</span><span class="s4">,</span>
+<span class="s4">}</span>
+
+<span class="s1">TIMEOUT_VALIDATORS </span><span class="s4">= {</span>
+    <span class="s6">'connecttimeoutms'</span><span class="s4">: </span><span class="s1">validate_timeout_or_none</span><span class="s4">,</span>
+    <span class="s6">'sockettimeoutms'</span><span class="s4">: </span><span class="s1">validate_timeout_or_none</span><span class="s4">,</span>
+    <span class="s6">'waitqueuetimeoutms'</span><span class="s4">: </span><span class="s1">validate_timeout_or_none</span><span class="s4">,</span>
+    <span class="s6">'serverselectiontimeoutms'</span><span class="s4">: </span><span class="s1">validate_timeout_or_zero</span><span class="s4">,</span>
+    <span class="s6">'heartbeatfrequencyms'</span><span class="s4">: </span><span class="s1">validate_timeout_or_none</span><span class="s4">,</span>
+    <span class="s6">'maxidletimems'</span><span class="s4">: </span><span class="s1">validate_timeout_or_none</span><span class="s4">,</span>
+    <span class="s6">'maxstalenessseconds'</span><span class="s4">: </span><span class="s1">validate_max_staleness</span><span class="s4">,</span>
+<span class="s4">}</span>
+
+<span class="s1">KW_VALIDATORS </span><span class="s4">= {</span>
+    <span class="s6">'document_class'</span><span class="s4">: </span><span class="s1">validate_document_class</span><span class="s4">,</span>
+    <span class="s6">'read_preference'</span><span class="s4">: </span><span class="s1">validate_read_preference</span><span class="s4">,</span>
+    <span class="s6">'event_listeners'</span><span class="s4">: </span><span class="s1">_validate_event_listeners</span><span class="s4">,</span>
+    <span class="s6">'tzinfo'</span><span class="s4">: </span><span class="s1">validate_tzinfo</span><span class="s4">,</span>
+    <span class="s6">'username'</span><span class="s4">: </span><span class="s1">validate_string_or_none</span><span class="s4">,</span>
+    <span class="s6">'password'</span><span class="s4">: </span><span class="s1">validate_string_or_none</span><span class="s4">,</span>
+<span class="s4">}</span>
+
+<span class="s1">URI_VALIDATORS</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">TIMEOUT_VALIDATORS</span><span class="s4">)</span>
+<span class="s1">VALIDATORS </span><span class="s4">= </span><span class="s1">URI_VALIDATORS</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+<span class="s1">VALIDATORS</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">KW_VALIDATORS</span><span class="s4">)</span>
+
+
+<span class="s1">_AUTH_OPTIONS </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">([</span><span class="s6">'authmechanismproperties'</span><span class="s4">])</span>
+
+
+<span class="s3">def </span><span class="s1">validate_auth_option</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate optional authentication parameters. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">lower</span><span class="s4">, </span><span class="s1">value </span><span class="s4">= </span><span class="s1">validate</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">lower </span><span class="s3">not in </span><span class="s1">_AUTH_OPTIONS</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s6">'Unknown '</span>
+                                 <span class="s6">'authentication option: %s' </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">lower</span><span class="s4">, </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">validate</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Generic validation function. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">lower </span><span class="s4">= </span><span class="s1">option</span><span class="s4">.</span><span class="s1">lower</span><span class="s4">()</span>
+    <span class="s1">validator </span><span class="s4">= </span><span class="s1">VALIDATORS</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">lower</span><span class="s4">, </span><span class="s1">raise_config_error</span><span class="s4">)</span>
+    <span class="s1">value </span><span class="s4">= </span><span class="s1">validator</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">lower</span><span class="s4">, </span><span class="s1">value</span>
+
+
+<span class="s3">def </span><span class="s1">get_validated_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">, </span><span class="s1">warn</span><span class="s4">=</span><span class="s3">True</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Validate each entry in options and raise a warning if it is not valid. 
+    Returns a copy of options with invalid entries removed 
+    &quot;&quot;&quot;</span>
+    <span class="s1">validated_options </span><span class="s4">= {}</span>
+    <span class="s3">for </span><span class="s1">opt</span><span class="s4">, </span><span class="s1">value </span><span class="s3">in </span><span class="s1">iteritems</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+        <span class="s1">lower </span><span class="s4">= </span><span class="s1">opt</span><span class="s4">.</span><span class="s1">lower</span><span class="s4">()</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">validator </span><span class="s4">= </span><span class="s1">URI_VALIDATORS</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">lower</span><span class="s4">, </span><span class="s1">raise_config_error</span><span class="s4">)</span>
+            <span class="s1">value </span><span class="s4">= </span><span class="s1">validator</span><span class="s4">(</span><span class="s1">opt</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s4">(</span><span class="s1">ValueError</span><span class="s4">, </span><span class="s1">ConfigurationError</span><span class="s4">) </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">warn</span><span class="s4">:</span>
+                <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s1">str</span><span class="s4">(</span><span class="s1">exc</span><span class="s4">))</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">raise</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">validated_options</span><span class="s4">[</span><span class="s1">lower</span><span class="s4">] = </span><span class="s1">value</span>
+    <span class="s3">return </span><span class="s1">validated_options</span>
+
+
+<span class="s1">WRITE_CONCERN_OPTIONS </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">([</span>
+    <span class="s6">'w'</span><span class="s4">,</span>
+    <span class="s6">'wtimeout'</span><span class="s4">,</span>
+    <span class="s6">'wtimeoutms'</span><span class="s4">,</span>
+    <span class="s6">'fsync'</span><span class="s4">,</span>
+    <span class="s6">'j'</span><span class="s4">,</span>
+    <span class="s6">'journal'</span>
+<span class="s4">])</span>
+
+
+<span class="s3">class </span><span class="s1">BaseObject</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A base class that provides attributes and methods common 
+    to multiple pymongo classes. 
+ 
+    SHOULD NOT BE USED BY DEVELOPERS EXTERNAL TO MONGODB. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">,</span>
+                 <span class="s1">read_concern</span><span class="s4">):</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">CodecOptions</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;codec_options must be an instance of &quot;</span>
+                            <span class="s6">&quot;bson.codec_options.CodecOptions&quot;</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__codec_options </span><span class="s4">= </span><span class="s1">codec_options</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">read_preference</span><span class="s4">, </span><span class="s1">_ServerMode</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%r is not valid for read_preference. See &quot;</span>
+                            <span class="s6">&quot;pymongo.read_preferences for valid &quot;</span>
+                            <span class="s6">&quot;options.&quot; </span><span class="s4">% (</span><span class="s1">read_preference</span><span class="s4">,))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__read_preference </span><span class="s4">= </span><span class="s1">read_preference</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">WriteConcern</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;write_concern must be an instance of &quot;</span>
+                            <span class="s6">&quot;pymongo.write_concern.WriteConcern&quot;</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__write_concern </span><span class="s4">= </span><span class="s1">write_concern</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">read_concern</span><span class="s4">, </span><span class="s1">ReadConcern</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;read_concern must be an instance of &quot;</span>
+                            <span class="s6">&quot;pymongo.read_concern.ReadConcern&quot;</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__read_concern </span><span class="s4">= </span><span class="s1">read_concern</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">codec_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read only access to the :class:`~bson.codec_options.CodecOptions` 
+        of this instance. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__codec_options</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">write_concern</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read only access to the :class:`~pymongo.write_concern.WriteConcern` 
+        of this instance. 
+ 
+        .. versionchanged:: 3.0 
+          The :attr:`write_concern` attribute is now read only. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__write_concern</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">read_preference</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read only access to the read preference of this instance. 
+ 
+        .. versionchanged:: 3.0 
+          The :attr:`read_preference` attribute is now read only. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__read_preference</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">read_concern</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read only access to the :class:`~pymongo.read_concern.ReadConcern` 
+        of this instance. 
+ 
+        .. versionadded:: 3.2 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__read_concern</span>
+</pre>
+</body>
+</html>

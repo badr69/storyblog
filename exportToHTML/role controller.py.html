@@ -1,0 +1,110 @@
+<html>
+<head>
+<title>role controller.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #6aab73;}
+.s5 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+role controller.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">render_template</span><span class="s2">, </span><span class="s1">url_for</span><span class="s2">, </span><span class="s1">redirect</span><span class="s2">, </span><span class="s1">flash</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">forms</span><span class="s2">.</span><span class="s1">role_forms </span><span class="s0">import </span><span class="s1">CreateRoleForm</span><span class="s2">, </span><span class="s1">UpdateRoleForm</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">services</span><span class="s2">.</span><span class="s1">role_service </span><span class="s0">import </span><span class="s1">RoleService</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">security </span><span class="s0">import </span><span class="s1">sanitize_html</span><span class="s2">, </span><span class="s1">detect_sql_injection</span>
+
+
+<span class="s0">class </span><span class="s1">RoleController</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_roles</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Affiche tous les rôles&quot;&quot;&quot;</span>
+        <span class="s1">roles </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">list_all_roles</span><span class="s2">()</span>
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;role/list_all_roles.html&quot;</span><span class="s2">, </span><span class="s1">roles</span><span class="s2">=</span><span class="s1">roles</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Affiche un rôle spécifique&quot;&quot;&quot;</span>
+        <span class="s1">role </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">)</span>
+        <span class="s0">if not </span><span class="s1">role</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Rôle non trouvé&quot;</span><span class="s2">, </span><span class="s4">&quot;warning&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;role.list_all_roles&quot;</span><span class="s2">))</span>
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;role/role_detail.html&quot;</span><span class="s2">, </span><span class="s1">role</span><span class="s2">=</span><span class="s1">role</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_role</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Création d’un rôle via formulaire&quot;&quot;&quot;</span>
+        <span class="s1">form </span><span class="s2">= </span><span class="s1">CreateRoleForm</span><span class="s2">()</span>
+        <span class="s0">if </span><span class="s1">form</span><span class="s2">.</span><span class="s1">validate_on_submit</span><span class="s2">():</span>
+            <span class="s1">name </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">name</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+            <span class="s5"># TODO: Détecter injection SQL avant d’envoyer au service</span>
+            <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">name</span><span class="s2">):</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Entrée invalide détectée.&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;role/create_role.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+            <span class="s5"># Appel du service métier</span>
+            <span class="s1">success </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">create_role</span><span class="s2">(</span><span class="s1">name</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">success</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Rôle créé avec succès&quot;</span><span class="s2">, </span><span class="s4">&quot;success&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;role.list_all_roles&quot;</span><span class="s2">))</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Erreur lors de la création du rôle&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;role/create_role.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Mise à jour d’un rôle via formulaire&quot;&quot;&quot;</span>
+        <span class="s1">role </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">)</span>
+        <span class="s0">if not </span><span class="s1">role</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Rôle non trouvé&quot;</span><span class="s2">, </span><span class="s4">&quot;warning&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;role.list_all_roles&quot;</span><span class="s2">))</span>
+
+        <span class="s1">form </span><span class="s2">= </span><span class="s1">UpdateRoleForm</span><span class="s2">(</span><span class="s1">obj</span><span class="s2">=</span><span class="s1">role</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">form</span><span class="s2">.</span><span class="s1">validate_on_submit</span><span class="s2">():</span>
+            <span class="s1">name </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">name</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+            <span class="s5"># TODO: Détecter injection SQL avant d’envoyer au service</span>
+            <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">name</span><span class="s2">):</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Entrée invalide détectée.&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;role/update_role.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">, </span><span class="s1">role</span><span class="s2">=</span><span class="s1">role</span><span class="s2">)</span>
+
+            <span class="s5"># Appel du service métier</span>
+            <span class="s1">success </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">update_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">, </span><span class="s1">name</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">success</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Rôle mis à jour avec succès&quot;</span><span class="s2">, </span><span class="s4">&quot;success&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;role.list_all_roles&quot;</span><span class="s2">))</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Erreur lors de la mise à jour du rôle&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;role/update_role.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">, </span><span class="s1">role</span><span class="s2">=</span><span class="s1">role</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Supprime un rôle via le service&quot;&quot;&quot;</span>
+        <span class="s1">role </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">)</span>
+        <span class="s0">if not </span><span class="s1">role</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Rôle non trouvé&quot;</span><span class="s2">, </span><span class="s4">&quot;warning&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;role.list_all_roles&quot;</span><span class="s2">))</span>
+
+        <span class="s5"># Le service gère la logique métier (empêche suppression admin)</span>
+        <span class="s1">success </span><span class="s2">= </span><span class="s1">RoleService</span><span class="s2">.</span><span class="s1">delete_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">success</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Rôle supprimé avec succès&quot;</span><span class="s2">, </span><span class="s4">&quot;success&quot;</span><span class="s2">)</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Impossible de supprimer ce rôle (admin ou erreur)&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+
+        <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;role.list_all_roles&quot;</span><span class="s2">))</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,880 @@
+<html>
+<head>
+<title>json_util.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+json_util.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for using Python's :mod:`json` module with BSON documents. 
+ 
+This module provides two helper methods `dumps` and `loads` that wrap the 
+native :mod:`json` methods and provide explicit BSON conversion to and from 
+JSON. :class:`~bson.json_util.JSONOptions` provides a way to control how JSON 
+is emitted and parsed, with the default being the legacy PyMongo format. 
+:mod:`~bson.json_util` can also generate Canonical or Relaxed `Extended JSON`_ 
+when :const:`CANONICAL_JSON_OPTIONS` or :const:`RELAXED_JSON_OPTIONS` is 
+provided, respectively. 
+ 
+.. _Extended JSON: https://github.com/mongodb/specifications/blob/master/source/extended-json.rst 
+ 
+Example usage (deserialization): 
+ 
+.. doctest:: 
+ 
+   &gt;&gt;&gt; from bson.json_util import loads 
+   &gt;&gt;&gt; loads('[{&quot;foo&quot;: [1, 2]}, {&quot;bar&quot;: {&quot;hello&quot;: &quot;world&quot;}}, {&quot;code&quot;: {&quot;$scope&quot;: {}, &quot;$code&quot;: &quot;function x() { return 1; }&quot;}}, {&quot;bin&quot;: {&quot;$type&quot;: &quot;80&quot;, &quot;$binary&quot;: &quot;AQIDBA==&quot;}}]') 
+   [{u'foo': [1, 2]}, {u'bar': {u'hello': u'world'}}, {u'code': Code('function x() { return 1; }', {})}, {u'bin': Binary('...', 128)}] 
+ 
+Example usage (serialization): 
+ 
+.. doctest:: 
+ 
+   &gt;&gt;&gt; from bson import Binary, Code 
+   &gt;&gt;&gt; from bson.json_util import dumps 
+   &gt;&gt;&gt; dumps([{'foo': [1, 2]}, 
+   ...        {'bar': {'hello': 'world'}}, 
+   ...        {'code': Code(&quot;function x() { return 1; }&quot;, {})}, 
+   ...        {'bin': Binary(b&quot;\x01\x02\x03\x04&quot;)}]) 
+   '[{&quot;foo&quot;: [1, 2]}, {&quot;bar&quot;: {&quot;hello&quot;: &quot;world&quot;}}, {&quot;code&quot;: {&quot;$code&quot;: &quot;function x() { return 1; }&quot;, &quot;$scope&quot;: {}}}, {&quot;bin&quot;: {&quot;$binary&quot;: &quot;AQIDBA==&quot;, &quot;$type&quot;: &quot;00&quot;}}]' 
+ 
+Example usage (with :const:`CANONICAL_JSON_OPTIONS`): 
+ 
+.. doctest:: 
+ 
+   &gt;&gt;&gt; from bson import Binary, Code 
+   &gt;&gt;&gt; from bson.json_util import dumps, CANONICAL_JSON_OPTIONS 
+   &gt;&gt;&gt; dumps([{'foo': [1, 2]}, 
+   ...        {'bar': {'hello': 'world'}}, 
+   ...        {'code': Code(&quot;function x() { return 1; }&quot;)}, 
+   ...        {'bin': Binary(b&quot;\x01\x02\x03\x04&quot;)}], 
+   ...       json_options=CANONICAL_JSON_OPTIONS) 
+   '[{&quot;foo&quot;: [{&quot;$numberInt&quot;: &quot;1&quot;}, {&quot;$numberInt&quot;: &quot;2&quot;}]}, {&quot;bar&quot;: {&quot;hello&quot;: &quot;world&quot;}}, {&quot;code&quot;: {&quot;$code&quot;: &quot;function x() { return 1; }&quot;}}, {&quot;bin&quot;: {&quot;$binary&quot;: {&quot;base64&quot;: &quot;AQIDBA==&quot;, &quot;subType&quot;: &quot;00&quot;}}}]' 
+ 
+Example usage (with :const:`RELAXED_JSON_OPTIONS`): 
+ 
+.. doctest:: 
+ 
+   &gt;&gt;&gt; from bson import Binary, Code 
+   &gt;&gt;&gt; from bson.json_util import dumps, RELAXED_JSON_OPTIONS 
+   &gt;&gt;&gt; dumps([{'foo': [1, 2]}, 
+   ...        {'bar': {'hello': 'world'}}, 
+   ...        {'code': Code(&quot;function x() { return 1; }&quot;)}, 
+   ...        {'bin': Binary(b&quot;\x01\x02\x03\x04&quot;)}], 
+   ...       json_options=RELAXED_JSON_OPTIONS) 
+   '[{&quot;foo&quot;: [1, 2]}, {&quot;bar&quot;: {&quot;hello&quot;: &quot;world&quot;}}, {&quot;code&quot;: {&quot;$code&quot;: &quot;function x() { return 1; }&quot;}}, {&quot;bin&quot;: {&quot;$binary&quot;: {&quot;base64&quot;: &quot;AQIDBA==&quot;, &quot;subType&quot;: &quot;00&quot;}}}]' 
+ 
+Alternatively, you can manually pass the `default` to :func:`json.dumps`. 
+It won't handle :class:`~bson.binary.Binary` and :class:`~bson.code.Code` 
+instances (as they are extended strings you can't provide custom defaults), 
+but it will be faster as there is less recursion. 
+ 
+.. note:: 
+   If your application does not need the flexibility offered by 
+   :class:`JSONOptions` and spends a large amount of time in the `json_util` 
+   module, look to 
+   `python-bsonjs &lt;https://pypi.python.org/pypi/python-bsonjs&gt;`_ for a nice 
+   performance improvement. `python-bsonjs` is a fast BSON to MongoDB 
+   Extended JSON converter for Python built on top of 
+   `libbson &lt;https://github.com/mongodb/libbson&gt;`_. `python-bsonjs` works best 
+   with PyMongo when using :class:`~bson.raw_bson.RawBSONDocument`. 
+ 
+.. versionchanged:: 2.8 
+   The output format for :class:`~bson.timestamp.Timestamp` has changed from 
+   '{&quot;t&quot;: &lt;int&gt;, &quot;i&quot;: &lt;int&gt;}' to '{&quot;$timestamp&quot;: {&quot;t&quot;: &lt;int&gt;, &quot;i&quot;: &lt;int&gt;}}'. 
+   This new format will be decoded to an instance of 
+   :class:`~bson.timestamp.Timestamp`. The old format will continue to be 
+   decoded to a python dict as before. Encoding to the old format is no longer 
+   supported as it was never correct and loses type information. 
+   Added support for $numberLong and $undefined - new in MongoDB 2.6 - and 
+   parsing $date in ISO-8601 format. 
+ 
+.. versionchanged:: 2.7 
+   Preserves order when rendering SON, Timestamp, Code, Binary, and DBRef 
+   instances. 
+ 
+.. versionchanged:: 2.3 
+   Added dumps and loads helpers to automatically handle conversion to and 
+   from json and supports :class:`~bson.binary.Binary` and 
+   :class:`~bson.code.Code` 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">base64</span>
+<span class="s3">import </span><span class="s1">datetime</span>
+<span class="s3">import </span><span class="s1">math</span>
+<span class="s3">import </span><span class="s1">re</span>
+<span class="s3">import </span><span class="s1">sys</span>
+<span class="s3">import </span><span class="s1">uuid</span>
+
+<span class="s3">if </span><span class="s1">sys</span><span class="s4">.</span><span class="s1">version_info</span><span class="s4">[:</span><span class="s5">2</span><span class="s4">] == (</span><span class="s5">2</span><span class="s4">, </span><span class="s5">6</span><span class="s4">):</span>
+    <span class="s0"># In Python 2.6, json does not include object_pairs_hook. Use simplejson</span>
+    <span class="s0"># instead.</span>
+    <span class="s3">try</span><span class="s4">:</span>
+        <span class="s3">import </span><span class="s1">simplejson </span><span class="s3">as </span><span class="s1">json</span>
+    <span class="s3">except </span><span class="s1">ImportError</span><span class="s4">:</span>
+        <span class="s3">import </span><span class="s1">json</span>
+<span class="s3">else</span><span class="s4">:</span>
+    <span class="s3">import </span><span class="s1">json</span>
+
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+
+<span class="s3">import </span><span class="s1">bson</span>
+<span class="s3">from </span><span class="s1">bson </span><span class="s3">import </span><span class="s1">EPOCH_AWARE</span><span class="s4">, </span><span class="s1">EPOCH_NAIVE</span><span class="s4">, </span><span class="s1">RE_TYPE</span><span class="s4">, </span><span class="s1">SON</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">binary </span><span class="s3">import </span><span class="s4">(</span><span class="s1">Binary</span><span class="s4">, </span><span class="s1">JAVA_LEGACY</span><span class="s4">, </span><span class="s1">CSHARP_LEGACY</span><span class="s4">, </span><span class="s1">OLD_UUID_SUBTYPE</span><span class="s4">,</span>
+                         <span class="s1">UUID_SUBTYPE</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">code </span><span class="s3">import </span><span class="s1">Code</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s3">import </span><span class="s1">CodecOptions</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">dbref </span><span class="s3">import </span><span class="s1">DBRef</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">decimal128 </span><span class="s3">import </span><span class="s1">Decimal128</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">int64 </span><span class="s3">import </span><span class="s1">Int64</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">max_key </span><span class="s3">import </span><span class="s1">MaxKey</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">min_key </span><span class="s3">import </span><span class="s1">MinKey</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">objectid </span><span class="s3">import </span><span class="s1">ObjectId</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s4">(</span><span class="s1">PY3</span><span class="s4">, </span><span class="s1">iteritems</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">,</span>
+                            <span class="s1">text_type</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">regex </span><span class="s3">import </span><span class="s1">Regex</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">timestamp </span><span class="s3">import </span><span class="s1">Timestamp</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">tz_util </span><span class="s3">import </span><span class="s1">utc</span>
+
+
+<span class="s3">try</span><span class="s4">:</span>
+    <span class="s1">json</span><span class="s4">.</span><span class="s1">loads</span><span class="s4">(</span><span class="s6">&quot;{}&quot;</span><span class="s4">, </span><span class="s1">object_pairs_hook</span><span class="s4">=</span><span class="s1">dict</span><span class="s4">)</span>
+    <span class="s1">_HAS_OBJECT_PAIRS_HOOK </span><span class="s4">= </span><span class="s3">True</span>
+<span class="s3">except </span><span class="s1">TypeError</span><span class="s4">:</span>
+    <span class="s1">_HAS_OBJECT_PAIRS_HOOK </span><span class="s4">= </span><span class="s3">False</span>
+
+
+<span class="s1">_RE_OPT_TABLE </span><span class="s4">= {</span>
+    <span class="s6">&quot;i&quot;</span><span class="s4">: </span><span class="s1">re</span><span class="s4">.</span><span class="s1">I</span><span class="s4">,</span>
+    <span class="s6">&quot;l&quot;</span><span class="s4">: </span><span class="s1">re</span><span class="s4">.</span><span class="s1">L</span><span class="s4">,</span>
+    <span class="s6">&quot;m&quot;</span><span class="s4">: </span><span class="s1">re</span><span class="s4">.</span><span class="s1">M</span><span class="s4">,</span>
+    <span class="s6">&quot;s&quot;</span><span class="s4">: </span><span class="s1">re</span><span class="s4">.</span><span class="s1">S</span><span class="s4">,</span>
+    <span class="s6">&quot;u&quot;</span><span class="s4">: </span><span class="s1">re</span><span class="s4">.</span><span class="s1">U</span><span class="s4">,</span>
+    <span class="s6">&quot;x&quot;</span><span class="s4">: </span><span class="s1">re</span><span class="s4">.</span><span class="s1">X</span><span class="s4">,</span>
+<span class="s4">}</span>
+
+<span class="s0"># Dollar-prefixed keys which may appear in DBRefs.</span>
+<span class="s1">_DBREF_KEYS </span><span class="s4">= </span><span class="s1">frozenset</span><span class="s4">([</span><span class="s6">'$id'</span><span class="s4">, </span><span class="s6">'$ref'</span><span class="s4">, </span><span class="s6">'$db'</span><span class="s4">])</span>
+
+
+<span class="s3">class </span><span class="s1">DatetimeRepresentation</span><span class="s4">:</span>
+    <span class="s1">LEGACY </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s6">&quot;&quot;&quot;Legacy MongoDB Extended JSON datetime representation. 
+ 
+    :class:`datetime.datetime` instances will be encoded to JSON in the 
+    format `{&quot;$date&quot;: &lt;dateAsMilliseconds&gt;}`, where `dateAsMilliseconds` is 
+    a 64-bit signed integer giving the number of milliseconds since the Unix 
+    epoch UTC. This was the default encoding before PyMongo version 3.4. 
+ 
+    .. versionadded:: 3.4 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">NUMBERLONG </span><span class="s4">= </span><span class="s5">1</span>
+    <span class="s6">&quot;&quot;&quot;NumberLong datetime representation. 
+ 
+    :class:`datetime.datetime` instances will be encoded to JSON in the 
+    format `{&quot;$date&quot;: {&quot;$numberLong&quot;: &quot;&lt;dateAsMilliseconds&gt;&quot;}}`, 
+    where `dateAsMilliseconds` is the string representation of a 64-bit signed 
+    integer giving the number of milliseconds since the Unix epoch UTC. 
+ 
+    .. versionadded:: 3.4 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">ISO8601 </span><span class="s4">= </span><span class="s5">2</span>
+    <span class="s6">&quot;&quot;&quot;ISO-8601 datetime representation. 
+ 
+    :class:`datetime.datetime` instances greater than or equal to the Unix 
+    epoch UTC will be encoded to JSON in the format `{&quot;$date&quot;: &quot;&lt;ISO-8601&gt;&quot;}`. 
+    :class:`datetime.datetime` instances before the Unix epoch UTC will be 
+    encoded as if the datetime representation is 
+    :const:`~DatetimeRepresentation.NUMBERLONG`. 
+ 
+    .. versionadded:: 3.4 
+    &quot;&quot;&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">JSONMode</span><span class="s4">:</span>
+    <span class="s1">LEGACY </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s6">&quot;&quot;&quot;Legacy Extended JSON representation. 
+ 
+    In this mode, :func:`~bson.json_util.dumps` produces PyMongo's legacy 
+    non-standard JSON output. Consider using 
+    :const:`~bson.json_util.JSONMode.RELAXED` or 
+    :const:`~bson.json_util.JSONMode.CANONICAL` instead. 
+ 
+    .. versionadded:: 3.5 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">RELAXED </span><span class="s4">= </span><span class="s5">1</span>
+    <span class="s6">&quot;&quot;&quot;Relaxed Extended JSON representation. 
+ 
+    In this mode, :func:`~bson.json_util.dumps` produces Relaxed Extended JSON, 
+    a mostly JSON-like format. Consider using this for things like a web API, 
+    where one is sending a document (or a projection of a document) that only 
+    uses ordinary JSON type primitives. In particular, the ``int``, 
+    :class:`~bson.int64.Int64`, and ``float`` numeric types are represented in 
+    the native JSON number format. This output is also the most human readable 
+    and is useful for debugging and documentation. 
+ 
+    .. seealso:: The specification for Relaxed `Extended JSON`_. 
+ 
+    .. versionadded:: 3.5 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">CANONICAL </span><span class="s4">= </span><span class="s5">2</span>
+    <span class="s6">&quot;&quot;&quot;Canonical Extended JSON representation. 
+ 
+    In this mode, :func:`~bson.json_util.dumps` produces Canonical Extended 
+    JSON, a type preserving format. Consider using this for things like 
+    testing, where one has to precisely specify expected types in JSON. In 
+    particular, the ``int``, :class:`~bson.int64.Int64`, and ``float`` numeric 
+    types are encoded with type wrappers. 
+ 
+    .. seealso:: The specification for Canonical `Extended JSON`_. 
+ 
+    .. versionadded:: 3.5 
+    &quot;&quot;&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">JSONOptions</span><span class="s4">(</span><span class="s1">CodecOptions</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Encapsulates JSON options for :func:`dumps` and :func:`loads`. 
+ 
+    Raises :exc:`~pymongo.errors.ConfigurationError` on Python 2.6 if 
+    `simplejson &gt;= 2.1.0 &lt;https://pypi.python.org/pypi/simplejson&gt;`_ is not 
+    installed and document_class is not the default (:class:`dict`). 
+ 
+    :Parameters: 
+      - `strict_number_long`: If ``True``, :class:`~bson.int64.Int64` objects 
+        are encoded to MongoDB Extended JSON's *Strict mode* type 
+        `NumberLong`, ie ``'{&quot;$numberLong&quot;: &quot;&lt;number&gt;&quot; }'``. Otherwise they 
+        will be encoded as an `int`. Defaults to ``False``. 
+      - `datetime_representation`: The representation to use when encoding 
+        instances of :class:`datetime.datetime`. Defaults to 
+        :const:`~DatetimeRepresentation.LEGACY`. 
+      - `strict_uuid`: If ``True``, :class:`uuid.UUID` object are encoded to 
+        MongoDB Extended JSON's *Strict mode* type `Binary`. Otherwise it 
+        will be encoded as ``'{&quot;$uuid&quot;: &quot;&lt;hex&gt;&quot; }'``. Defaults to ``False``. 
+      - `json_mode`: The :class:`JSONMode` to use when encoding BSON types to 
+        Extended JSON. Defaults to :const:`~JSONMode.LEGACY`. 
+      - `document_class`: BSON documents returned by :func:`loads` will be 
+        decoded to an instance of this class. Must be a subclass of 
+        :class:`collections.MutableMapping`. Defaults to :class:`dict`. 
+      - `uuid_representation`: The BSON representation to use when encoding 
+        and decoding instances of :class:`uuid.UUID`. Defaults to 
+        :const:`~bson.binary.PYTHON_LEGACY`. 
+      - `tz_aware`: If ``True``, MongoDB Extended JSON's *Strict mode* type 
+        `Date` will be decoded to timezone aware instances of 
+        :class:`datetime.datetime`. Otherwise they will be naive. Defaults 
+        to ``True``. 
+      - `tzinfo`: A :class:`datetime.tzinfo` subclass that specifies the 
+        timezone from which :class:`~datetime.datetime` objects should be 
+        decoded. Defaults to :const:`~bson.tz_util.utc`. 
+      - `args`: arguments to :class:`~bson.codec_options.CodecOptions` 
+      - `kwargs`: arguments to :class:`~bson.codec_options.CodecOptions` 
+ 
+    .. seealso:: The specification for Relaxed and Canonical `Extended JSON`_. 
+ 
+    .. versionadded:: 3.4 
+ 
+    .. versionchanged:: 3.5 
+       Accepts the optional parameter `json_mode`. 
+ 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">strict_number_long</span><span class="s4">=</span><span class="s3">False</span><span class="s4">,</span>
+                <span class="s1">datetime_representation</span><span class="s4">=</span><span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">,</span>
+                <span class="s1">strict_uuid</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">json_mode</span><span class="s4">=</span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">,</span>
+                <span class="s4">*</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s6">&quot;tz_aware&quot;</span><span class="s4">] = </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;tz_aware&quot;</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">kwargs</span><span class="s4">[</span><span class="s6">&quot;tz_aware&quot;</span><span class="s4">]:</span>
+            <span class="s1">kwargs</span><span class="s4">[</span><span class="s6">&quot;tzinfo&quot;</span><span class="s4">] = </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;tzinfo&quot;</span><span class="s4">, </span><span class="s1">utc</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">datetime_representation </span><span class="s3">not in </span><span class="s4">(</span><span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">,</span>
+                                           <span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">NUMBERLONG</span><span class="s4">,</span>
+                                           <span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">ISO8601</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">&quot;JSONOptions.datetime_representation must be one of LEGACY, &quot;</span>
+                <span class="s6">&quot;NUMBERLONG, or ISO8601 from DatetimeRepresentation.&quot;</span><span class="s4">)</span>
+        <span class="s1">self </span><span class="s4">= </span><span class="s1">super</span><span class="s4">(</span><span class="s1">JSONOptions</span><span class="s4">, </span><span class="s1">cls</span><span class="s4">).</span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">_HAS_OBJECT_PAIRS_HOOK </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">document_class </span><span class="s4">!= </span><span class="s1">dict</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">&quot;Support for JSONOptions.document_class on Python 2.6 &quot;</span>
+                <span class="s6">&quot;requires simplejson &gt;= 2.1.0&quot;</span>
+                <span class="s6">&quot;(https://pypi.python.org/pypi/simplejson) to be installed.&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">json_mode </span><span class="s3">not in </span><span class="s4">(</span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">,</span>
+                             <span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">RELAXED</span><span class="s4">,</span>
+                             <span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">CANONICAL</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">&quot;JSONOptions.json_mode must be one of LEGACY, RELAXED, &quot;</span>
+                <span class="s6">&quot;or CANONICAL from JSONMode.&quot;</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">= </span><span class="s1">json_mode</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">== </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">RELAXED</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_number_long </span><span class="s4">= </span><span class="s3">False</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">datetime_representation </span><span class="s4">= </span><span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">ISO8601</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_uuid </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">== </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">CANONICAL</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_number_long </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">datetime_representation </span><span class="s4">= </span><span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">NUMBERLONG</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_uuid </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_number_long </span><span class="s4">= </span><span class="s1">strict_number_long</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">datetime_representation </span><span class="s4">= </span><span class="s1">datetime_representation</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_uuid </span><span class="s4">= </span><span class="s1">strict_uuid</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">_arguments_repr</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s6">'strict_number_long=%r, '</span>
+                <span class="s6">'datetime_representation=%r, '</span>
+                <span class="s6">'strict_uuid=%r, json_mode=%r, %s' </span><span class="s4">% (</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_number_long</span><span class="s4">,</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">datetime_representation</span><span class="s4">,</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">strict_uuid</span><span class="s4">,</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">json_mode</span><span class="s4">,</span>
+                    <span class="s1">super</span><span class="s4">(</span><span class="s1">JSONOptions</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">_arguments_repr</span><span class="s4">()))</span>
+
+
+<span class="s1">LEGACY_JSON_OPTIONS </span><span class="s4">= </span><span class="s1">JSONOptions</span><span class="s4">(</span><span class="s1">json_mode</span><span class="s4">=</span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">)</span>
+<span class="s6">&quot;&quot;&quot;:class:`JSONOptions` for encoding to PyMongo's legacy JSON format. 
+ 
+.. seealso:: The documentation for :const:`bson.json_util.JSONMode.LEGACY`. 
+ 
+.. versionadded:: 3.5 
+&quot;&quot;&quot;</span>
+
+<span class="s1">DEFAULT_JSON_OPTIONS </span><span class="s4">= </span><span class="s1">LEGACY_JSON_OPTIONS</span>
+<span class="s6">&quot;&quot;&quot;The default :class:`JSONOptions` for JSON encoding/decoding. 
+ 
+The same as :const:`LEGACY_JSON_OPTIONS`. This will change to 
+:const:`RELAXED_JSON_OPTIONS` in a future release. 
+ 
+.. versionadded:: 3.4 
+&quot;&quot;&quot;</span>
+
+<span class="s1">CANONICAL_JSON_OPTIONS </span><span class="s4">= </span><span class="s1">JSONOptions</span><span class="s4">(</span><span class="s1">json_mode</span><span class="s4">=</span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">CANONICAL</span><span class="s4">)</span>
+<span class="s6">&quot;&quot;&quot;:class:`JSONOptions` for Canonical Extended JSON. 
+ 
+.. seealso:: The documentation for :const:`bson.json_util.JSONMode.CANONICAL`. 
+ 
+.. versionadded:: 3.5 
+&quot;&quot;&quot;</span>
+
+<span class="s1">RELAXED_JSON_OPTIONS </span><span class="s4">= </span><span class="s1">JSONOptions</span><span class="s4">(</span><span class="s1">json_mode</span><span class="s4">=</span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">RELAXED</span><span class="s4">)</span>
+<span class="s6">&quot;&quot;&quot;:class:`JSONOptions` for Relaxed Extended JSON. 
+ 
+.. seealso:: The documentation for :const:`bson.json_util.JSONMode.RELAXED`. 
+ 
+.. versionadded:: 3.5 
+&quot;&quot;&quot;</span>
+
+<span class="s1">STRICT_JSON_OPTIONS </span><span class="s4">= </span><span class="s1">JSONOptions</span><span class="s4">(</span>
+    <span class="s1">strict_number_long</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+    <span class="s1">datetime_representation</span><span class="s4">=</span><span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">ISO8601</span><span class="s4">,</span>
+    <span class="s1">strict_uuid</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+<span class="s6">&quot;&quot;&quot;**DEPRECATED** - :class:`JSONOptions` for MongoDB Extended JSON's *Strict 
+mode* encoding. 
+ 
+.. versionadded:: 3.4 
+ 
+.. versionchanged:: 3.5 
+   Deprecated. Use :const:`RELAXED_JSON_OPTIONS` or 
+   :const:`CANONICAL_JSON_OPTIONS` instead. 
+&quot;&quot;&quot;</span>
+
+
+<span class="s3">def </span><span class="s1">dumps</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Helper function that wraps :func:`json.dumps`. 
+ 
+    Recursive function that handles all BSON types including 
+    :class:`~bson.binary.Binary` and :class:`~bson.code.Code`. 
+ 
+    :Parameters: 
+      - `json_options`: A :class:`JSONOptions` instance used to modify the 
+        encoding of MongoDB Extended JSON types. Defaults to 
+        :const:`DEFAULT_JSON_OPTIONS`. 
+ 
+    .. versionchanged:: 3.4 
+       Accepts optional parameter `json_options`. See :class:`JSONOptions`. 
+ 
+    .. versionchanged:: 2.7 
+       Preserves order when rendering SON, Timestamp, Code, Binary, and DBRef 
+       instances. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">json_options </span><span class="s4">= </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">&quot;json_options&quot;</span><span class="s4">, </span><span class="s1">DEFAULT_JSON_OPTIONS</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">json</span><span class="s4">.</span><span class="s1">dumps</span><span class="s4">(</span><span class="s1">_json_convert</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">), *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">loads</span><span class="s4">(</span><span class="s1">s</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Helper function that wraps :func:`json.loads`. 
+ 
+    Automatically passes the object_hook for BSON type conversion. 
+ 
+    Raises ``TypeError``, ``ValueError``, ``KeyError``, or 
+    :exc:`~bson.errors.InvalidId` on invalid MongoDB Extended JSON. 
+ 
+    :Parameters: 
+      - `json_options`: A :class:`JSONOptions` instance used to modify the 
+        decoding of MongoDB Extended JSON types. Defaults to 
+        :const:`DEFAULT_JSON_OPTIONS`. 
+ 
+    .. versionchanged:: 3.5 
+       Parses Relaxed and Canonical Extended JSON as well as PyMongo's legacy 
+       format. Now raises ``TypeError`` or ``ValueError`` when parsing JSON 
+       type wrappers with values of the wrong type or any extra keys. 
+ 
+    .. versionchanged:: 3.4 
+       Accepts optional parameter `json_options`. See :class:`JSONOptions`. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">json_options </span><span class="s4">= </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">&quot;json_options&quot;</span><span class="s4">, </span><span class="s1">DEFAULT_JSON_OPTIONS</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">_HAS_OBJECT_PAIRS_HOOK</span><span class="s4">:</span>
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s6">&quot;object_pairs_hook&quot;</span><span class="s4">] = </span><span class="s3">lambda </span><span class="s1">pairs</span><span class="s4">: </span><span class="s1">object_pairs_hook</span><span class="s4">(</span>
+            <span class="s1">pairs</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s6">&quot;object_hook&quot;</span><span class="s4">] = </span><span class="s3">lambda </span><span class="s1">obj</span><span class="s4">: </span><span class="s1">object_hook</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">json</span><span class="s4">.</span><span class="s1">loads</span><span class="s4">(</span><span class="s1">s</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_json_convert</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">=</span><span class="s1">DEFAULT_JSON_OPTIONS</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Recursive helper method that converts BSON types so they can be 
+    converted into json. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">hasattr</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s6">'iteritems'</span><span class="s4">) </span><span class="s3">or </span><span class="s1">hasattr</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s6">'items'</span><span class="s4">):  </span><span class="s0"># PY3 support</span>
+        <span class="s3">return </span><span class="s1">SON</span><span class="s4">(((</span><span class="s1">k</span><span class="s4">, </span><span class="s1">_json_convert</span><span class="s4">(</span><span class="s1">v</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">))</span>
+                    <span class="s3">for </span><span class="s1">k</span><span class="s4">, </span><span class="s1">v </span><span class="s3">in </span><span class="s1">iteritems</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)))</span>
+    <span class="s3">elif </span><span class="s1">hasattr</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s6">'__iter__'</span><span class="s4">) </span><span class="s3">and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, (</span><span class="s1">text_type</span><span class="s4">, </span><span class="s1">bytes</span><span class="s4">)):</span>
+        <span class="s3">return </span><span class="s1">list</span><span class="s4">((</span><span class="s1">_json_convert</span><span class="s4">(</span><span class="s1">v</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">) </span><span class="s3">for </span><span class="s1">v </span><span class="s3">in </span><span class="s1">obj</span><span class="s4">))</span>
+    <span class="s3">try</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">default</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">except </span><span class="s1">TypeError</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">obj</span>
+
+
+<span class="s3">def </span><span class="s1">object_pairs_hook</span><span class="s4">(</span><span class="s1">pairs</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">=</span><span class="s1">DEFAULT_JSON_OPTIONS</span><span class="s4">):</span>
+    <span class="s3">return </span><span class="s1">object_hook</span><span class="s4">(</span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">document_class</span><span class="s4">(</span><span class="s1">pairs</span><span class="s4">), </span><span class="s1">json_options</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">object_hook</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">=</span><span class="s1">DEFAULT_JSON_OPTIONS</span><span class="s4">):</span>
+    <span class="s3">if </span><span class="s6">&quot;$oid&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_oid</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$ref&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_dbref</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$date&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_datetime</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$regex&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_legacy_regex</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$minKey&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_minkey</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$maxKey&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_maxkey</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$binary&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s6">&quot;$type&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">_parse_legacy_binary</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">_parse_canonical_binary</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$code&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_code</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$uuid&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_legacy_uuid</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$undefined&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return None</span>
+    <span class="s3">if </span><span class="s6">&quot;$numberLong&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_int64</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$timestamp&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s1">tsp </span><span class="s4">= </span><span class="s1">dct</span><span class="s4">[</span><span class="s6">&quot;$timestamp&quot;</span><span class="s4">]</span>
+        <span class="s3">return </span><span class="s1">Timestamp</span><span class="s4">(</span><span class="s1">tsp</span><span class="s4">[</span><span class="s6">&quot;t&quot;</span><span class="s4">], </span><span class="s1">tsp</span><span class="s4">[</span><span class="s6">&quot;i&quot;</span><span class="s4">])</span>
+    <span class="s3">if </span><span class="s6">&quot;$numberDecimal&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_decimal128</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$dbPointer&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_dbpointer</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$regularExpression&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_regex</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$symbol&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_symbol</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$numberInt&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_int32</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s6">&quot;$numberDouble&quot; </span><span class="s3">in </span><span class="s1">dct</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_parse_canonical_double</span><span class="s4">(</span><span class="s1">dct</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">dct</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_legacy_regex</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s1">pattern </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$regex&quot;</span><span class="s4">]</span>
+    <span class="s0"># Check if this is the $regex query operator.</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">Regex</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">doc</span>
+    <span class="s1">flags </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s0"># PyMongo always adds $options but some other tools may not.</span>
+    <span class="s3">for </span><span class="s1">opt </span><span class="s3">in </span><span class="s1">doc</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;$options&quot;</span><span class="s4">, </span><span class="s6">&quot;&quot;</span><span class="s4">):</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">_RE_OPT_TABLE</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">opt</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">Regex</span><span class="s4">(</span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_legacy_uuid</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON legacy $uuid to Python UUID.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $uuid, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">uuid</span><span class="s4">.</span><span class="s1">UUID</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$uuid&quot;</span><span class="s4">])</span>
+
+
+<span class="s3">def </span><span class="s1">_binary_or_uuid</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">subtype</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">):</span>
+    <span class="s0"># special handling for UUID</span>
+    <span class="s3">if </span><span class="s1">subtype </span><span class="s4">== </span><span class="s1">OLD_UUID_SUBTYPE</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">uuid_representation </span><span class="s4">== </span><span class="s1">CSHARP_LEGACY</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">uuid</span><span class="s4">.</span><span class="s1">UUID</span><span class="s4">(</span><span class="s1">bytes_le</span><span class="s4">=</span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">uuid_representation </span><span class="s4">== </span><span class="s1">JAVA_LEGACY</span><span class="s4">:</span>
+            <span class="s1">data </span><span class="s4">= </span><span class="s1">data</span><span class="s4">[</span><span class="s5">7</span><span class="s4">::-</span><span class="s5">1</span><span class="s4">] + </span><span class="s1">data</span><span class="s4">[:</span><span class="s5">7</span><span class="s4">:-</span><span class="s5">1</span><span class="s4">]</span>
+        <span class="s3">return </span><span class="s1">uuid</span><span class="s4">.</span><span class="s1">UUID</span><span class="s4">(</span><span class="s1">bytes</span><span class="s4">=</span><span class="s1">data</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">subtype </span><span class="s4">== </span><span class="s1">UUID_SUBTYPE</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">uuid</span><span class="s4">.</span><span class="s1">UUID</span><span class="s4">(</span><span class="s1">bytes</span><span class="s4">=</span><span class="s1">data</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">PY3 </span><span class="s3">and </span><span class="s1">subtype </span><span class="s4">== </span><span class="s5">0</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">data</span>
+    <span class="s3">return </span><span class="s1">Binary</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">subtype</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_legacy_binary</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">):</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$type&quot;</span><span class="s4">], </span><span class="s1">int</span><span class="s4">):</span>
+        <span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$type&quot;</span><span class="s4">] = </span><span class="s6">&quot;%02x&quot; </span><span class="s4">% </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$type&quot;</span><span class="s4">]</span>
+    <span class="s1">subtype </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$type&quot;</span><span class="s4">], </span><span class="s5">16</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">subtype </span><span class="s4">&gt;= </span><span class="s5">0xffffff80</span><span class="s4">:  </span><span class="s0"># Handle mongoexport values</span>
+        <span class="s1">subtype </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$type&quot;</span><span class="s4">][</span><span class="s5">6</span><span class="s4">:], </span><span class="s5">16</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">base64</span><span class="s4">.</span><span class="s1">b64decode</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$binary&quot;</span><span class="s4">].</span><span class="s1">encode</span><span class="s4">())</span>
+    <span class="s3">return </span><span class="s1">_binary_or_uuid</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">subtype</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_binary</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">):</span>
+    <span class="s1">binary </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$binary&quot;</span><span class="s4">]</span>
+    <span class="s1">b64 </span><span class="s4">= </span><span class="s1">binary</span><span class="s4">[</span><span class="s6">&quot;base64&quot;</span><span class="s4">]</span>
+    <span class="s1">subtype </span><span class="s4">= </span><span class="s1">binary</span><span class="s4">[</span><span class="s6">&quot;subType&quot;</span><span class="s4">]</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">b64</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$binary base64 must be a string: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">subtype</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">) </span><span class="s3">or </span><span class="s1">len</span><span class="s4">(</span><span class="s1">subtype</span><span class="s4">) &gt; </span><span class="s5">2</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$binary subType must be a string at most 2 '</span>
+                        <span class="s6">'characters: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">binary</span><span class="s4">) != </span><span class="s5">2</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$binary must include only &quot;base64&quot; and &quot;subType&quot; '</span>
+                        <span class="s6">'components: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">base64</span><span class="s4">.</span><span class="s1">b64decode</span><span class="s4">(</span><span class="s1">b64</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">())</span>
+    <span class="s3">return </span><span class="s1">_binary_or_uuid</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">int</span><span class="s4">(</span><span class="s1">subtype</span><span class="s4">, </span><span class="s5">16</span><span class="s4">), </span><span class="s1">json_options</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_datetime</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON datetime to python datetime.datetime.&quot;&quot;&quot;</span>
+    <span class="s1">dtm </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$date&quot;</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $date, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s0"># mongoexport 2.6 and newer</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">dtm</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s0"># Parse offset</span>
+        <span class="s3">if </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">1</span><span class="s4">] == </span><span class="s6">'Z'</span><span class="s4">:</span>
+            <span class="s1">dt </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[:-</span><span class="s5">1</span><span class="s4">]</span>
+            <span class="s1">offset </span><span class="s4">= </span><span class="s6">'Z'</span>
+        <span class="s3">elif </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">3</span><span class="s4">] == </span><span class="s6">':'</span><span class="s4">:</span>
+            <span class="s0"># (+|-)HH:MM</span>
+            <span class="s1">dt </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[:-</span><span class="s5">6</span><span class="s4">]</span>
+            <span class="s1">offset </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">6</span><span class="s4">:]</span>
+        <span class="s3">elif </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">5</span><span class="s4">] </span><span class="s3">in </span><span class="s4">(</span><span class="s6">'+'</span><span class="s4">, </span><span class="s6">'-'</span><span class="s4">):</span>
+            <span class="s0"># (+|-)HHMM</span>
+            <span class="s1">dt </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[:-</span><span class="s5">5</span><span class="s4">]</span>
+            <span class="s1">offset </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">5</span><span class="s4">:]</span>
+        <span class="s3">elif </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">3</span><span class="s4">] </span><span class="s3">in </span><span class="s4">(</span><span class="s6">'+'</span><span class="s4">, </span><span class="s6">'-'</span><span class="s4">):</span>
+            <span class="s0"># (+|-)HH</span>
+            <span class="s1">dt </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[:-</span><span class="s5">3</span><span class="s4">]</span>
+            <span class="s1">offset </span><span class="s4">= </span><span class="s1">dtm</span><span class="s4">[-</span><span class="s5">3</span><span class="s4">:]</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">dt </span><span class="s4">= </span><span class="s1">dtm</span>
+            <span class="s1">offset </span><span class="s4">= </span><span class="s6">''</span>
+
+        <span class="s0"># Parse the optional factional seconds portion.</span>
+        <span class="s1">dot_index </span><span class="s4">= </span><span class="s1">dt</span><span class="s4">.</span><span class="s1">rfind</span><span class="s4">(</span><span class="s6">'.'</span><span class="s4">)</span>
+        <span class="s1">microsecond </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s3">if </span><span class="s1">dot_index </span><span class="s4">!= -</span><span class="s5">1</span><span class="s4">:</span>
+            <span class="s1">microsecond </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">float</span><span class="s4">(</span><span class="s1">dt</span><span class="s4">[</span><span class="s1">dot_index</span><span class="s4">:]) * </span><span class="s5">1000000</span><span class="s4">)</span>
+            <span class="s1">dt </span><span class="s4">= </span><span class="s1">dt</span><span class="s4">[:</span><span class="s1">dot_index</span><span class="s4">]</span>
+
+        <span class="s1">aware </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">strptime</span><span class="s4">(</span>
+            <span class="s1">dt</span><span class="s4">, </span><span class="s6">&quot;%Y-%m-%dT%H:%M:%S&quot;</span><span class="s4">).</span><span class="s1">replace</span><span class="s4">(</span><span class="s1">microsecond</span><span class="s4">=</span><span class="s1">microsecond</span><span class="s4">,</span>
+                                             <span class="s1">tzinfo</span><span class="s4">=</span><span class="s1">utc</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">offset </span><span class="s3">and </span><span class="s1">offset </span><span class="s4">!= </span><span class="s6">'Z'</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">) == </span><span class="s5">6</span><span class="s4">:</span>
+                <span class="s1">hours</span><span class="s4">, </span><span class="s1">minutes </span><span class="s4">= </span><span class="s1">offset</span><span class="s4">[</span><span class="s5">1</span><span class="s4">:].</span><span class="s1">split</span><span class="s4">(</span><span class="s6">':'</span><span class="s4">)</span>
+                <span class="s1">secs </span><span class="s4">= (</span><span class="s1">int</span><span class="s4">(</span><span class="s1">hours</span><span class="s4">) * </span><span class="s5">3600 </span><span class="s4">+ </span><span class="s1">int</span><span class="s4">(</span><span class="s1">minutes</span><span class="s4">) * </span><span class="s5">60</span><span class="s4">)</span>
+            <span class="s3">elif </span><span class="s1">len</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">) == </span><span class="s5">5</span><span class="s4">:</span>
+                <span class="s1">secs </span><span class="s4">= (</span><span class="s1">int</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">[</span><span class="s5">1</span><span class="s4">:</span><span class="s5">3</span><span class="s4">]) * </span><span class="s5">3600 </span><span class="s4">+ </span><span class="s1">int</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">[</span><span class="s5">3</span><span class="s4">:]) * </span><span class="s5">60</span><span class="s4">)</span>
+            <span class="s3">elif </span><span class="s1">len</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">) == </span><span class="s5">3</span><span class="s4">:</span>
+                <span class="s1">secs </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">offset</span><span class="s4">[</span><span class="s5">1</span><span class="s4">:</span><span class="s5">3</span><span class="s4">]) * </span><span class="s5">3600</span>
+            <span class="s3">if </span><span class="s1">offset</span><span class="s4">[</span><span class="s5">0</span><span class="s4">] == </span><span class="s6">&quot;-&quot;</span><span class="s4">:</span>
+                <span class="s1">secs </span><span class="s4">*= -</span><span class="s5">1</span>
+            <span class="s1">aware </span><span class="s4">= </span><span class="s1">aware </span><span class="s4">- </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">(</span><span class="s1">seconds</span><span class="s4">=</span><span class="s1">secs</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">tz_aware</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">:</span>
+                <span class="s1">aware </span><span class="s4">= </span><span class="s1">aware</span><span class="s4">.</span><span class="s1">astimezone</span><span class="s4">(</span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s1">aware</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">aware</span><span class="s4">.</span><span class="s1">replace</span><span class="s4">(</span><span class="s1">tzinfo</span><span class="s4">=</span><span class="s3">None</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_millis_to_datetime</span><span class="s4">(</span><span class="s1">int</span><span class="s4">(</span><span class="s1">dtm</span><span class="s4">), </span><span class="s1">json_options</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_oid</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON ObjectId to bson.objectid.ObjectId.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $oid, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">ObjectId</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$oid'</span><span class="s4">])</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_symbol</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON symbol to Python string.&quot;&quot;&quot;</span>
+    <span class="s1">symbol </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$symbol'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $symbol, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">text_type</span><span class="s4">(</span><span class="s1">symbol</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_code</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON code to bson.code.Code.&quot;&quot;&quot;</span>
+    <span class="s3">for </span><span class="s1">key </span><span class="s3">in </span><span class="s1">doc</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">key </span><span class="s3">not in </span><span class="s4">(</span><span class="s6">'$code'</span><span class="s4">, </span><span class="s6">'$scope'</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $code, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">Code</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$code'</span><span class="s4">], </span><span class="s1">scope</span><span class="s4">=</span><span class="s1">doc</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'$scope'</span><span class="s4">))</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_regex</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON regex to bson.regex.Regex.&quot;&quot;&quot;</span>
+    <span class="s1">regex </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$regularExpression'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $regularExpression, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">regex</span><span class="s4">) != </span><span class="s5">2</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $regularExpression must include only &quot;pattern&quot;'</span>
+                        <span class="s6">'and &quot;options&quot; components: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">Regex</span><span class="s4">(</span><span class="s1">regex</span><span class="s4">[</span><span class="s6">'pattern'</span><span class="s4">], </span><span class="s1">regex</span><span class="s4">[</span><span class="s6">'options'</span><span class="s4">])</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_dbref</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON DBRef to bson.dbref.DBRef.&quot;&quot;&quot;</span>
+    <span class="s3">for </span><span class="s1">key </span><span class="s3">in </span><span class="s1">doc</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">key</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s6">'$'</span><span class="s4">) </span><span class="s3">and </span><span class="s1">key </span><span class="s3">not in </span><span class="s1">_DBREF_KEYS</span><span class="s4">:</span>
+            <span class="s0"># Other keys start with $, so dct cannot be parsed as a DBRef.</span>
+            <span class="s3">return </span><span class="s1">doc</span>
+    <span class="s3">return </span><span class="s1">DBRef</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">'$ref'</span><span class="s4">), </span><span class="s1">doc</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">'$id'</span><span class="s4">),</span>
+                 <span class="s1">database</span><span class="s4">=</span><span class="s1">doc</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s6">'$db'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">), **</span><span class="s1">doc</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_dbpointer</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON (deprecated) DBPointer to bson.dbref.DBRef.&quot;&quot;&quot;</span>
+    <span class="s1">dbref </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$dbPointer'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $dbPointer, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">dbref</span><span class="s4">, </span><span class="s1">DBRef</span><span class="s4">):</span>
+        <span class="s1">dbref_doc </span><span class="s4">= </span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">as_doc</span><span class="s4">()</span>
+        <span class="s0"># DBPointer must not contain $db in its value.</span>
+        <span class="s3">if </span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">database </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                <span class="s6">'Bad $dbPointer, extra field $db: %s' </span><span class="s4">% (</span><span class="s1">dbref_doc</span><span class="s4">,))</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">id</span><span class="s4">, </span><span class="s1">ObjectId</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                <span class="s6">'Bad $dbPointer, $id must be an ObjectId: %s' </span><span class="s4">% (</span><span class="s1">dbref_doc</span><span class="s4">,))</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">dbref_doc</span><span class="s4">) != </span><span class="s5">2</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                <span class="s6">'Bad $dbPointer, extra field(s) in DBRef: %s' </span><span class="s4">% (</span><span class="s1">dbref_doc</span><span class="s4">,))</span>
+        <span class="s3">return </span><span class="s1">dbref</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $dbPointer, expected a DBRef: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_int32</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON int32 to python int.&quot;&quot;&quot;</span>
+    <span class="s1">i_str </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$numberInt'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $numberInt, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">i_str</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$numberInt must be string: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">int</span><span class="s4">(</span><span class="s1">i_str</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_int64</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON int64 to bson.int64.Int64.&quot;&quot;&quot;</span>
+    <span class="s1">l_str </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$numberLong'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $numberLong, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">Int64</span><span class="s4">(</span><span class="s1">l_str</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_double</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON double to python float.&quot;&quot;&quot;</span>
+    <span class="s1">d_str </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$numberDouble'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $numberDouble, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">d_str</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$numberDouble must be string: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">float</span><span class="s4">(</span><span class="s1">d_str</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_decimal128</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON decimal128 to bson.decimal128.Decimal128.&quot;&quot;&quot;</span>
+    <span class="s1">d_str </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$numberDecimal'</span><span class="s4">]</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $numberDecimal, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">d_str</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$numberDecimal must be string: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">Decimal128</span><span class="s4">(</span><span class="s1">d_str</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_minkey</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON MinKey to bson.min_key.MinKey.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$minKey'</span><span class="s4">] </span><span class="s3">is not </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$minKey value must be 1: %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $minKey, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">MinKey</span><span class="s4">()</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_canonical_maxkey</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Decode a JSON MaxKey to bson.max_key.MaxKey.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">'$maxKey'</span><span class="s4">] </span><span class="s3">is not </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'$maxKey value must be 1: %s'</span><span class="s4">, (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">) != </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">'Bad $minKey, extra field(s): %s' </span><span class="s4">% (</span><span class="s1">doc</span><span class="s4">,))</span>
+    <span class="s3">return </span><span class="s1">MaxKey</span><span class="s4">()</span>
+
+
+<span class="s3">def </span><span class="s1">_encode_binary</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">subtype</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">):</span>
+    <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">== </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">SON</span><span class="s4">([</span>
+            <span class="s4">(</span><span class="s6">'$binary'</span><span class="s4">, </span><span class="s1">base64</span><span class="s4">.</span><span class="s1">b64encode</span><span class="s4">(</span><span class="s1">data</span><span class="s4">).</span><span class="s1">decode</span><span class="s4">()),</span>
+            <span class="s4">(</span><span class="s6">'$type'</span><span class="s4">, </span><span class="s6">&quot;%02x&quot; </span><span class="s4">% </span><span class="s1">subtype</span><span class="s4">)])</span>
+    <span class="s3">return </span><span class="s4">{</span><span class="s6">'$binary'</span><span class="s4">: </span><span class="s1">SON</span><span class="s4">([</span>
+        <span class="s4">(</span><span class="s6">'base64'</span><span class="s4">, </span><span class="s1">base64</span><span class="s4">.</span><span class="s1">b64encode</span><span class="s4">(</span><span class="s1">data</span><span class="s4">).</span><span class="s1">decode</span><span class="s4">()),</span>
+        <span class="s4">(</span><span class="s6">'subType'</span><span class="s4">, </span><span class="s6">&quot;%02x&quot; </span><span class="s4">% </span><span class="s1">subtype</span><span class="s4">)])}</span>
+
+
+<span class="s3">def </span><span class="s1">default</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">=</span><span class="s1">DEFAULT_JSON_OPTIONS</span><span class="s4">):</span>
+    <span class="s0"># We preserve key order when rendering SON, DBRef, etc. as JSON by</span>
+    <span class="s0"># returning a SON for those types instead of a dict.</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">ObjectId</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$oid&quot;</span><span class="s4">: </span><span class="s1">str</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">DBRef</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">_json_convert</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">.</span><span class="s1">as_doc</span><span class="s4">(), </span><span class="s1">json_options</span><span class="s4">=</span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s4">(</span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">datetime_representation </span><span class="s4">==</span>
+                <span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">ISO8601</span><span class="s4">):</span>
+            <span class="s3">if not </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">:</span>
+                <span class="s1">obj </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">replace</span><span class="s4">(</span><span class="s1">tzinfo</span><span class="s4">=</span><span class="s1">utc</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">obj </span><span class="s4">&gt;= </span><span class="s1">EPOCH_AWARE</span><span class="s4">:</span>
+                <span class="s1">off </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">.</span><span class="s1">utcoffset</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s4">(</span><span class="s1">off</span><span class="s4">.</span><span class="s1">days</span><span class="s4">, </span><span class="s1">off</span><span class="s4">.</span><span class="s1">seconds</span><span class="s4">, </span><span class="s1">off</span><span class="s4">.</span><span class="s1">microseconds</span><span class="s4">) == (</span><span class="s5">0</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s5">0</span><span class="s4">):</span>
+                    <span class="s1">tz_string </span><span class="s4">= </span><span class="s6">'Z'</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s1">tz_string </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">strftime</span><span class="s4">(</span><span class="s6">'%z'</span><span class="s4">)</span>
+                <span class="s1">millis </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">.</span><span class="s1">microsecond </span><span class="s4">/ </span><span class="s5">1000</span><span class="s4">)</span>
+                <span class="s1">fracsecs </span><span class="s4">= </span><span class="s6">&quot;.%03d&quot; </span><span class="s4">% (</span><span class="s1">millis</span><span class="s4">,) </span><span class="s3">if </span><span class="s1">millis </span><span class="s3">else </span><span class="s6">&quot;&quot;</span>
+                <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$date&quot;</span><span class="s4">: </span><span class="s6">&quot;%s%s%s&quot; </span><span class="s4">% (</span>
+                    <span class="s1">obj</span><span class="s4">.</span><span class="s1">strftime</span><span class="s4">(</span><span class="s6">&quot;%Y-%m-%dT%H:%M:%S&quot;</span><span class="s4">), </span><span class="s1">fracsecs</span><span class="s4">, </span><span class="s1">tz_string</span><span class="s4">)}</span>
+
+        <span class="s1">millis </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_datetime_to_millis</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s4">(</span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">datetime_representation </span><span class="s4">==</span>
+                <span class="s1">DatetimeRepresentation</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$date&quot;</span><span class="s4">: </span><span class="s1">millis</span><span class="s4">}</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$date&quot;</span><span class="s4">: {</span><span class="s6">&quot;$numberLong&quot;</span><span class="s4">: </span><span class="s1">str</span><span class="s4">(</span><span class="s1">millis</span><span class="s4">)}}</span>
+    <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">strict_number_long </span><span class="s3">and </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">Int64</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$numberLong&quot;</span><span class="s4">: </span><span class="s1">str</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, (</span><span class="s1">RE_TYPE</span><span class="s4">, </span><span class="s1">Regex</span><span class="s4">)):</span>
+        <span class="s1">flags </span><span class="s4">= </span><span class="s6">&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s1">re</span><span class="s4">.</span><span class="s1">IGNORECASE</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">+= </span><span class="s6">&quot;i&quot;</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s1">re</span><span class="s4">.</span><span class="s1">LOCALE</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">+= </span><span class="s6">&quot;l&quot;</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s1">re</span><span class="s4">.</span><span class="s1">MULTILINE</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">+= </span><span class="s6">&quot;m&quot;</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s1">re</span><span class="s4">.</span><span class="s1">DOTALL</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">+= </span><span class="s6">&quot;s&quot;</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s1">re</span><span class="s4">.</span><span class="s1">UNICODE</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">+= </span><span class="s6">&quot;u&quot;</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s1">re</span><span class="s4">.</span><span class="s1">VERBOSE</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">+= </span><span class="s6">&quot;x&quot;</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">.</span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">text_type</span><span class="s4">):</span>
+            <span class="s1">pattern </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">pattern</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">pattern </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">pattern</span><span class="s4">.</span><span class="s1">decode</span><span class="s4">(</span><span class="s6">'utf-8'</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">== </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">LEGACY</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">&quot;$regex&quot;</span><span class="s4">, </span><span class="s1">pattern</span><span class="s4">), (</span><span class="s6">&quot;$options&quot;</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">)])</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">'$regularExpression'</span><span class="s4">: </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">&quot;pattern&quot;</span><span class="s4">, </span><span class="s1">pattern</span><span class="s4">),</span>
+                                           <span class="s4">(</span><span class="s6">&quot;options&quot;</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">)])}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">MinKey</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$minKey&quot;</span><span class="s4">: </span><span class="s5">1</span><span class="s4">}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">MaxKey</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$maxKey&quot;</span><span class="s4">: </span><span class="s5">1</span><span class="s4">}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">Timestamp</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$timestamp&quot;</span><span class="s4">: </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">&quot;t&quot;</span><span class="s4">, </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">time</span><span class="s4">), (</span><span class="s6">&quot;i&quot;</span><span class="s4">, </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">inc</span><span class="s4">)])}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">Code</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">scope </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">'$code'</span><span class="s4">: </span><span class="s1">str</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)}</span>
+        <span class="s3">return </span><span class="s1">SON</span><span class="s4">([</span>
+            <span class="s4">(</span><span class="s6">'$code'</span><span class="s4">, </span><span class="s1">str</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)),</span>
+            <span class="s4">(</span><span class="s6">'$scope'</span><span class="s4">, </span><span class="s1">_json_convert</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">.</span><span class="s1">scope</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">))])</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">Binary</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">_encode_binary</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">subtype</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">PY3 </span><span class="s3">and </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">bytes</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">_encode_binary</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">uuid</span><span class="s4">.</span><span class="s1">UUID</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">strict_uuid</span><span class="s4">:</span>
+            <span class="s1">data </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">bytes</span>
+            <span class="s1">subtype </span><span class="s4">= </span><span class="s1">OLD_UUID_SUBTYPE</span>
+            <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">uuid_representation </span><span class="s4">== </span><span class="s1">CSHARP_LEGACY</span><span class="s4">:</span>
+                <span class="s1">data </span><span class="s4">= </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">bytes_le</span>
+            <span class="s3">elif </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">uuid_representation </span><span class="s4">== </span><span class="s1">JAVA_LEGACY</span><span class="s4">:</span>
+                <span class="s1">data </span><span class="s4">= </span><span class="s1">data</span><span class="s4">[</span><span class="s5">7</span><span class="s4">::-</span><span class="s5">1</span><span class="s4">] + </span><span class="s1">data</span><span class="s4">[:</span><span class="s5">7</span><span class="s4">:-</span><span class="s5">1</span><span class="s4">]</span>
+            <span class="s3">elif </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">uuid_representation </span><span class="s4">== </span><span class="s1">UUID_SUBTYPE</span><span class="s4">:</span>
+                <span class="s1">subtype </span><span class="s4">= </span><span class="s1">UUID_SUBTYPE</span>
+            <span class="s3">return </span><span class="s1">_encode_binary</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">subtype</span><span class="s4">, </span><span class="s1">json_options</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$uuid&quot;</span><span class="s4">: </span><span class="s1">obj</span><span class="s4">.</span><span class="s1">hex</span><span class="s4">}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">Decimal128</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">&quot;$numberDecimal&quot;</span><span class="s4">: </span><span class="s1">str</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)}</span>
+    <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">bool</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">obj</span>
+    <span class="s3">if </span><span class="s4">(</span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">== </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">CANONICAL </span><span class="s3">and</span>
+            <span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">)):</span>
+        <span class="s3">if </span><span class="s4">-</span><span class="s5">2 </span><span class="s4">** </span><span class="s5">31 </span><span class="s4">&lt;= </span><span class="s1">obj </span><span class="s4">&lt; </span><span class="s5">2 </span><span class="s4">** </span><span class="s5">31</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">'$numberInt'</span><span class="s4">: </span><span class="s1">text_type</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)}</span>
+        <span class="s3">return </span><span class="s4">{</span><span class="s6">'$numberLong'</span><span class="s4">: </span><span class="s1">text_type</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">)}</span>
+    <span class="s3">if </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">!= </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">LEGACY </span><span class="s3">and </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">, </span><span class="s1">float</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">math</span><span class="s4">.</span><span class="s1">isnan</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">'$numberDouble'</span><span class="s4">: </span><span class="s6">'NaN'</span><span class="s4">}</span>
+        <span class="s3">elif </span><span class="s1">math</span><span class="s4">.</span><span class="s1">isinf</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">):</span>
+            <span class="s1">representation </span><span class="s4">= </span><span class="s6">'Infinity' </span><span class="s3">if </span><span class="s1">obj </span><span class="s4">&gt; </span><span class="s5">0 </span><span class="s3">else </span><span class="s6">'-Infinity'</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">'$numberDouble'</span><span class="s4">: </span><span class="s1">representation</span><span class="s4">}</span>
+        <span class="s3">elif </span><span class="s1">json_options</span><span class="s4">.</span><span class="s1">json_mode </span><span class="s4">== </span><span class="s1">JSONMode</span><span class="s4">.</span><span class="s1">CANONICAL</span><span class="s4">:</span>
+            <span class="s0"># repr() will return the shortest string guaranteed to produce the</span>
+            <span class="s0"># original value, when float() is called on it. str produces a</span>
+            <span class="s0"># shorter string in Python 2.</span>
+            <span class="s3">return </span><span class="s4">{</span><span class="s6">'$numberDouble'</span><span class="s4">: </span><span class="s1">text_type</span><span class="s4">(</span><span class="s1">repr</span><span class="s4">(</span><span class="s1">obj</span><span class="s4">))}</span>
+    <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;%r is not JSON serializable&quot; </span><span class="s4">% </span><span class="s1">obj</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

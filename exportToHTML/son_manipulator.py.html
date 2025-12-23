@@ -1,0 +1,214 @@
+<html>
+<head>
+<title>son_manipulator.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+son_manipulator.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;**DEPRECATED**: Manipulators that can edit SON objects as they enter and exit 
+a database. 
+ 
+The :class:`~pymongo.son_manipulator.SONManipulator` API has limitations as a 
+technique for transforming your data. Instead, it is more flexible and 
+straightforward to transform outgoing documents in your own code before passing 
+them to PyMongo, and transform incoming documents after receiving them from 
+PyMongo. SON Manipulators will be removed from PyMongo in 4.0. 
+ 
+PyMongo does **not** apply SON manipulators to documents passed to 
+the modern methods :meth:`~pymongo.collection.Collection.bulk_write`, 
+:meth:`~pymongo.collection.Collection.insert_one`, 
+:meth:`~pymongo.collection.Collection.insert_many`, 
+:meth:`~pymongo.collection.Collection.update_one`, or 
+:meth:`~pymongo.collection.Collection.update_many`. SON manipulators are 
+**not** applied to documents returned by the modern methods 
+:meth:`~pymongo.collection.Collection.find_one_and_delete`, 
+:meth:`~pymongo.collection.Collection.find_one_and_replace`, and 
+:meth:`~pymongo.collection.Collection.find_one_and_update`. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">collections</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">dbref </span><span class="s3">import </span><span class="s1">DBRef</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">objectid </span><span class="s3">import </span><span class="s1">ObjectId</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+
+
+<span class="s3">class </span><span class="s1">SONManipulator</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A base son manipulator. 
+ 
+    This manipulator just saves and restores objects without changing them. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">will_copy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Will this SON manipulator make a copy of the incoming document? 
+ 
+        Derived classes that do need to make a copy should override this 
+        method, returning True instead of False. All non-copying manipulators 
+        will be applied first (so that the user's document will be updated 
+        appropriately), followed by copying manipulators. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return False</span>
+
+    <span class="s3">def </span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Manipulate an incoming SON object. 
+ 
+        :Parameters: 
+          - `son`: the SON object to be inserted into the database 
+          - `collection`: the collection the object is being inserted into 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">will_copy</span><span class="s4">():</span>
+            <span class="s3">return </span><span class="s1">SON</span><span class="s4">(</span><span class="s1">son</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+    <span class="s3">def </span><span class="s1">transform_outgoing</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Manipulate an outgoing SON object. 
+ 
+        :Parameters: 
+          - `son`: the SON object being retrieved from the database 
+          - `collection`: the collection this object was stored in 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">will_copy</span><span class="s4">():</span>
+            <span class="s3">return </span><span class="s1">SON</span><span class="s4">(</span><span class="s1">son</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+
+<span class="s3">class </span><span class="s1">ObjectIdInjector</span><span class="s4">(</span><span class="s1">SONManipulator</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A son manipulator that adds the _id field if it is missing. 
+ 
+    .. versionchanged:: 2.7 
+       ObjectIdInjector is no longer used by PyMongo, but remains in this 
+       module for backwards compatibility. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add an _id field if it is missing. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s5">&quot;_id&quot; </span><span class="s3">in </span><span class="s1">son</span><span class="s4">:</span>
+            <span class="s1">son</span><span class="s4">[</span><span class="s5">&quot;_id&quot;</span><span class="s4">] = </span><span class="s1">ObjectId</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+
+<span class="s0"># This is now handled during BSON encoding (for performance reasons),</span>
+<span class="s0"># but I'm keeping this here as a reference for those implementing new</span>
+<span class="s0"># SONManipulators.</span>
+<span class="s3">class </span><span class="s1">ObjectIdShuffler</span><span class="s4">(</span><span class="s1">SONManipulator</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A son manipulator that moves _id to the first position. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">will_copy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;We need to copy to be sure that we are dealing with SON, not a dict. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return True</span>
+
+    <span class="s3">def </span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Move _id to the front if it's there. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s5">&quot;_id&quot; </span><span class="s3">in </span><span class="s1">son</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">son</span>
+        <span class="s1">transformed </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">({</span><span class="s5">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">son</span><span class="s4">[</span><span class="s5">&quot;_id&quot;</span><span class="s4">]})</span>
+        <span class="s1">transformed</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">son</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">transformed</span>
+
+
+<span class="s3">class </span><span class="s1">NamespaceInjector</span><span class="s4">(</span><span class="s1">SONManipulator</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A son manipulator that adds the _ns field. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add the _ns field to the incoming object 
+        &quot;&quot;&quot;</span>
+        <span class="s1">son</span><span class="s4">[</span><span class="s5">&quot;_ns&quot;</span><span class="s4">] = </span><span class="s1">collection</span><span class="s4">.</span><span class="s1">name</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+
+<span class="s3">class </span><span class="s1">AutoReference</span><span class="s4">(</span><span class="s1">SONManipulator</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Transparently reference and de-reference already saved embedded objects. 
+ 
+    This manipulator should probably only be used when the NamespaceInjector is 
+    also being used, otherwise it doesn't make too much sense - documents can 
+    only be auto-referenced if they have an *_ns* field. 
+ 
+    NOTE: this will behave poorly if you have a circular reference. 
+ 
+    TODO: this only works for documents that are in the same database. To fix 
+    this we'll need to add a DatabaseInjector that adds *_db* and then make 
+    use of the optional *database* support for DBRefs. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">db</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">database </span><span class="s4">= </span><span class="s1">db</span>
+
+    <span class="s3">def </span><span class="s1">will_copy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;We need to copy so the user's document doesn't get transformed refs. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return True</span>
+
+    <span class="s3">def </span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Replace embedded documents with DBRefs. 
+        &quot;&quot;&quot;</span>
+
+        <span class="s3">def </span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">value</span><span class="s4">):</span>
+            <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">collections</span><span class="s4">.</span><span class="s1">MutableMapping</span><span class="s4">):</span>
+                <span class="s3">if </span><span class="s5">&quot;_id&quot; </span><span class="s3">in </span><span class="s1">value </span><span class="s3">and </span><span class="s5">&quot;_ns&quot; </span><span class="s3">in </span><span class="s1">value</span><span class="s4">:</span>
+                    <span class="s3">return </span><span class="s1">DBRef</span><span class="s4">(</span><span class="s1">value</span><span class="s4">[</span><span class="s5">&quot;_ns&quot;</span><span class="s4">], </span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">value</span><span class="s4">[</span><span class="s5">&quot;_id&quot;</span><span class="s4">]))</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s3">return </span><span class="s1">transform_dict</span><span class="s4">(</span><span class="s1">SON</span><span class="s4">(</span><span class="s1">value</span><span class="s4">))</span>
+            <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">list</span><span class="s4">):</span>
+                <span class="s3">return </span><span class="s4">[</span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">v</span><span class="s4">) </span><span class="s3">for </span><span class="s1">v </span><span class="s3">in </span><span class="s1">value</span><span class="s4">]</span>
+            <span class="s3">return </span><span class="s1">value</span>
+
+        <span class="s3">def </span><span class="s1">transform_dict</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+            <span class="s3">for </span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">value</span><span class="s4">) </span><span class="s3">in </span><span class="s1">object</span><span class="s4">.</span><span class="s1">items</span><span class="s4">():</span>
+                <span class="s1">object</span><span class="s4">[</span><span class="s1">key</span><span class="s4">] = </span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s1">object</span>
+
+        <span class="s3">return </span><span class="s1">transform_dict</span><span class="s4">(</span><span class="s1">SON</span><span class="s4">(</span><span class="s1">son</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">transform_outgoing</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Replace DBRefs with embedded documents. 
+        &quot;&quot;&quot;</span>
+
+        <span class="s3">def </span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">value</span><span class="s4">):</span>
+            <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">DBRef</span><span class="s4">):</span>
+                <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">dereference</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+            <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">list</span><span class="s4">):</span>
+                <span class="s3">return </span><span class="s4">[</span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">v</span><span class="s4">) </span><span class="s3">for </span><span class="s1">v </span><span class="s3">in </span><span class="s1">value</span><span class="s4">]</span>
+            <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">collections</span><span class="s4">.</span><span class="s1">MutableMapping</span><span class="s4">):</span>
+                <span class="s3">return </span><span class="s1">transform_dict</span><span class="s4">(</span><span class="s1">SON</span><span class="s4">(</span><span class="s1">value</span><span class="s4">))</span>
+            <span class="s3">return </span><span class="s1">value</span>
+
+        <span class="s3">def </span><span class="s1">transform_dict</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+            <span class="s3">for </span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">value</span><span class="s4">) </span><span class="s3">in </span><span class="s1">object</span><span class="s4">.</span><span class="s1">items</span><span class="s4">():</span>
+                <span class="s1">object</span><span class="s4">[</span><span class="s1">key</span><span class="s4">] = </span><span class="s1">transform_value</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s1">object</span>
+
+        <span class="s3">return </span><span class="s1">transform_dict</span><span class="s4">(</span><span class="s1">SON</span><span class="s4">(</span><span class="s1">son</span><span class="s4">))</span>
+</pre>
+</body>
+</html>

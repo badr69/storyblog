@@ -1,0 +1,232 @@
+<html>
+<head>
+<title>validate_email.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #7a7e85;}
+.s4 { color: #5f826b; font-style: italic;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+validate_email.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">typing </span><span class="s0">import </span><span class="s1">Optional</span><span class="s2">, </span><span class="s1">Union</span><span class="s2">, </span><span class="s1">TYPE_CHECKING</span>
+<span class="s0">import </span><span class="s1">unicodedata</span>
+
+<span class="s0">from </span><span class="s2">.</span><span class="s1">exceptions </span><span class="s0">import </span><span class="s1">EmailSyntaxError</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">types </span><span class="s0">import </span><span class="s1">ValidatedEmail</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">syntax </span><span class="s0">import </span><span class="s1">split_email</span><span class="s2">, </span><span class="s1">validate_email_local_part</span><span class="s2">, </span><span class="s1">validate_email_domain_name</span><span class="s2">, </span><span class="s1">validate_email_domain_literal</span><span class="s2">, </span><span class="s1">validate_email_length</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">rfc_constants </span><span class="s0">import </span><span class="s1">CASE_INSENSITIVE_MAILBOX_NAMES</span>
+
+<span class="s0">if </span><span class="s1">TYPE_CHECKING</span><span class="s2">:</span>
+    <span class="s0">import </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span>
+    <span class="s1">_Resolver </span><span class="s2">= </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">Resolver</span>
+<span class="s0">else</span><span class="s2">:</span>
+    <span class="s1">_Resolver </span><span class="s2">= </span><span class="s1">object</span>
+
+
+<span class="s0">def </span><span class="s1">validate_email</span><span class="s2">(</span>
+    <span class="s1">email</span><span class="s2">: </span><span class="s1">Union</span><span class="s2">[</span><span class="s1">str</span><span class="s2">, </span><span class="s1">bytes</span><span class="s2">],</span>
+    <span class="s2">/,  </span><span class="s3"># prior arguments are positional-only</span>
+    <span class="s2">*,  </span><span class="s3"># subsequent arguments are keyword-only</span>
+    <span class="s1">allow_smtputf8</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">allow_empty_local</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">allow_quoted_local</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">allow_domain_literal</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">allow_display_name</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">strict</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">check_deliverability</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">test_environment</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">globally_deliverable</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">bool</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">timeout</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">int</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">,</span>
+    <span class="s1">dns_resolver</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">_Resolver</span><span class="s2">] = </span><span class="s0">None</span>
+<span class="s2">) </span><span class="s1">-&gt; ValidatedEmail</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Given an email address, and some options, returns a ValidatedEmail instance 
+    with information about the address if it is valid or, if the address is not 
+    valid, raises an EmailNotValidError. This is the main function of the module. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3"># Fill in default values of arguments.</span>
+    <span class="s0">from </span><span class="s2">. </span><span class="s0">import </span><span class="s1">ALLOW_SMTPUTF8</span><span class="s2">, </span><span class="s1">ALLOW_EMPTY_LOCAL</span><span class="s2">, </span><span class="s1">ALLOW_QUOTED_LOCAL</span><span class="s2">, </span><span class="s1">ALLOW_DOMAIN_LITERAL</span><span class="s2">, </span><span class="s1">ALLOW_DISPLAY_NAME</span><span class="s2">, </span><span class="s1">\</span>
+        <span class="s1">STRICT</span><span class="s2">, </span><span class="s1">GLOBALLY_DELIVERABLE</span><span class="s2">, </span><span class="s1">CHECK_DELIVERABILITY</span><span class="s2">, </span><span class="s1">TEST_ENVIRONMENT</span><span class="s2">, </span><span class="s1">DEFAULT_TIMEOUT</span>
+    <span class="s0">if </span><span class="s1">allow_smtputf8 </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">allow_smtputf8 </span><span class="s2">= </span><span class="s1">ALLOW_SMTPUTF8</span>
+    <span class="s0">if </span><span class="s1">allow_empty_local </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">allow_empty_local </span><span class="s2">= </span><span class="s1">ALLOW_EMPTY_LOCAL</span>
+    <span class="s0">if </span><span class="s1">allow_quoted_local </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">allow_quoted_local </span><span class="s2">= </span><span class="s1">ALLOW_QUOTED_LOCAL</span>
+    <span class="s0">if </span><span class="s1">allow_domain_literal </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">allow_domain_literal </span><span class="s2">= </span><span class="s1">ALLOW_DOMAIN_LITERAL</span>
+    <span class="s0">if </span><span class="s1">allow_display_name </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">allow_display_name </span><span class="s2">= </span><span class="s1">ALLOW_DISPLAY_NAME</span>
+    <span class="s0">if </span><span class="s1">strict </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">strict </span><span class="s2">= </span><span class="s1">STRICT</span>
+    <span class="s0">if </span><span class="s1">check_deliverability </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">check_deliverability </span><span class="s2">= </span><span class="s1">CHECK_DELIVERABILITY</span>
+    <span class="s0">if </span><span class="s1">test_environment </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">test_environment </span><span class="s2">= </span><span class="s1">TEST_ENVIRONMENT</span>
+    <span class="s0">if </span><span class="s1">globally_deliverable </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">globally_deliverable </span><span class="s2">= </span><span class="s1">GLOBALLY_DELIVERABLE</span>
+    <span class="s0">if </span><span class="s1">timeout </span><span class="s0">is None and </span><span class="s1">dns_resolver </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s1">timeout </span><span class="s2">= </span><span class="s1">DEFAULT_TIMEOUT</span>
+
+    <span class="s0">if </span><span class="s1">isinstance</span><span class="s2">(</span><span class="s1">email</span><span class="s2">, </span><span class="s1">str</span><span class="s2">):</span>
+        <span class="s0">pass</span>
+    <span class="s0">elif </span><span class="s1">isinstance</span><span class="s2">(</span><span class="s1">email</span><span class="s2">, </span><span class="s1">bytes</span><span class="s2">):</span>
+        <span class="s3"># Allow email to be a bytes instance as if it is what</span>
+        <span class="s3"># will be transmitted on the wire. But assume SMTPUTF8</span>
+        <span class="s3"># is unavailable, so it must be ASCII.</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">email </span><span class="s2">= </span><span class="s1">email</span><span class="s2">.</span><span class="s1">decode</span><span class="s2">(</span><span class="s5">&quot;ascii&quot;</span><span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">ValueError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s5">&quot;The email address is not valid ASCII.&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+    <span class="s0">else</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">TypeError</span><span class="s2">(</span><span class="s5">&quot;email must be str or bytes&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Split the address into the display name (or None), the local part</span>
+    <span class="s3"># (before the @-sign), and the domain part (after the @-sign).</span>
+    <span class="s3"># Normally, there is only one @-sign. But the awkward &quot;quoted string&quot;</span>
+    <span class="s3"># local part form (RFC 5321 4.1.2) allows @-signs in the local</span>
+    <span class="s3"># part if the local part is quoted.</span>
+    <span class="s1">display_name</span><span class="s2">, </span><span class="s1">local_part</span><span class="s2">, </span><span class="s1">domain_part</span><span class="s2">, </span><span class="s1">is_quoted_local_part \</span>
+        <span class="s2">= </span><span class="s1">split_email</span><span class="s2">(</span><span class="s1">email</span><span class="s2">)</span>
+
+    <span class="s0">if </span><span class="s1">display_name</span><span class="s2">:</span>
+        <span class="s3"># UTS #39 3.3 Email Security Profiles for Identifiers requires</span>
+        <span class="s3"># display names (incorrectly called &quot;quoted-string-part&quot; there)</span>
+        <span class="s3"># to be NFC normalized. Since these are not a part of what we</span>
+        <span class="s3"># are really validating, we won't check that the input was NFC</span>
+        <span class="s3"># normalized, but we'll normalize in output.</span>
+        <span class="s1">display_name </span><span class="s2">= </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">normalize</span><span class="s2">(</span><span class="s5">&quot;NFC&quot;</span><span class="s2">, </span><span class="s1">display_name</span><span class="s2">)</span>
+
+    <span class="s3"># Collect return values in this instance.</span>
+    <span class="s1">ret </span><span class="s2">= </span><span class="s1">ValidatedEmail</span><span class="s2">()</span>
+    <span class="s1">ret</span><span class="s2">.</span><span class="s1">original </span><span class="s2">= ((</span><span class="s1">local_part </span><span class="s0">if not </span><span class="s1">is_quoted_local_part</span>
+                    <span class="s0">else </span><span class="s2">(</span><span class="s5">'&quot;' </span><span class="s2">+ </span><span class="s1">local_part </span><span class="s2">+ </span><span class="s5">'&quot;'</span><span class="s2">))</span>
+                    <span class="s2">+ </span><span class="s5">&quot;@&quot; </span><span class="s2">+ </span><span class="s1">domain_part</span><span class="s2">)  </span><span class="s3"># drop the display name, if any, for email length tests at the end</span>
+    <span class="s1">ret</span><span class="s2">.</span><span class="s1">display_name </span><span class="s2">= </span><span class="s1">display_name</span>
+
+    <span class="s3"># Validate the email address's local part syntax and get a normalized form.</span>
+    <span class="s3"># If the original address was quoted and the decoded local part is a valid</span>
+    <span class="s3"># unquoted local part, then we'll get back a normalized (unescaped) local</span>
+    <span class="s3"># part.</span>
+    <span class="s1">local_part_info </span><span class="s2">= </span><span class="s1">validate_email_local_part</span><span class="s2">(</span><span class="s1">local_part</span><span class="s2">,</span>
+                                                <span class="s1">allow_smtputf8</span><span class="s2">=</span><span class="s1">allow_smtputf8</span><span class="s2">,</span>
+                                                <span class="s1">allow_empty_local</span><span class="s2">=</span><span class="s1">allow_empty_local</span><span class="s2">,</span>
+                                                <span class="s1">quoted_local_part</span><span class="s2">=</span><span class="s1">is_quoted_local_part</span><span class="s2">,</span>
+                                                <span class="s1">strict</span><span class="s2">=</span><span class="s1">strict</span><span class="s2">)</span>
+    <span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part </span><span class="s2">= </span><span class="s1">local_part_info</span><span class="s2">[</span><span class="s5">&quot;local_part&quot;</span><span class="s2">]</span>
+    <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_local_part </span><span class="s2">= </span><span class="s1">local_part_info</span><span class="s2">[</span><span class="s5">&quot;ascii_local_part&quot;</span><span class="s2">]</span>
+    <span class="s1">ret</span><span class="s2">.</span><span class="s1">smtputf8 </span><span class="s2">= </span><span class="s1">local_part_info</span><span class="s2">[</span><span class="s5">&quot;smtputf8&quot;</span><span class="s2">]</span>
+
+    <span class="s3"># RFC 6532 section 3.1 says that Unicode NFC normalization should be applied,</span>
+    <span class="s3"># so we'll return the NFC-normalized local part. Since the caller may use that</span>
+    <span class="s3"># string in place of the original string, ensure it is also valid.</span>
+    <span class="s3">#</span>
+    <span class="s3"># UTS #39 3.3 Email Security Profiles for Identifiers requires local parts</span>
+    <span class="s3"># to be NFKC normalized, which loses some information in characters that can</span>
+    <span class="s3"># be decomposed. We might want to consider applying NFKC normalization, but</span>
+    <span class="s3"># we can't make the change easily because it would break database lookups</span>
+    <span class="s3"># for any caller that put a normalized address from a previous version of</span>
+    <span class="s3"># this library. (UTS #39 seems to require that the *input* be NKFC normalized</span>
+    <span class="s3"># and has other requirements that are hard to check without additional Unicode</span>
+    <span class="s3"># data, and I don't know whether the rules really apply in the wild.)</span>
+    <span class="s1">normalized_local_part </span><span class="s2">= </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">normalize</span><span class="s2">(</span><span class="s5">&quot;NFC&quot;</span><span class="s2">, </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part</span><span class="s2">)</span>
+    <span class="s0">if </span><span class="s1">normalized_local_part </span><span class="s2">!= </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part</span><span class="s2">:</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">validate_email_local_part</span><span class="s2">(</span><span class="s1">normalized_local_part</span><span class="s2">,</span>
+                                      <span class="s1">allow_smtputf8</span><span class="s2">=</span><span class="s1">allow_smtputf8</span><span class="s2">,</span>
+                                      <span class="s1">allow_empty_local</span><span class="s2">=</span><span class="s1">allow_empty_local</span><span class="s2">,</span>
+                                      <span class="s1">quoted_local_part</span><span class="s2">=</span><span class="s1">is_quoted_local_part</span><span class="s2">,</span>
+                                      <span class="s1">strict</span><span class="s2">=</span><span class="s1">strict</span><span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">EmailSyntaxError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s5">&quot;After Unicode normalization: &quot; </span><span class="s2">+ </span><span class="s1">str</span><span class="s2">(</span><span class="s1">e</span><span class="s2">)) </span><span class="s0">from </span><span class="s1">e</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part </span><span class="s2">= </span><span class="s1">normalized_local_part</span>
+
+    <span class="s3"># If a quoted local part isn't allowed but is present, now raise an exception.</span>
+    <span class="s3"># This is done after any exceptions raised by validate_email_local_part so</span>
+    <span class="s3"># that mandatory checks have highest precedence.</span>
+    <span class="s0">if </span><span class="s1">is_quoted_local_part </span><span class="s0">and not </span><span class="s1">allow_quoted_local</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s5">&quot;Quoting the part before the @-sign is not allowed here.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Some local parts are required to be case-insensitive, so we should normalize</span>
+    <span class="s3"># to lowercase.</span>
+    <span class="s3"># RFC 2142</span>
+    <span class="s0">if </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_local_part </span><span class="s0">is not None </span><span class="s1">\</span>
+       <span class="s0">and </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_local_part</span><span class="s2">.</span><span class="s1">lower</span><span class="s2">() </span><span class="s0">in </span><span class="s1">CASE_INSENSITIVE_MAILBOX_NAMES \</span>
+       <span class="s0">and </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part </span><span class="s0">is not None</span><span class="s2">:</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_local_part </span><span class="s2">= </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_local_part</span><span class="s2">.</span><span class="s1">lower</span><span class="s2">()</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part </span><span class="s2">= </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part</span><span class="s2">.</span><span class="s1">lower</span><span class="s2">()</span>
+
+    <span class="s3"># Validate the email address's domain part syntax and get a normalized form.</span>
+    <span class="s1">is_domain_literal </span><span class="s2">= </span><span class="s0">False</span>
+    <span class="s0">if </span><span class="s1">len</span><span class="s2">(</span><span class="s1">domain_part</span><span class="s2">) == </span><span class="s6">0</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s5">&quot;There must be something after the @-sign.&quot;</span><span class="s2">)</span>
+
+    <span class="s0">elif </span><span class="s1">domain_part</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s5">&quot;[&quot;</span><span class="s2">) </span><span class="s0">and </span><span class="s1">domain_part</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s5">&quot;]&quot;</span><span class="s2">):</span>
+        <span class="s3"># Parse the address in the domain literal and get back a normalized domain.</span>
+        <span class="s1">domain_literal_info </span><span class="s2">= </span><span class="s1">validate_email_domain_literal</span><span class="s2">(</span><span class="s1">domain_part</span><span class="s2">[</span><span class="s6">1</span><span class="s2">:-</span><span class="s6">1</span><span class="s2">])</span>
+        <span class="s0">if not </span><span class="s1">allow_domain_literal</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s5">&quot;A bracketed IP address after the @-sign is not allowed here.&quot;</span><span class="s2">)</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">domain </span><span class="s2">= </span><span class="s1">domain_literal_info</span><span class="s2">[</span><span class="s5">&quot;domain&quot;</span><span class="s2">]</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_domain </span><span class="s2">= </span><span class="s1">domain_literal_info</span><span class="s2">[</span><span class="s5">&quot;domain&quot;</span><span class="s2">]  </span><span class="s3"># Domain literals are always ASCII.</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">domain_address </span><span class="s2">= </span><span class="s1">domain_literal_info</span><span class="s2">[</span><span class="s5">&quot;domain_address&quot;</span><span class="s2">]</span>
+        <span class="s1">is_domain_literal </span><span class="s2">= </span><span class="s0">True  </span><span class="s3"># Prevent deliverability checks.</span>
+
+    <span class="s0">else</span><span class="s2">:</span>
+        <span class="s3"># Check the syntax of the domain and get back a normalized</span>
+        <span class="s3"># internationalized and ASCII form.</span>
+        <span class="s1">domain_name_info </span><span class="s2">= </span><span class="s1">validate_email_domain_name</span><span class="s2">(</span><span class="s1">domain_part</span><span class="s2">, </span><span class="s1">test_environment</span><span class="s2">=</span><span class="s1">test_environment</span><span class="s2">, </span><span class="s1">globally_deliverable</span><span class="s2">=</span><span class="s1">globally_deliverable</span><span class="s2">)</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">domain </span><span class="s2">= </span><span class="s1">domain_name_info</span><span class="s2">[</span><span class="s5">&quot;domain&quot;</span><span class="s2">]</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_domain </span><span class="s2">= </span><span class="s1">domain_name_info</span><span class="s2">[</span><span class="s5">&quot;ascii_domain&quot;</span><span class="s2">]</span>
+
+    <span class="s3"># Construct the complete normalized form.</span>
+    <span class="s1">ret</span><span class="s2">.</span><span class="s1">normalized </span><span class="s2">= </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">local_part </span><span class="s2">+ </span><span class="s5">&quot;@&quot; </span><span class="s2">+ </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">domain</span>
+
+    <span class="s3"># If the email address has an ASCII form, add it.</span>
+    <span class="s0">if not </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">smtputf8</span><span class="s2">:</span>
+        <span class="s0">if not </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_domain</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">Exception</span><span class="s2">(</span><span class="s5">&quot;Missing ASCII domain.&quot;</span><span class="s2">)</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_email </span><span class="s2">= (</span><span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_local_part </span><span class="s0">or </span><span class="s5">&quot;&quot;</span><span class="s2">) + </span><span class="s5">&quot;@&quot; </span><span class="s2">+ </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_domain</span>
+    <span class="s0">else</span><span class="s2">:</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_email </span><span class="s2">= </span><span class="s0">None</span>
+
+    <span class="s3"># Check the length of the address.</span>
+    <span class="s1">validate_email_length</span><span class="s2">(</span><span class="s1">ret</span><span class="s2">)</span>
+
+    <span class="s3"># Check that a display name is permitted. It's the last syntax check</span>
+    <span class="s3"># because we always check against optional parsing features last.</span>
+    <span class="s0">if </span><span class="s1">display_name </span><span class="s0">is not None and not </span><span class="s1">allow_display_name</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s5">&quot;A display name and angle brackets around the email address are not permitted here.&quot;</span><span class="s2">)</span>
+
+    <span class="s0">if </span><span class="s1">check_deliverability </span><span class="s0">and not </span><span class="s1">test_environment</span><span class="s2">:</span>
+        <span class="s3"># Validate the email address's deliverability using DNS</span>
+        <span class="s3"># and update the returned ValidatedEmail object with metadata.</span>
+
+        <span class="s0">if </span><span class="s1">is_domain_literal</span><span class="s2">:</span>
+            <span class="s3"># There is nothing to check --- skip deliverability checks.</span>
+            <span class="s0">return </span><span class="s1">ret</span>
+
+        <span class="s3"># Lazy load `deliverability` as it is slow to import (due to dns.resolver)</span>
+        <span class="s0">from </span><span class="s2">.</span><span class="s1">deliverability </span><span class="s0">import </span><span class="s1">validate_email_deliverability</span>
+        <span class="s1">deliverability_info </span><span class="s2">= </span><span class="s1">validate_email_deliverability</span><span class="s2">(</span>
+            <span class="s1">ret</span><span class="s2">.</span><span class="s1">ascii_domain</span><span class="s2">, </span><span class="s1">ret</span><span class="s2">.</span><span class="s1">domain</span><span class="s2">, </span><span class="s1">timeout</span><span class="s2">, </span><span class="s1">dns_resolver</span>
+        <span class="s2">)</span>
+        <span class="s1">mx </span><span class="s2">= </span><span class="s1">deliverability_info</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s5">&quot;mx&quot;</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">mx </span><span class="s0">is not None</span><span class="s2">:</span>
+            <span class="s1">ret</span><span class="s2">.</span><span class="s1">mx </span><span class="s2">= </span><span class="s1">mx</span>
+        <span class="s1">ret</span><span class="s2">.</span><span class="s1">mx_fallback_type </span><span class="s2">= </span><span class="s1">deliverability_info</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s5">&quot;mx_fallback_type&quot;</span><span class="s2">)</span>
+
+    <span class="s0">return </span><span class="s1">ret</span>
+</pre>
+</body>
+</html>

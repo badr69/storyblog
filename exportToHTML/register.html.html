@@ -1,0 +1,96 @@
+<html>
+<head>
+<title>register.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #bababa;}
+.s7 { color: #6aab73;}
+.s8 { color: #2aacb8;}
+.s9 { color: #7a7e85;}
+.s10 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+register.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %}</span><span class="s4">Register</span><span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+<span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;container mt-5 mb-5&quot; </span><span class="s6">style</span><span class="s7">=&quot;</span><span class="s6">max-width</span><span class="s4">: </span><span class="s8">500</span><span class="s7">px</span><span class="s4">;</span><span class="s7">&quot;</span><span class="s5">&gt;</span>
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card shadow-lg border-0 p-4 rounded-4&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;h2 </span><span class="s6">class</span><span class="s7">=&quot;text-center mb-4 text-dark fw-bold&quot;</span><span class="s5">&gt;</span><span class="s4">Register</span><span class="s5">&lt;/h2&gt;</span>
+
+        <span class="s5">&lt;form </span><span class="s6">method</span><span class="s7">=&quot;POST&quot;</span><span class="s5">&gt;</span>
+            <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">hidden_tag</span><span class="s1">() }}</span>
+
+            <span class="s9">&lt;!-- Nom d'utilisateur --&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">username</span><span class="s1">.</span><span class="s0">label</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-label fw-semibold&quot;</span><span class="s1">) }}</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">username</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">placeholder</span><span class="s1">=</span><span class="s3">&quot;Entrez votre nom d'utilisateur&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">if </span><span class="s0">form</span><span class="s1">.</span><span class="s0">username</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger small mt-1&quot;</span><span class="s5">&gt;</span>
+                        <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">username</span><span class="s1">.</span><span class="s0">errors</span><span class="s1">[</span><span class="s10">0</span><span class="s1">] }}</span>
+                    <span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+            <span class="s9">&lt;!-- Email --&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">.</span><span class="s0">label</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-label fw-semibold&quot;</span><span class="s1">) }}</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">placeholder</span><span class="s1">=</span><span class="s3">&quot;Entrez votre adresse email&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">if </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger small mt-1&quot;</span><span class="s5">&gt;</span>
+                        <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">.</span><span class="s0">errors</span><span class="s1">[</span><span class="s10">0</span><span class="s1">] }}</span>
+                    <span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+             <span class="s9">&lt;!-- password --&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">password</span><span class="s1">.</span><span class="s0">label</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-label fw-semibold&quot;</span><span class="s1">) }}</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">password</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">placeholder</span><span class="s1">=</span><span class="s3">&quot;Entrez votre password&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">if </span><span class="s0">form</span><span class="s1">.</span><span class="s0">password</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger small mt-1&quot;</span><span class="s5">&gt;</span>
+                        <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">password</span><span class="s1">.</span><span class="s0">errors</span><span class="s1">[</span><span class="s10">0</span><span class="s1">] }}</span>
+                    <span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+           <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">confirm_password</span><span class="s1">.</span><span class="s0">label</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-label fw-semibold&quot;</span><span class="s1">) }}</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">confirm_password</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">placeholder</span><span class="s1">=</span><span class="s3">&quot;Entrez votre password&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">if </span><span class="s0">form</span><span class="s1">.</span><span class="s0">confirm_password</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger small mt-1&quot;</span><span class="s5">&gt;</span>
+                        <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">confirm_password</span><span class="s1">.</span><span class="s0">errors</span><span class="s1">[</span><span class="s10">0</span><span class="s1">] }}</span>
+                    <span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+            <span class="s9">&lt;!-- Bouton --&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;d-grid&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">submit</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;btn btn-dark btn-lg rounded-pill fw-bold&quot;</span><span class="s1">) }}</span>
+            <span class="s5">&lt;/div&gt;</span>
+        <span class="s5">&lt;/form&gt;</span>
+
+        <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-center mt-3&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;small&gt;</span><span class="s4">Déjà inscrit ?</span>
+                <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'auth.login'</span><span class="s1">) }}</span><span class="s7">&quot; </span><span class="s6">class</span><span class="s7">=&quot;text-decoration-none fw-semibold text-dark&quot;</span><span class="s5">&gt;</span><span class="s4">Connectez-vous</span><span class="s5">&lt;/a&gt;</span>
+            <span class="s5">&lt;/small&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+<span class="s5">&lt;/div&gt;</span>
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+</pre>
+</body>
+</html>

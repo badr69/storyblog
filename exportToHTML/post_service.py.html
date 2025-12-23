@@ -1,0 +1,127 @@
+<html>
+<head>
+<title>post_service.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+post_service.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">models</span><span class="s2">.</span><span class="s1">post_model </span><span class="s0">import </span><span class="s1">PostModel</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">security </span><span class="s0">import </span><span class="s1">sanitize_html</span><span class="s2">, </span><span class="s1">detect_sql_injection</span>
+
+
+<span class="s0">class </span><span class="s1">PostService</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_post</span><span class="s2">(</span><span class="s1">title</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">content</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">user_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Crée un post 
+        &quot;&quot;&quot;</span>
+        <span class="s1">title </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">title</span><span class="s2">)</span>
+        <span class="s1">content </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">content</span><span class="s2">)</span>
+
+        <span class="s0">if not </span><span class="s1">title </span><span class="s0">or not </span><span class="s1">content</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Le titre et le contenu sont requis.&quot;</span><span class="s2">}, </span><span class="s5">400</span>
+
+        <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">title</span><span class="s2">) </span><span class="s0">or </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">content</span><span class="s2">):</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Entrée invalide détectée.&quot;</span><span class="s2">}, </span><span class="s5">400</span>
+
+        <span class="s1">post_id </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">create_post</span><span class="s2">(</span><span class="s1">title</span><span class="s2">, </span><span class="s1">content</span><span class="s2">, </span><span class="s1">user_id</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">post_id</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;message&quot;</span><span class="s2">: </span><span class="s4">&quot;Post créé avec succès.&quot;</span><span class="s2">, </span><span class="s4">&quot;post_id&quot;</span><span class="s2">: </span><span class="s1">post_id</span><span class="s2">}, </span><span class="s5">201</span>
+
+        <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Impossible de créer le post.&quot;</span><span class="s2">}, </span><span class="s5">500</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">get_post_by_id</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s1">post </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">get_post_by_id</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">post</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">post</span><span class="s2">, </span><span class="s5">200</span>
+        <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Post non trouvé.&quot;</span><span class="s2">}, </span><span class="s5">404</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_posts</span><span class="s2">():</span>
+        <span class="s1">posts </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">list_all_posts</span><span class="s2">()</span>
+        <span class="s1">posts_data </span><span class="s2">= []</span>
+        <span class="s0">for </span><span class="s1">p </span><span class="s0">in </span><span class="s1">posts</span><span class="s2">:</span>
+            <span class="s1">posts_data</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span>
+                <span class="s4">&quot;id&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">id</span><span class="s2">,</span>
+                <span class="s4">&quot;title&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">title</span><span class="s2">,</span>
+                <span class="s4">&quot;content&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">content</span><span class="s2">,</span>
+                <span class="s4">&quot;user_id&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">user_id</span><span class="s2">,</span>
+                <span class="s4">&quot;username&quot;</span><span class="s2">: </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">p</span><span class="s2">, </span><span class="s4">&quot;username&quot;</span><span class="s2">, </span><span class="s0">None</span><span class="s2">),</span>
+                <span class="s4">&quot;created_at&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">created_at</span><span class="s2">.</span><span class="s1">isoformat</span><span class="s2">() </span><span class="s0">if </span><span class="s1">p</span><span class="s2">.</span><span class="s1">created_at </span><span class="s0">else None</span><span class="s2">,</span>
+                <span class="s4">&quot;updated_at&quot;</span><span class="s2">: </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">p</span><span class="s2">, </span><span class="s4">&quot;updated_at&quot;</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+            <span class="s2">})</span>
+        <span class="s0">return </span><span class="s1">posts_data</span><span class="s2">, </span><span class="s5">200</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">list_posts_by_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s1">posts </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">list_posts_by_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+        <span class="s1">posts_data </span><span class="s2">= []</span>
+        <span class="s0">for </span><span class="s1">p </span><span class="s0">in </span><span class="s1">posts</span><span class="s2">:</span>
+            <span class="s1">posts_data</span><span class="s2">.</span><span class="s1">append</span><span class="s2">({</span>
+                <span class="s4">&quot;id&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">id</span><span class="s2">,</span>
+                <span class="s4">&quot;title&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">title</span><span class="s2">,</span>
+                <span class="s4">&quot;content&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">content</span><span class="s2">,</span>
+                <span class="s4">&quot;user_id&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">user_id</span><span class="s2">,</span>
+                <span class="s4">&quot;username&quot;</span><span class="s2">: </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">p</span><span class="s2">, </span><span class="s4">&quot;username&quot;</span><span class="s2">, </span><span class="s0">None</span><span class="s2">),</span>
+                <span class="s4">&quot;created_at&quot;</span><span class="s2">: </span><span class="s1">p</span><span class="s2">.</span><span class="s1">created_at</span><span class="s2">.</span><span class="s1">isoformat</span><span class="s2">() </span><span class="s0">if </span><span class="s1">p</span><span class="s2">.</span><span class="s1">created_at </span><span class="s0">else None</span><span class="s2">,</span>
+                <span class="s4">&quot;updated_at&quot;</span><span class="s2">: </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">p</span><span class="s2">, </span><span class="s4">&quot;updated_at&quot;</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+            <span class="s2">})</span>
+        <span class="s0">return </span><span class="s1">posts_data</span><span class="s2">, </span><span class="s5">200</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">, </span><span class="s1">title</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">content</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">current_user_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Met à jour un post si l'utilisateur est l'auteur 
+         &quot;&quot;&quot;</span>
+        <span class="s1">title </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">title</span><span class="s2">)</span>
+        <span class="s1">content </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">content</span><span class="s2">)</span>
+
+        <span class="s1">post </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">get_post_by_id</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">)</span>
+        <span class="s0">if not </span><span class="s1">post</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Post non trouvé.&quot;</span><span class="s2">}, </span><span class="s5">404</span>
+
+        <span class="s0">if </span><span class="s1">post</span><span class="s2">.</span><span class="s1">user_id </span><span class="s2">!= </span><span class="s1">current_user_id</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Vous n'êtes pas autorisé à modifier ce post.&quot;</span><span class="s2">}, </span><span class="s5">403</span>
+
+        <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">title</span><span class="s2">) </span><span class="s0">or </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">content</span><span class="s2">):</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Entrée invalide détectée.&quot;</span><span class="s2">}, </span><span class="s5">400</span>
+
+        <span class="s1">success </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">update_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">, </span><span class="s1">title</span><span class="s2">, </span><span class="s1">content</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">success</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;message&quot;</span><span class="s2">: </span><span class="s4">&quot;Post mis à jour avec succès.&quot;</span><span class="s2">}, </span><span class="s5">200</span>
+
+        <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Impossible de mettre à jour le post.&quot;</span><span class="s2">}, </span><span class="s5">500</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">, </span><span class="s1">current_user_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Supprime un post si l'utilisateur est l'auteur 
+        &quot;&quot;&quot;</span>
+        <span class="s1">post </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">get_post_by_id</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">)</span>
+        <span class="s0">if not </span><span class="s1">post</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Post non trouvé.&quot;</span><span class="s2">}, </span><span class="s5">404</span>
+
+        <span class="s0">if </span><span class="s1">post</span><span class="s2">.</span><span class="s1">user_id </span><span class="s2">!= </span><span class="s1">current_user_id</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Vous n'êtes pas autorisé à supprimer ce post.&quot;</span><span class="s2">}, </span><span class="s5">403</span>
+
+        <span class="s1">success </span><span class="s2">= </span><span class="s1">PostModel</span><span class="s2">.</span><span class="s1">delete_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">success</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;message&quot;</span><span class="s2">: </span><span class="s4">&quot;Post supprimé avec succès.&quot;</span><span class="s2">}, </span><span class="s5">200</span>
+        <span class="s0">return </span><span class="s2">{</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Impossible de supprimer le post.&quot;</span><span class="s2">}, </span><span class="s5">500</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<html>
+<head>
+<title>index.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #bababa;}
+.s7 { color: #6aab73;}
+.s8 { color: #2aacb8;}
+.s9 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+index.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %} </span><span class="s4">Home </span><span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+<span class="s5">&lt;header </span><span class="s6">class</span><span class="s7">=&quot;hero text-white text-center&quot;</span>
+        <span class="s6">style</span><span class="s7">=&quot;</span><span class="s6">background</span><span class="s4">: </span><span class="s5">url</span><span class="s4">(</span><span class="s7">'</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'static'</span><span class="s1">, </span><span class="s0">filename</span><span class="s1">=</span><span class="s3">'images/header.jpg'</span><span class="s1">) }}</span><span class="s7">'</span><span class="s4">) </span><span class="s7">no-repeat center center</span><span class="s4">;</span>
+               <span class="s6">background-size</span><span class="s4">: </span><span class="s7">cover</span><span class="s4">;</span>
+               <span class="s6">height</span><span class="s4">: </span><span class="s8">400</span><span class="s7">px</span><span class="s4">;</span><span class="s7">&quot;</span><span class="s5">&gt;</span>
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;d-flex h-100 align-items-center justify-content-center bg-dark bg-opacity-50&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;div&gt;</span>
+            <span class="s5">&lt;h1 </span><span class="s6">class</span><span class="s7">=&quot;display-3 fw-bold&quot;</span><span class="s5">&gt;</span><span class="s4">StoryBlog</span><span class="s5">&lt;/h1&gt;</span>
+            <span class="s5">&lt;p </span><span class="s6">class</span><span class="s7">=&quot;lead&quot;</span><span class="s5">&gt;</span><span class="s4">Partage tes histoires, inspire le monde 🌍</span><span class="s5">&lt;/p&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+<span class="s5">&lt;/header&gt;</span>
+
+
+
+    <span class="s5">&lt;h2 </span><span class="s6">class</span><span class="s7">=&quot;my-4 text-center&quot;</span><span class="s5">&gt;</span><span class="s4">list of posts</span><span class="s5">&lt;/h2&gt;</span>
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;container mt-5&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;div&gt;</span>
+             <span class="s9">&lt;!-- les lignes seront insérées ici --&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+
+    <span class="s5">&lt;script </span><span class="s6">src</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'static'</span><span class="s1">, </span><span class="s0">filename</span><span class="s1">=</span><span class="s3">'js/script.js'</span><span class="s1">) }}</span><span class="s7">&quot;</span><span class="s5">&gt;&lt;/script&gt;</span>
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</pre>
+</body>
+</html>

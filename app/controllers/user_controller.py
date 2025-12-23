@@ -1,119 +1,88 @@
 from flask import render_template, redirect, url_for, flash, request
 from app.forms.user_forms import UpdateUserForm, CreateUserForm
 from app.services.user_service import UserService
-from app.services.role_service import RoleService
-from app.utils.security import sanitize_html, detect_sql_injection
 
 
 class UserController:
 
     @staticmethod
     def list_all_users():
-        # TODO: Récupérer tous les utilisateurs via le service métier
+        """Affiche la liste des utilisateurs"""
         users = UserService.list_all_users()
-        # TODO: Afficher la liste des utilisateurs dans le template dédié
         return render_template('user/list_all_users.html', users=users)
 
     @staticmethod
     def get_user_by_id(user_id):
-        # TODO: Récupérer l’utilisateur par son ID avec gestion d’erreur
+        """Récupère un utilisateur par son ID via le service métier"""
         try:
-            return UserService.get_user_by_id(user_id)
+            user = UserService.get_user_by_id(user_id)
+            if not user:
+                flash(f"Utilisateur avec ID {user_id} non trouvé.", "warning")
+            return user
         except Exception as e:
-            print(f"Erreur get_user_by_id: {e}")
+            print(f"[UserController] get_user_by_id error: {e}")
+            flash("Une erreur est survenue lors de la récupération de l'utilisateur.", "danger")
             return None
 
     @staticmethod
     def create_user():
-        # TODO: Instancier le formulaire de création utilisateur
+        """Crée un utilisateur via formulaire"""
         form = CreateUserForm()
-
-        # TODO: Récupérer la liste des rôles et exclure admin (id=1)
-        roles = RoleService.list_all_roles()
-        roles = [r for r in roles if r.id != 1]
+        roles = UserService.get_roles_excluding_admin()
         form.role_name.choices = [(str(r.id), r.name) for r in roles]
 
-        # TODO: Valider la soumission du formulaire
         if form.validate_on_submit():
-            # TODO: Nettoyer les inputs pour éviter XSS
-            username = sanitize_html(form.username.data)
-            email = sanitize_html(form.email.data)
-            password = sanitize_html(form.password.data)
+            username = form.username.data
+            email = form.email.data
+            password = form.password.data
             role_id = int(form.role_name.data)
 
-            # TODO: Détecter injection SQL
-            if detect_sql_injection(username) or detect_sql_injection(email):
-                flash("Entrée invalide détectée.", "danger")
-                return render_template("user/create_user.html", form=form)
-
-            # TODO: Créer l’utilisateur via le service métier
-            success = UserService.create_user(username, email, password, role_id)
-            if success:
-                flash("User created with succcess", "success")
+            result, status = UserService.create_user(username, email, password, role_id)
+            if status in (200, 201):
+                flash(result["message"], "success")
                 return redirect(url_for("user.list_all_users"))
             else:
-                flash("Error when creating User", "danger")
-
-        # TODO: Afficher le formulaire (avec erreurs éventuelles)
+                flash(result["error"], "danger")
         return render_template("user/create_user.html", form=form)
-
 
     @staticmethod
     def update_user(user_id):
-        # TODO: Instancier formulaire de mise à jour
+        """Met à jour un utilisateur via formulaire"""
         form = UpdateUserForm()
-
-        # TODO: Récupérer utilisateur à modifier
         user = UserService.get_user_by_id(user_id)
         if not user:
-            flash("Unfound user", "danger")
+            flash("Utilisateur non trouvé", "danger")
             return redirect(url_for("user.list_all_users"))
 
-        # TODO: Récupérer les rôles (exclure admin)
-        roles = RoleService.list_all_roles()
-        roles = [r for r in roles if r.id != 1]
+        roles = UserService.get_roles_excluding_admin()
         form.role_name.choices = [(str(r.id), r.name) for r in roles]
 
-        # TODO: Valider la soumission du formulaire
         if form.validate_on_submit():
-            # TODO: Nettoyer les inputs pour éviter XSS
-            username = sanitize_html(form.username.data)
-            email = sanitize_html(form.email.data)
+            username = form.username.data
+            email = form.email.data
             role_id = int(form.role_name.data)
 
-            # TODO: Détecter injection SQL
-            if detect_sql_injection(username) or detect_sql_injection(email):
-                flash("Entrée invalide détectée.", "danger")
-                return render_template("user/create_user.html"),
-
-            # TODO: Mettre à jour l’utilisateur via le service métier
-            success = UserService.update_user(user_id, username, email, role_id)
-            if success:
-                flash("User updated with success!", "success")
+            result, status = UserService.update_user(user_id, username, email, role_id)
+            if status == 200:
+                flash(result["message"], "success")
                 return redirect(url_for("user.list_all_users"))
             else:
-                flash("Error when updating user", "danger")
+                flash(result["error"], "danger")
 
-        # TODO: Préremplir le formulaire lors d’une requête GET
+        # Pré-remplir formulaire GET
         if request.method == "GET":
             form.username.data = user.username
             form.email.data = user.email
             form.role_name.data = str(user.role_id)
 
-        # TODO: Afficher le formulaire de mise à jour
         return render_template("user/update_user.html", form=form, user=user)
-
 
     @staticmethod
     def delete_user(user_id):
-        # TODO: Supprimer l’utilisateur via le service métier
-        success = UserService.delete_user(user_id)
-        if success:
-            flash("User deleted with success", "success")
+        """Supprime un utilisateur"""
+        result, status = UserService.delete_user(user_id)
+        if status == 200:
+            flash(result["message"], "success")
         else:
-            flash("Error when deleting User", "danger")
-        # TODO: Rediriger vers la liste des utilisateurs
+            flash(result["error"], "danger")
         return redirect(url_for('user.list_all_users'))
-
-
-

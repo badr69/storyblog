@@ -1,0 +1,59 @@
+<html>
+<head>
+<title>role_detail.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #cf8e6d;}
+.s7 { color: #bababa;}
+.s8 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+role_detail.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %}</span><span class="s4">role Detail</span><span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+    <span class="s5">&lt;div&gt;</span>
+        <span class="s0">{% </span><span class="s2">if </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">is_authenticated </span><span class="s6">and </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">role_name </span><span class="s1">== </span><span class="s3">&quot;admin&quot; </span><span class="s0">%}</span>
+            <span class="s5">&lt;p&gt;</span><span class="s4">Welcome </span><span class="s1">{{ </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">username </span><span class="s1">}} </span><span class="s4">👌 </span><span class="s5">&lt;/p&gt;</span>
+        <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+        <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'admin.admin_dash'</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-dark mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">admin dash</span><span class="s5">&lt;/a&gt;</span>
+        <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'auth.logout'</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-danger mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Logout</span><span class="s5">&lt;/a&gt;</span>
+        <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'role.list_all_roles'</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-primary mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">All Roles</span><span class="s5">&lt;/a&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+    <span class="s5">&lt;div </span><span class="s7">class</span><span class="s8">=&quot;container mt-5&quot;</span><span class="s5">&gt;</span>
+
+        <span class="s5">&lt;h1 </span><span class="s7">class</span><span class="s8">=&quot;text-center mb-4&quot;</span><span class="s5">&gt;</span><span class="s4">role Details</span><span class="s5">&lt;/h1&gt;</span>
+
+        <span class="s5">&lt;table </span><span class="s7">class</span><span class="s8">=&quot;table table-bordered table-hover&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;tr&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Role Name</span><span class="s5">&lt;/th&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Roel ID</span><span class="s5">&lt;/th&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Created At</span><span class="s5">&lt;/th&gt;</span>
+            <span class="s5">&lt;/tr&gt;</span>
+            <span class="s5">&lt;tr&gt;</span>
+                <span class="s5">&lt;td&gt;</span><span class="s1">{{ </span><span class="s0">role</span><span class="s1">.</span><span class="s0">id </span><span class="s1">}}</span><span class="s5">&lt;/td&gt;</span>
+                <span class="s5">&lt;td&gt;</span><span class="s1">{{ </span><span class="s0">role</span><span class="s1">.</span><span class="s0">name </span><span class="s1">}}</span><span class="s5">&lt;/td&gt;</span>
+                <span class="s5">&lt;td&gt;</span><span class="s1">{{ </span><span class="s0">role</span><span class="s1">.</span><span class="s0">created_at</span><span class="s1">.</span><span class="s0">strftime</span><span class="s1">(</span><span class="s3">'%d/%m/%Y %H:%M'</span><span class="s1">) </span><span class="s0">if role</span><span class="s1">.</span><span class="s0">created_at </span><span class="s1">}}</span><span class="s5">&lt;/td&gt;</span>
+            <span class="s5">&lt;/tr&gt;</span>
+
+        <span class="s5">&lt;/table&gt;</span>
+
+    <span class="s5">&lt;/div&gt;</span>
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+</pre>
+</body>
+</html>

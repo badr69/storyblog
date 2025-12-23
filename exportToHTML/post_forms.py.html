@@ -1,0 +1,81 @@
+<html>
+<head>
+<title>post_forms.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+post_forms.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># TODO: Importation des dépendances</span>
+<span class="s2">from </span><span class="s1">flask_wtf </span><span class="s2">import </span><span class="s1">FlaskForm</span>
+<span class="s2">from </span><span class="s1">wtforms </span><span class="s2">import </span><span class="s1">StringField</span><span class="s3">, </span><span class="s1">TextAreaField</span><span class="s3">, </span><span class="s1">SelectField</span><span class="s3">, </span><span class="s1">SubmitField</span>
+<span class="s2">from </span><span class="s1">wtforms</span><span class="s3">.</span><span class="s1">validators </span><span class="s2">import </span><span class="s1">DataRequired</span><span class="s3">, </span><span class="s1">Length</span>
+
+
+<span class="s0"># TODO: Create Post Form</span>
+<span class="s2">class </span><span class="s1">CreatePostForm</span><span class="s3">(</span><span class="s1">FlaskForm</span><span class="s3">):</span>
+    <span class="s1">title </span><span class="s3">= </span><span class="s1">StringField</span><span class="s3">(</span>
+        <span class="s4">&quot;Titre&quot;</span><span class="s3">,</span>
+        <span class="s1">validators</span><span class="s3">=[</span>
+            <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Le titre est obligatoire&quot;</span><span class="s3">),</span>
+            <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">3</span><span class="s3">, </span><span class="s1">max</span><span class="s3">=</span><span class="s5">200</span><span class="s3">, </span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Le titre doit contenir entre 3 et 200 caractères&quot;</span><span class="s3">)</span>
+        <span class="s3">]</span>
+    <span class="s3">)</span>
+    <span class="s1">content </span><span class="s3">= </span><span class="s1">TextAreaField</span><span class="s3">(</span>
+        <span class="s4">&quot;Contenu&quot;</span><span class="s3">,</span>
+        <span class="s1">validators</span><span class="s3">=[</span>
+            <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Le contenu est obligatoire&quot;</span><span class="s3">),</span>
+            <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">10</span><span class="s3">, </span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Le contenu doit avoir au moins 10 caractères&quot;</span><span class="s3">)</span>
+        <span class="s3">]</span>
+    <span class="s3">)</span>
+    <span class="s1">status </span><span class="s3">= </span><span class="s1">SelectField</span><span class="s3">(</span>
+        <span class="s4">&quot;Statut&quot;</span><span class="s3">,</span>
+        <span class="s1">choices</span><span class="s3">=[(</span><span class="s4">&quot;draft&quot;</span><span class="s3">, </span><span class="s4">&quot;Brouillon&quot;</span><span class="s3">), (</span><span class="s4">&quot;published&quot;</span><span class="s3">, </span><span class="s4">&quot;Publié&quot;</span><span class="s3">)],</span>
+        <span class="s1">default</span><span class="s3">=</span><span class="s4">&quot;draft&quot;</span><span class="s3">,</span>
+        <span class="s1">validators</span><span class="s3">=[</span><span class="s1">DataRequired</span><span class="s3">()]</span>
+    <span class="s3">)</span>
+    <span class="s1">submit </span><span class="s3">= </span><span class="s1">SubmitField</span><span class="s3">(</span><span class="s4">&quot;Créer le post&quot;</span><span class="s3">)</span>
+
+<span class="s0"># TODO: Updqte Post Form</span>
+<span class="s2">class </span><span class="s1">UpdatePostForm</span><span class="s3">(</span><span class="s1">FlaskForm</span><span class="s3">):</span>
+    <span class="s1">title </span><span class="s3">= </span><span class="s1">StringField</span><span class="s3">(</span>
+        <span class="s4">&quot;Titre&quot;</span><span class="s3">,</span>
+        <span class="s1">validators</span><span class="s3">=[</span>
+            <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Le titre est obligatoire&quot;</span><span class="s3">),</span>
+            <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">3</span><span class="s3">, </span><span class="s1">max</span><span class="s3">=</span><span class="s5">200</span><span class="s3">)</span>
+        <span class="s3">]</span>
+    <span class="s3">)</span>
+    <span class="s1">content </span><span class="s3">= </span><span class="s1">TextAreaField</span><span class="s3">(</span>
+        <span class="s4">&quot;Contenu&quot;</span><span class="s3">,</span>
+        <span class="s1">validators</span><span class="s3">=[</span>
+            <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Le contenu est obligatoire&quot;</span><span class="s3">),</span>
+            <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">10</span><span class="s3">)</span>
+        <span class="s3">]</span>
+    <span class="s3">)</span>
+    <span class="s1">status </span><span class="s3">= </span><span class="s1">SelectField</span><span class="s3">(</span>
+        <span class="s4">&quot;Statut&quot;</span><span class="s3">,</span>
+        <span class="s1">choices</span><span class="s3">=[(</span><span class="s4">&quot;draft&quot;</span><span class="s3">, </span><span class="s4">&quot;Brouillon&quot;</span><span class="s3">), (</span><span class="s4">&quot;published&quot;</span><span class="s3">, </span><span class="s4">&quot;Publié&quot;</span><span class="s3">)],</span>
+        <span class="s1">validators</span><span class="s3">=[</span><span class="s1">DataRequired</span><span class="s3">()]</span>
+    <span class="s3">)</span>
+    <span class="s1">submit </span><span class="s3">= </span><span class="s1">SubmitField</span><span class="s3">(</span><span class="s4">&quot;Mettre à jour le post&quot;</span><span class="s3">)</span>
+
+<span class="s0"># TODO: Delete Post Form</span>
+<span class="s2">class </span><span class="s1">DeletePostForm</span><span class="s3">(</span><span class="s1">FlaskForm</span><span class="s3">):</span>
+    <span class="s1">submit </span><span class="s3">= </span><span class="s1">SubmitField</span><span class="s3">(</span><span class="s4">&quot;Supprimer&quot;</span><span class="s3">)</span>
+
+
+
+</pre>
+</body>
+</html>

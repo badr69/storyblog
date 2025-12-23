@@ -1,0 +1,50 @@
+<html>
+<head>
+<title>schema.sql</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+schema.sql</font>
+</center></td></tr></table>
+<pre><span class="s0">-- Roles table</span>
+<span class="s2">CREATE TABLE </span><span class="s1">IF </span><span class="s2">NOT EXISTS </span><span class="s1">roles </span><span class="s3">(</span>
+    <span class="s1">id SERIAL </span><span class="s2">PRIMARY KEY</span><span class="s3">,</span>
+    <span class="s2">name VARCHAR</span><span class="s3">(</span><span class="s4">100</span><span class="s3">) </span><span class="s2">UNIQUE NOT NULL</span><span class="s3">,</span>
+    <span class="s1">created_at </span><span class="s2">TIMESTAMP DEFAULT CURRENT_TIMESTAMP</span><span class="s3">,</span>
+    <span class="s1">updated_at </span><span class="s2">TIMESTAMP DEFAULT CURRENT_TIMESTAMP</span>
+<span class="s3">);</span>
+<span class="s0">-- Users Table</span>
+<span class="s2">CREATE TABLE </span><span class="s1">IF </span><span class="s2">NOT EXISTS </span><span class="s1">users </span><span class="s3">(</span>
+    <span class="s1">id SERIAL </span><span class="s2">PRIMARY KEY</span><span class="s3">,</span>
+    <span class="s1">username </span><span class="s2">VARCHAR</span><span class="s3">(</span><span class="s4">100</span><span class="s3">) </span><span class="s2">UNIQUE NOT NULL</span><span class="s3">,</span>
+    <span class="s1">email </span><span class="s2">VARCHAR</span><span class="s3">(</span><span class="s4">100</span><span class="s3">) </span><span class="s2">UNIQUE NOT NULL</span><span class="s3">,</span>
+    <span class="s1">password </span><span class="s2">VARCHAR</span><span class="s3">(</span><span class="s4">255</span><span class="s3">) </span><span class="s2">NOT NULL</span><span class="s3">,  </span><span class="s0">-- haché avec bcrypt</span>
+    <span class="s1">role_id </span><span class="s2">INTEGER NOT NULL</span><span class="s3">,</span>
+    <span class="s1">created_at </span><span class="s2">TIMESTAMP DEFAULT CURRENT_TIMESTAMP</span><span class="s3">,</span>
+    <span class="s1">updated_at </span><span class="s2">TIMESTAMP DEFAULT CURRENT_TIMESTAMP</span><span class="s3">,</span>
+    <span class="s2">FOREIGN KEY </span><span class="s3">(</span><span class="s1">role_id</span><span class="s3">) </span><span class="s2">REFERENCES </span><span class="s1">roles</span><span class="s3">(</span><span class="s1">id</span><span class="s3">) </span><span class="s2">ON DELETE CASCADE</span>
+<span class="s3">);</span>
+<span class="s0">-- Posts Table</span>
+<span class="s2">CREATE TABLE </span><span class="s1">IF </span><span class="s2">NOT EXISTS </span><span class="s1">posts </span><span class="s3">(</span>
+    <span class="s1">id SERIAL </span><span class="s2">PRIMARY KEY</span><span class="s3">,</span>
+    <span class="s1">title </span><span class="s2">VARCHAR</span><span class="s3">(</span><span class="s4">200</span><span class="s3">) </span><span class="s2">NOT NULL</span><span class="s3">,</span>
+    <span class="s1">content TEXT </span><span class="s2">NOT NULL</span><span class="s3">,</span>
+    <span class="s1">user_id </span><span class="s2">INTEGER NOT NULL</span><span class="s3">,</span>
+    <span class="s1">created_at </span><span class="s2">TIMESTAMP DEFAULT CURRENT_TIMESTAMP</span><span class="s3">,</span>
+    <span class="s1">updated_at </span><span class="s2">TIMESTAMP DEFAULT CURRENT_TIMESTAMP</span><span class="s3">,</span>
+    <span class="s2">FOREIGN KEY </span><span class="s3">(</span><span class="s1">user_id</span><span class="s3">) </span><span class="s2">REFERENCES </span><span class="s1">users</span><span class="s3">(</span><span class="s1">id</span><span class="s3">) </span><span class="s2">ON DELETE CASCADE</span>
+<span class="s3">);</span>
+
+</pre>
+</body>
+</html>

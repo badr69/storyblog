@@ -1,0 +1,1310 @@
+<html>
+<head>
+<title>database.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+.s7 { color: #a5c261;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+database.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Database level operations.&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">warnings</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">code </span><span class="s3">import </span><span class="s1">Code</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s3">import </span><span class="s1">DEFAULT_CODEC_OPTIONS</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">dbref </span><span class="s3">import </span><span class="s1">DBRef</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">iteritems</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">, </span><span class="s1">_unicode</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+<span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s1">auth</span><span class="s4">, </span><span class="s1">common</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">collection </span><span class="s3">import </span><span class="s1">Collection</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">command_cursor </span><span class="s3">import </span><span class="s1">CommandCursor</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">CollectionInvalid</span><span class="s4">,</span>
+                            <span class="s1">ConfigurationError</span><span class="s4">,</span>
+                            <span class="s1">InvalidName</span><span class="s4">,</span>
+                            <span class="s1">OperationFailure</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">message </span><span class="s3">import </span><span class="s1">_first_batch</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s1">ReadPreference</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">son_manipulator </span><span class="s3">import </span><span class="s1">SONManipulator</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">write_concern </span><span class="s3">import </span><span class="s1">WriteConcern</span>
+
+
+<span class="s1">_INDEX_REGEX </span><span class="s4">= {</span><span class="s5">&quot;name&quot;</span><span class="s4">: {</span><span class="s5">&quot;$regex&quot;</span><span class="s4">: </span><span class="s5">&quot;^(?!.*\$)&quot;</span><span class="s4">}}</span>
+<span class="s1">_SYSTEM_FILTER </span><span class="s4">= {</span><span class="s5">&quot;filter&quot;</span><span class="s4">: {</span><span class="s5">&quot;name&quot;</span><span class="s4">: {</span><span class="s5">&quot;$regex&quot;</span><span class="s4">: </span><span class="s5">&quot;^(?!system\.)&quot;</span><span class="s4">}}}</span>
+
+
+<span class="s3">def </span><span class="s1">_check_name</span><span class="s4">(</span><span class="s1">name</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Check if a database name is valid. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">if not </span><span class="s1">name</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">InvalidName</span><span class="s4">(</span><span class="s5">&quot;database name cannot be the empty string&quot;</span><span class="s4">)</span>
+
+    <span class="s3">for </span><span class="s1">invalid_char </span><span class="s3">in </span><span class="s4">[</span><span class="s5">' '</span><span class="s4">, </span><span class="s5">'.'</span><span class="s4">, </span><span class="s5">'$'</span><span class="s4">, </span><span class="s5">'/'</span><span class="s4">, </span><span class="s5">'</span><span class="s3">\\</span><span class="s5">'</span><span class="s4">, </span><span class="s5">'</span><span class="s3">\x00</span><span class="s5">'</span><span class="s4">, </span><span class="s5">'&quot;'</span><span class="s4">]:</span>
+        <span class="s3">if </span><span class="s1">invalid_char </span><span class="s3">in </span><span class="s1">name</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">InvalidName</span><span class="s4">(</span><span class="s5">&quot;database names cannot contain the &quot;</span>
+                              <span class="s5">&quot;character %r&quot; </span><span class="s4">% </span><span class="s1">invalid_char</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">Database</span><span class="s4">(</span><span class="s1">common</span><span class="s4">.</span><span class="s1">BaseObject</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A Mongo database. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">client</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">write_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a database by client and name. 
+ 
+        Raises :class:`TypeError` if `name` is not an instance of 
+        :class:`basestring` (:class:`str` in python 3). Raises 
+        :class:`~pymongo.errors.InvalidName` if `name` is not a valid 
+        database name. 
+ 
+        :Parameters: 
+          - `client`: A :class:`~pymongo.mongo_client.MongoClient` instance. 
+          - `name`: The database name. 
+          - `codec_options` (optional): An instance of 
+            :class:`~bson.codec_options.CodecOptions`. If ``None`` (the 
+            default) client.codec_options is used. 
+          - `read_preference` (optional): The read preference to use. If 
+            ``None`` (the default) client.read_preference is used. 
+          - `write_concern` (optional): An instance of 
+            :class:`~pymongo.write_concern.WriteConcern`. If ``None`` (the 
+            default) client.write_concern is used. 
+          - `read_concern` (optional): An instance of 
+            :class:`~pymongo.read_concern.ReadConcern`. If ``None`` (the 
+            default) client.read_concern is used. 
+ 
+        .. mongodoc:: databases 
+ 
+        .. versionchanged:: 3.2 
+           Added the read_concern option. 
+ 
+        .. versionchanged:: 3.0 
+           Added the codec_options, read_preference, and write_concern options. 
+           :class:`~pymongo.database.Database` no longer returns an instance 
+           of :class:`~pymongo.collection.Collection` for attribute names 
+           with leading underscores. You must use dict-style lookups instead:: 
+ 
+               db['__my_collection__'] 
+ 
+           Not: 
+ 
+               db.__my_collection__ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">Database</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span>
+            <span class="s1">codec_options </span><span class="s3">or </span><span class="s1">client</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">,</span>
+            <span class="s1">read_preference </span><span class="s3">or </span><span class="s1">client</span><span class="s4">.</span><span class="s1">read_preference</span><span class="s4">,</span>
+            <span class="s1">write_concern </span><span class="s3">or </span><span class="s1">client</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">,</span>
+            <span class="s1">read_concern </span><span class="s3">or </span><span class="s1">client</span><span class="s4">.</span><span class="s1">read_concern</span><span class="s4">)</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;name must be an instance &quot;</span>
+                            <span class="s5">&quot;of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+
+        <span class="s3">if </span><span class="s1">name </span><span class="s4">!= </span><span class="s5">'$external'</span><span class="s4">:</span>
+            <span class="s1">_check_name</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__name </span><span class="s4">= </span><span class="s1">_unicode</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__client </span><span class="s4">= </span><span class="s1">client</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_manipulators </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_copying_manipulators </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_manipulators </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_copying_manipulators </span><span class="s4">= []</span>
+
+    <span class="s3">def </span><span class="s1">add_son_manipulator</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">manipulator</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add a new son manipulator to this database. 
+ 
+        **DEPRECATED** - `add_son_manipulator` is deprecated. 
+ 
+        .. versionchanged:: 3.0 
+          Deprecated add_son_manipulator. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;add_son_manipulator is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+        <span class="s1">base </span><span class="s4">= </span><span class="s1">SONManipulator</span><span class="s4">()</span>
+        <span class="s3">def </span><span class="s1">method_overwritten</span><span class="s4">(</span><span class="s1">instance</span><span class="s4">, </span><span class="s1">method</span><span class="s4">):</span>
+            <span class="s2">&quot;&quot;&quot;Test if this method has been overridden.&quot;&quot;&quot;</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s1">getattr</span><span class="s4">(</span>
+                <span class="s1">instance</span><span class="s4">, </span><span class="s1">method</span><span class="s4">).</span><span class="s1">__func__ </span><span class="s4">!= </span><span class="s1">getattr</span><span class="s4">(</span><span class="s1">base</span><span class="s4">, </span><span class="s1">method</span><span class="s4">).</span><span class="s1">__func__</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">will_copy</span><span class="s4">():</span>
+            <span class="s3">if </span><span class="s1">method_overwritten</span><span class="s4">(</span><span class="s1">manipulator</span><span class="s4">, </span><span class="s5">&quot;transform_incoming&quot;</span><span class="s4">):</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_copying_manipulators</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s6">0</span><span class="s4">, </span><span class="s1">manipulator</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">method_overwritten</span><span class="s4">(</span><span class="s1">manipulator</span><span class="s4">, </span><span class="s5">&quot;transform_outgoing&quot;</span><span class="s4">):</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_copying_manipulators</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s6">0</span><span class="s4">, </span><span class="s1">manipulator</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">method_overwritten</span><span class="s4">(</span><span class="s1">manipulator</span><span class="s4">, </span><span class="s5">&quot;transform_incoming&quot;</span><span class="s4">):</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_manipulators</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s6">0</span><span class="s4">, </span><span class="s1">manipulator</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">method_overwritten</span><span class="s4">(</span><span class="s1">manipulator</span><span class="s4">, </span><span class="s5">&quot;transform_outgoing&quot;</span><span class="s4">):</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_manipulators</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s6">0</span><span class="s4">, </span><span class="s1">manipulator</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">system_js</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: :class:`SystemJS` helper for this :class:`Database`. 
+ 
+        See the documentation for :class:`SystemJS` for more details. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">SystemJS</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">client</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The client instance for this :class:`Database`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The name of this :class:`Database`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">incoming_manipulators</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: All incoming SON manipulators. 
+ 
+        .. versionchanged:: 3.5 
+          Deprecated. 
+ 
+        .. versionadded:: 2.0 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.incoming_manipulators() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span>
+                <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_manipulators</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">incoming_copying_manipulators</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: All incoming SON copying manipulators. 
+ 
+        .. versionchanged:: 3.5 
+          Deprecated. 
+ 
+        .. versionadded:: 2.0 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.incoming_copying_manipulators() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span>
+                <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_copying_manipulators</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">outgoing_manipulators</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: All outgoing SON manipulators. 
+ 
+        .. versionchanged:: 3.5 
+          Deprecated. 
+ 
+        .. versionadded:: 2.0 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.outgoing_manipulators() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span>
+                <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_manipulators</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">outgoing_copying_manipulators</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: All outgoing SON copying manipulators. 
+ 
+        .. versionchanged:: 3.5 
+          Deprecated. 
+ 
+        .. versionadded:: 2.0 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.outgoing_copying_manipulators() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span>
+                <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_copying_manipulators</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Database</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">client </span><span class="s3">and</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">__name </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">name</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">&quot;Database(%r, %r)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a collection of this database by name. 
+ 
+        Raises InvalidName if an invalid collection name is used. 
+ 
+        :Parameters: 
+          - `name`: the name of the collection to get 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">name</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">'_'</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span>
+                <span class="s5">&quot;Database has no attribute %r. To access the %s&quot;</span>
+                <span class="s5">&quot; collection, use database[%r].&quot; </span><span class="s4">% (</span><span class="s1">name</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">name</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__getitem__</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__getitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a collection of this database by name. 
+ 
+        Raises InvalidName if an invalid collection name is used. 
+ 
+        :Parameters: 
+          - `name`: the name of the collection to get 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">Collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">get_collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                       <span class="s1">write_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a :class:`~pymongo.collection.Collection` with the given name 
+        and options. 
+ 
+        Useful for creating a :class:`~pymongo.collection.Collection` with 
+        different codec options, read preference, and/or write concern from 
+        this :class:`Database`. 
+ 
+          &gt;&gt;&gt; db.read_preference 
+          Primary() 
+          &gt;&gt;&gt; coll1 = db.test 
+          &gt;&gt;&gt; coll1.read_preference 
+          Primary() 
+          &gt;&gt;&gt; from pymongo import ReadPreference 
+          &gt;&gt;&gt; coll2 = db.get_collection( 
+          ...     'test', read_preference=ReadPreference.SECONDARY) 
+          &gt;&gt;&gt; coll2.read_preference 
+          Secondary(tag_sets=None) 
+ 
+        :Parameters: 
+          - `name`: The name of the collection - a string. 
+          - `codec_options` (optional): An instance of 
+            :class:`~bson.codec_options.CodecOptions`. If ``None`` (the 
+            default) the :attr:`codec_options` of this :class:`Database` is 
+            used. 
+          - `read_preference` (optional): The read preference to use. If 
+            ``None`` (the default) the :attr:`read_preference` of this 
+            :class:`Database` is used. See :mod:`~pymongo.read_preferences` 
+            for options. 
+          - `write_concern` (optional): An instance of 
+            :class:`~pymongo.write_concern.WriteConcern`. If ``None`` (the 
+            default) the :attr:`write_concern` of this :class:`Database` is 
+            used. 
+          - `read_concern` (optional): An instance of 
+            :class:`~pymongo.read_concern.ReadConcern`. If ``None`` (the 
+            default) the :attr:`read_concern` of this :class:`Database` is 
+            used. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">Collection</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">,</span>
+            <span class="s1">write_concern</span><span class="s4">, </span><span class="s1">read_concern</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_collection_default_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, **</span><span class="s1">kargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a Collection instance with the default settings.&quot;&quot;&quot;</span>
+        <span class="s1">wc </span><span class="s4">= (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span>
+              <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">acknowledged </span><span class="s3">else </span><span class="s1">WriteConcern</span><span class="s4">())</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">get_collection</span><span class="s4">(</span>
+            <span class="s1">name</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">=</span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">,</span>
+            <span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">,</span>
+            <span class="s1">write_concern</span><span class="s4">=</span><span class="s1">wc</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">create_collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                          <span class="s1">read_preference</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                          <span class="s1">read_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a new :class:`~pymongo.collection.Collection` in this 
+        database. 
+ 
+        Normally collection creation is automatic. This method should 
+        only be used to specify options on 
+        creation. :class:`~pymongo.errors.CollectionInvalid` will be 
+        raised if the collection already exists. 
+ 
+        Options should be passed as keyword arguments to this method. Supported 
+        options vary with MongoDB release. Some examples include: 
+ 
+          - &quot;size&quot;: desired initial size for the collection (in 
+            bytes). For capped collections this size is the max 
+            size of the collection. 
+          - &quot;capped&quot;: if True, this is a capped collection 
+          - &quot;max&quot;: maximum number of objects if capped (optional) 
+ 
+        See the MongoDB documentation for a full list of supported options by 
+        server version. 
+ 
+        :Parameters: 
+          - `name`: the name of the collection to create 
+          - `codec_options` (optional): An instance of 
+            :class:`~bson.codec_options.CodecOptions`. If ``None`` (the 
+            default) the :attr:`codec_options` of this :class:`Database` is 
+            used. 
+          - `read_preference` (optional): The read preference to use. If 
+            ``None`` (the default) the :attr:`read_preference` of this 
+            :class:`Database` is used. 
+          - `write_concern` (optional): An instance of 
+            :class:`~pymongo.write_concern.WriteConcern`. If ``None`` (the 
+            default) the :attr:`write_concern` of this :class:`Database` is 
+            used. 
+          - `read_concern` (optional): An instance of 
+            :class:`~pymongo.read_concern.ReadConcern`. If ``None`` (the 
+            default) the :attr:`read_concern` of this :class:`Database` is 
+            used. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+          - `**kwargs` (optional): additional keyword arguments will 
+            be passed as options for the create collection command 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. versionchanged:: 3.4 
+           Added the collation option. 
+ 
+        .. versionchanged:: 3.0 
+           Added the codec_options, read_preference, and write_concern options. 
+ 
+        .. versionchanged:: 2.2 
+           Removed deprecated argument: options 
+        &quot;&quot;&quot;</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">) </span><span class="s3">as </span><span class="s1">s</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection_names</span><span class="s4">(</span><span class="s1">session</span><span class="s4">=</span><span class="s1">s</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">CollectionInvalid</span><span class="s4">(</span><span class="s5">&quot;collection %s already exists&quot; </span><span class="s4">% </span><span class="s1">name</span><span class="s4">)</span>
+
+            <span class="s3">return </span><span class="s1">Collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s3">True</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">,</span>
+                              <span class="s1">read_preference</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">,</span>
+                              <span class="s1">read_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">s</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_apply_incoming_manipulators</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Apply incoming manipulators to `son`.&quot;&quot;&quot;</span>
+        <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_manipulators</span><span class="s4">:</span>
+            <span class="s1">son </span><span class="s4">= </span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+    <span class="s3">def </span><span class="s1">_apply_incoming_copying_manipulators</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Apply incoming copying manipulators to `son`.&quot;&quot;&quot;</span>
+        <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__incoming_copying_manipulators</span><span class="s4">:</span>
+            <span class="s1">son </span><span class="s4">= </span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">transform_incoming</span><span class="s4">(</span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+    <span class="s3">def </span><span class="s1">_fix_incoming</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Apply manipulators to an incoming SON object before it gets stored. 
+ 
+        :Parameters: 
+          - `son`: the son object going into the database 
+          - `collection`: the collection the son object is being saved in 
+        &quot;&quot;&quot;</span>
+        <span class="s1">son </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_apply_incoming_manipulators</span><span class="s4">(</span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">)</span>
+        <span class="s1">son </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_apply_incoming_copying_manipulators</span><span class="s4">(</span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+    <span class="s3">def </span><span class="s1">_fix_outgoing</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Apply manipulators to a SON object as it comes out of the database. 
+ 
+        :Parameters: 
+          - `son`: the son object coming out of the database 
+          - `collection`: the collection the son object was saved in 
+        &quot;&quot;&quot;</span>
+        <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">reversed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_manipulators</span><span class="s4">):</span>
+            <span class="s1">son </span><span class="s4">= </span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">transform_outgoing</span><span class="s4">(</span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">)</span>
+        <span class="s3">for </span><span class="s1">manipulator </span><span class="s3">in </span><span class="s1">reversed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__outgoing_copying_manipulators</span><span class="s4">):</span>
+            <span class="s1">son </span><span class="s4">= </span><span class="s1">manipulator</span><span class="s4">.</span><span class="s1">transform_outgoing</span><span class="s4">(</span><span class="s1">son</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">son</span>
+
+    <span class="s3">def </span><span class="s1">_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">value</span><span class="s4">=</span><span class="s6">1</span><span class="s4">, </span><span class="s1">check</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                 <span class="s1">allowable_errors</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">,</span>
+                 <span class="s1">codec_options</span><span class="s4">=</span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">,</span>
+                 <span class="s1">write_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">parse_write_concern_error</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Internal command helper.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">command</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s1">command </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s1">command</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)])</span>
+
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s6">5 </span><span class="s3">and </span><span class="s1">write_concern</span><span class="s4">:</span>
+            <span class="s1">command</span><span class="s4">[</span><span class="s5">'writeConcern'</span><span class="s4">] = </span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span>
+
+        <span class="s1">command</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">)</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">) </span><span class="s3">as </span><span class="s1">s</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span><span class="s4">,</span>
+                <span class="s1">command</span><span class="s4">,</span>
+                <span class="s1">slave_ok</span><span class="s4">,</span>
+                <span class="s1">read_preference</span><span class="s4">,</span>
+                <span class="s1">codec_options</span><span class="s4">,</span>
+                <span class="s1">check</span><span class="s4">,</span>
+                <span class="s1">allowable_errors</span><span class="s4">,</span>
+                <span class="s1">parse_write_concern_error</span><span class="s4">=</span><span class="s1">parse_write_concern_error</span><span class="s4">,</span>
+                <span class="s1">session</span><span class="s4">=</span><span class="s1">s</span><span class="s4">,</span>
+                <span class="s1">client</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">value</span><span class="s4">=</span><span class="s6">1</span><span class="s4">, </span><span class="s1">check</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                <span class="s1">allowable_errors</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">,</span>
+                <span class="s1">codec_options</span><span class="s4">=</span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Issue a MongoDB command. 
+ 
+        Send command `command` to the database and return the 
+        response. If `command` is an instance of :class:`basestring` 
+        (:class:`str` in python 3) then the command {`command`: `value`} 
+        will be sent. Otherwise, `command` must be an instance of 
+        :class:`dict` and will be sent as is. 
+ 
+        Any additional keyword arguments will be added to the final 
+        command document before it is sent. 
+ 
+        For example, a command like ``{buildinfo: 1}`` can be sent 
+        using: 
+ 
+        &gt;&gt;&gt; db.command(&quot;buildinfo&quot;) 
+ 
+        For a command where the value matters, like ``{collstats: 
+        collection_name}`` we can do: 
+ 
+        &gt;&gt;&gt; db.command(&quot;collstats&quot;, collection_name) 
+ 
+        For commands that take additional arguments we can use 
+        kwargs. So ``{filemd5: object_id, root: file_root}`` becomes: 
+ 
+        &gt;&gt;&gt; db.command(&quot;filemd5&quot;, object_id, root=file_root) 
+ 
+        :Parameters: 
+          - `command`: document representing the command to be issued, 
+            or the name of the command (for simple commands only). 
+ 
+            .. note:: the order of keys in the `command` document is 
+               significant (the &quot;verb&quot; must come first), so commands 
+               which require multiple keys (e.g. `findandmodify`) 
+               should use an instance of :class:`~bson.son.SON` or 
+               a string and kwargs instead of a Python `dict`. 
+ 
+          - `value` (optional): value to use for the command verb when 
+            `command` is passed as a string 
+          - `check` (optional): check the response for errors, raising 
+            :class:`~pymongo.errors.OperationFailure` if there are any 
+          - `allowable_errors`: if `check` is ``True``, error messages 
+            in this list will be ignored by error-checking 
+          - `read_preference`: The read preference for this operation. 
+            See :mod:`~pymongo.read_preferences` for options. 
+          - `codec_options`: A :class:`~bson.codec_options.CodecOptions` 
+            instance. 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+          - `**kwargs` (optional): additional keyword arguments will 
+            be added to the command document before it is sent 
+ 
+        .. note:: :meth:`command` does **not** obey :attr:`read_preference` 
+           or :attr:`codec_options`. You must use the `read_preference` and 
+           `codec_options` parameters instead. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. versionchanged:: 3.0 
+           Removed the `as_class`, `fields`, `uuid_subtype`, `tag_sets`, 
+           and `secondary_acceptable_latency_ms` option. 
+           Removed `compile_re` option: PyMongo now always represents BSON 
+           regular expressions as :class:`~bson.regex.Regex` objects. Use 
+           :meth:`~bson.regex.Regex.try_compile` to attempt to convert from a 
+           BSON regular expression to a Python regular expression object. 
+           Added the `codec_options` parameter. 
+ 
+        .. versionchanged:: 2.7 
+           Added `compile_re` option. If set to False, PyMongo represented BSON 
+           regular expressions as :class:`~bson.regex.Regex` objects instead of 
+           attempting to compile BSON regular expressions as Python native 
+           regular expressions, thus preventing errors for some incompatible 
+           patterns, see `PYTHON-500`_. 
+ 
+        .. versionchanged:: 2.3 
+           Added `tag_sets` and `secondary_acceptable_latency_ms` options. 
+        .. versionchanged:: 2.2 
+           Added support for `as_class` - the class you want to use for 
+           the resulting documents 
+ 
+        .. _PYTHON-500: https://jira.mongodb.org/browse/PYTHON-500 
+ 
+        .. mongodoc:: commands 
+        &quot;&quot;&quot;</span>
+        <span class="s1">client </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span>
+        <span class="s3">with </span><span class="s1">client</span><span class="s4">.</span><span class="s1">_socket_for_reads</span><span class="s4">(</span><span class="s1">read_preference</span><span class="s4">) </span><span class="s3">as </span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_command</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">, </span><span class="s1">value</span><span class="s4">,</span>
+                                 <span class="s1">check</span><span class="s4">, </span><span class="s1">allowable_errors</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">,</span>
+                                 <span class="s1">codec_options</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_list_collections</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_okay</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Internal listCollections helper.&quot;&quot;&quot;</span>
+
+        <span class="s1">coll </span><span class="s4">= </span><span class="s1">self</span><span class="s4">[</span><span class="s5">&quot;$cmd&quot;</span><span class="s4">]</span>
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt; </span><span class="s6">2</span><span class="s4">:</span>
+            <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">&quot;listCollections&quot;</span><span class="s4">, </span><span class="s6">1</span><span class="s4">),</span>
+                       <span class="s4">(</span><span class="s5">&quot;cursor&quot;</span><span class="s4">, {})])</span>
+            <span class="s1">cmd</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">)</span>
+            <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span>
+                    <span class="s1">session</span><span class="s4">, </span><span class="s1">close</span><span class="s4">=</span><span class="s3">False</span><span class="s4">) </span><span class="s3">as </span><span class="s1">tmp_session</span><span class="s4">:</span>
+                <span class="s1">cursor </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_command</span><span class="s4">(</span>
+                    <span class="s1">sock_info</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">slave_okay</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">tmp_session</span><span class="s4">)[</span><span class="s5">&quot;cursor&quot;</span><span class="s4">]</span>
+                <span class="s3">return </span><span class="s1">CommandCursor</span><span class="s4">(</span>
+                    <span class="s1">coll</span><span class="s4">,</span>
+                    <span class="s1">cursor</span><span class="s4">,</span>
+                    <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">,</span>
+                    <span class="s1">session</span><span class="s4">=</span><span class="s1">tmp_session</span><span class="s4">,</span>
+                    <span class="s1">explicit_session</span><span class="s4">=</span><span class="s1">session </span><span class="s3">is not None</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">match </span><span class="s4">= </span><span class="s1">_INDEX_REGEX</span>
+            <span class="s3">if </span><span class="s5">&quot;filter&quot; </span><span class="s3">in </span><span class="s1">kwargs</span><span class="s4">:</span>
+                <span class="s1">match </span><span class="s4">= {</span><span class="s5">&quot;$and&quot;</span><span class="s4">: [</span><span class="s1">_INDEX_REGEX</span><span class="s4">, </span><span class="s1">kwargs</span><span class="s4">[</span><span class="s5">&quot;filter&quot;</span><span class="s4">]]}</span>
+            <span class="s1">dblen </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s5">&quot;utf8&quot;</span><span class="s4">) + </span><span class="s7">b&quot;.&quot;</span><span class="s4">)</span>
+            <span class="s1">pipeline </span><span class="s4">= [</span>
+                <span class="s4">{</span><span class="s5">&quot;$project&quot;</span><span class="s4">: {</span><span class="s5">&quot;name&quot;</span><span class="s4">: {</span><span class="s5">&quot;$substr&quot;</span><span class="s4">: [</span><span class="s5">&quot;$name&quot;</span><span class="s4">, </span><span class="s1">dblen</span><span class="s4">, -</span><span class="s6">1</span><span class="s4">]},</span>
+                              <span class="s5">&quot;options&quot;</span><span class="s4">: </span><span class="s6">1</span><span class="s4">}},</span>
+                <span class="s4">{</span><span class="s5">&quot;$match&quot;</span><span class="s4">: </span><span class="s1">match</span><span class="s4">}</span>
+            <span class="s4">]</span>
+            <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">&quot;aggregate&quot;</span><span class="s4">, </span><span class="s5">&quot;system.namespaces&quot;</span><span class="s4">),</span>
+                       <span class="s4">(</span><span class="s5">&quot;pipeline&quot;</span><span class="s4">, </span><span class="s1">pipeline</span><span class="s4">),</span>
+                       <span class="s4">(</span><span class="s5">&quot;cursor&quot;</span><span class="s4">, </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;cursor&quot;</span><span class="s4">, {}))])</span>
+            <span class="s1">cursor </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_command</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">slave_okay</span><span class="s4">)[</span><span class="s5">&quot;cursor&quot;</span><span class="s4">]</span>
+            <span class="s3">return </span><span class="s1">CommandCursor</span><span class="s4">(</span><span class="s1">coll</span><span class="s4">, </span><span class="s1">cursor</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">list_collections</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a cursor over the collectons of this database. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+          - `**kwargs` (optional): Optional parameters of the 
+            `listCollections command 
+            &lt;https://docs.mongodb.com/manual/reference/command/listCollections/&gt;`_ 
+            can be passed as keyword arguments to this method. The supported 
+            options differ by server version. 
+ 
+        :Returns: 
+          An instance of :class:`~pymongo.command_cursor.CommandCursor`. 
+ 
+        .. versionadded:: 3.6 
+        &quot;&quot;&quot;</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_socket_for_reads</span><span class="s4">(</span>
+                <span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">) </span><span class="s3">as </span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_okay</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_list_collections</span><span class="s4">(</span>
+                <span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_okay</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">list_collection_names</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a list of all the collection names in this database. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionadded:: 3.6 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;name&quot;</span><span class="s4">]</span>
+                <span class="s3">for </span><span class="s1">result </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">list_collections</span><span class="s4">(</span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)]</span>
+
+    <span class="s3">def </span><span class="s1">collection_names</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">include_system_collections</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                         <span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a list of all the collection names in this database. 
+ 
+        :Parameters: 
+          - `include_system_collections` (optional): if ``False`` list 
+            will not include system collections (e.g ``system.indexes``) 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">kws </span><span class="s4">= {} </span><span class="s3">if </span><span class="s1">include_system_collections </span><span class="s3">else </span><span class="s1">_SYSTEM_FILTER</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;name&quot;</span><span class="s4">]</span>
+                <span class="s3">for </span><span class="s1">result </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">list_collections</span><span class="s4">(</span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">kws</span><span class="s4">)]</span>
+
+    <span class="s3">def </span><span class="s1">drop_collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name_or_collection</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Drop a collection. 
+ 
+        :Parameters: 
+          - `name_or_collection`: the name of a collection to drop or the 
+            collection object itself 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. note:: The :attr:`~pymongo.database.Database.write_concern` of 
+           this database is automatically applied to this operation when using 
+           MongoDB &gt;= 3.4. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. versionchanged:: 3.4 
+           Apply this database's write concern automatically to this operation 
+           when connected to MongoDB &gt;= 3.4. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">name </span><span class="s4">= </span><span class="s1">name_or_collection</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">Collection</span><span class="s4">):</span>
+            <span class="s1">name </span><span class="s4">= </span><span class="s1">name</span><span class="s4">.</span><span class="s1">name</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;name_or_collection must be an &quot;</span>
+                            <span class="s5">&quot;instance of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_purge_index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span><span class="s4">, </span><span class="s1">name</span><span class="s4">)</span>
+
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_socket_for_reads</span><span class="s4">(</span>
+                <span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">) </span><span class="s3">as </span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_command</span><span class="s4">(</span>
+                <span class="s1">sock_info</span><span class="s4">, </span><span class="s5">'drop'</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">, </span><span class="s1">_unicode</span><span class="s4">(</span><span class="s1">name</span><span class="s4">),</span>
+                <span class="s1">allowable_errors</span><span class="s4">=[</span><span class="s5">'ns not found'</span><span class="s4">],</span>
+                <span class="s1">write_concern</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">,</span>
+                <span class="s1">parse_write_concern_error</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                <span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">validate_collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name_or_collection</span><span class="s4">,</span>
+                            <span class="s1">scandata</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">full</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Validate a collection. 
+ 
+        Returns a dict of validation info. Raises CollectionInvalid if 
+        validation fails. 
+ 
+        :Parameters: 
+          - `name_or_collection`: A Collection object or the name of a 
+            collection to validate. 
+          - `scandata`: Do extra checks beyond checking the overall 
+            structure of the collection. 
+          - `full`: Have the server do a more thorough scan of the 
+            collection. Use with `scandata` for a thorough scan 
+            of the structure of the collection and the individual 
+            documents. 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">name </span><span class="s4">= </span><span class="s1">name_or_collection</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">Collection</span><span class="s4">):</span>
+            <span class="s1">name </span><span class="s4">= </span><span class="s1">name</span><span class="s4">.</span><span class="s1">name</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;name_or_collection must be an instance of &quot;</span>
+                            <span class="s5">&quot;%s or Collection&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+
+        <span class="s1">result </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;validate&quot;</span><span class="s4">, </span><span class="s1">_unicode</span><span class="s4">(</span><span class="s1">name</span><span class="s4">),</span>
+                              <span class="s1">scandata</span><span class="s4">=</span><span class="s1">scandata</span><span class="s4">, </span><span class="s1">full</span><span class="s4">=</span><span class="s1">full</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+        <span class="s1">valid </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s0"># Pre 1.9 results</span>
+        <span class="s3">if </span><span class="s5">&quot;result&quot; </span><span class="s3">in </span><span class="s1">result</span><span class="s4">:</span>
+            <span class="s1">info </span><span class="s4">= </span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;result&quot;</span><span class="s4">]</span>
+            <span class="s3">if </span><span class="s1">info</span><span class="s4">.</span><span class="s1">find</span><span class="s4">(</span><span class="s5">&quot;exception&quot;</span><span class="s4">) != -</span><span class="s6">1 </span><span class="s3">or </span><span class="s1">info</span><span class="s4">.</span><span class="s1">find</span><span class="s4">(</span><span class="s5">&quot;corrupt&quot;</span><span class="s4">) != -</span><span class="s6">1</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">CollectionInvalid</span><span class="s4">(</span><span class="s5">&quot;%s invalid: %s&quot; </span><span class="s4">% (</span><span class="s1">name</span><span class="s4">, </span><span class="s1">info</span><span class="s4">))</span>
+        <span class="s0"># Sharded results</span>
+        <span class="s3">elif </span><span class="s5">&quot;raw&quot; </span><span class="s3">in </span><span class="s1">result</span><span class="s4">:</span>
+            <span class="s3">for </span><span class="s1">_</span><span class="s4">, </span><span class="s1">res </span><span class="s3">in </span><span class="s1">iteritems</span><span class="s4">(</span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;raw&quot;</span><span class="s4">]):</span>
+                <span class="s3">if </span><span class="s5">&quot;result&quot; </span><span class="s3">in </span><span class="s1">res</span><span class="s4">:</span>
+                    <span class="s1">info </span><span class="s4">= </span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;result&quot;</span><span class="s4">]</span>
+                    <span class="s3">if </span><span class="s4">(</span><span class="s1">info</span><span class="s4">.</span><span class="s1">find</span><span class="s4">(</span><span class="s5">&quot;exception&quot;</span><span class="s4">) != -</span><span class="s6">1 </span><span class="s3">or</span>
+                            <span class="s1">info</span><span class="s4">.</span><span class="s1">find</span><span class="s4">(</span><span class="s5">&quot;corrupt&quot;</span><span class="s4">) != -</span><span class="s6">1</span><span class="s4">):</span>
+                        <span class="s3">raise </span><span class="s1">CollectionInvalid</span><span class="s4">(</span><span class="s5">&quot;%s invalid: &quot;</span>
+                                                <span class="s5">&quot;%s&quot; </span><span class="s4">% (</span><span class="s1">name</span><span class="s4">, </span><span class="s1">info</span><span class="s4">))</span>
+                <span class="s3">elif not </span><span class="s1">res</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;valid&quot;</span><span class="s4">, </span><span class="s3">False</span><span class="s4">):</span>
+                    <span class="s1">valid </span><span class="s4">= </span><span class="s3">False</span>
+                    <span class="s3">break</span>
+        <span class="s0"># Post 1.9 non-sharded results.</span>
+        <span class="s3">elif not </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;valid&quot;</span><span class="s4">, </span><span class="s3">False</span><span class="s4">):</span>
+            <span class="s1">valid </span><span class="s4">= </span><span class="s3">False</span>
+
+        <span class="s3">if not </span><span class="s1">valid</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">CollectionInvalid</span><span class="s4">(</span><span class="s5">&quot;%s invalid: %r&quot; </span><span class="s4">% (</span><span class="s1">name</span><span class="s4">, </span><span class="s1">result</span><span class="s4">))</span>
+
+        <span class="s3">return </span><span class="s1">result</span>
+
+    <span class="s3">def </span><span class="s1">current_op</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">include_all</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get information on operations currently running. 
+ 
+        :Parameters: 
+          - `include_all` (optional): if ``True`` also list currently 
+            idle operations in the result 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">&quot;currentOp&quot;</span><span class="s4">, </span><span class="s6">1</span><span class="s4">), (</span><span class="s5">&quot;$all&quot;</span><span class="s4">, </span><span class="s1">include_all</span><span class="s4">)])</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_socket_for_writes</span><span class="s4">() </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s6">4</span><span class="s4">:</span>
+                <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">) </span><span class="s3">as </span><span class="s1">s</span><span class="s4">:</span>
+                    <span class="s3">return </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;admin&quot;</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">s</span><span class="s4">,</span>
+                                             <span class="s1">client</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">)</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">spec </span><span class="s4">= {</span><span class="s5">&quot;$all&quot;</span><span class="s4">: </span><span class="s3">True</span><span class="s4">} </span><span class="s3">if </span><span class="s1">include_all </span><span class="s3">else </span><span class="s4">{}</span>
+                <span class="s3">return </span><span class="s1">_first_batch</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s5">&quot;admin&quot;</span><span class="s4">, </span><span class="s5">&quot;$cmd.sys.inprog&quot;</span><span class="s4">,</span>
+                                    <span class="s1">spec</span><span class="s4">, -</span><span class="s6">1</span><span class="s4">, </span><span class="s3">True</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">,</span>
+                                    <span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">,</span>
+                                    <span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">.</span><span class="s1">_event_listeners</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">profiling_level</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get the database's current profiling level. 
+ 
+        Returns one of (:data:`~pymongo.OFF`, 
+        :data:`~pymongo.SLOW_ONLY`, :data:`~pymongo.ALL`). 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. mongodoc:: profiling 
+        &quot;&quot;&quot;</span>
+        <span class="s1">result </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;profile&quot;</span><span class="s4">, -</span><span class="s6">1</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+        <span class="s3">assert </span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;was&quot;</span><span class="s4">] &gt;= </span><span class="s6">0 </span><span class="s3">and </span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;was&quot;</span><span class="s4">] &lt;= </span><span class="s6">2</span>
+        <span class="s3">return </span><span class="s1">result</span><span class="s4">[</span><span class="s5">&quot;was&quot;</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">set_profiling_level</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">level</span><span class="s4">, </span><span class="s1">slow_ms</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Set the database's profiling level. 
+ 
+        :Parameters: 
+          - `level`: Specifies a profiling level, see list of possible values 
+            below. 
+          - `slow_ms`: Optionally modify the threshold for the profile to 
+            consider a query or operation.  Even if the profiler is off queries 
+            slower than the `slow_ms` level will get written to the logs. 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        Possible `level` values: 
+ 
+        +----------------------------+------------------------------------+ 
+        | Level                      | Setting                            | 
+        +============================+====================================+ 
+        | :data:`~pymongo.OFF`       | Off. No profiling.                 | 
+        +----------------------------+------------------------------------+ 
+        | :data:`~pymongo.SLOW_ONLY` | On. Only includes slow operations. | 
+        +----------------------------+------------------------------------+ 
+        | :data:`~pymongo.ALL`       | On. Includes all operations.       | 
+        +----------------------------+------------------------------------+ 
+ 
+        Raises :class:`ValueError` if level is not one of 
+        (:data:`~pymongo.OFF`, :data:`~pymongo.SLOW_ONLY`, 
+        :data:`~pymongo.ALL`). 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. mongodoc:: profiling 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">level</span><span class="s4">, </span><span class="s1">int</span><span class="s4">) </span><span class="s3">or </span><span class="s1">level </span><span class="s4">&lt; </span><span class="s6">0 </span><span class="s3">or </span><span class="s1">level </span><span class="s4">&gt; </span><span class="s6">2</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;level must be one of (OFF, SLOW_ONLY, ALL)&quot;</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">slow_ms </span><span class="s3">is not None and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">slow_ms</span><span class="s4">, </span><span class="s1">int</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;slow_ms must be an integer&quot;</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">slow_ms </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;profile&quot;</span><span class="s4">, </span><span class="s1">level</span><span class="s4">, </span><span class="s1">slowms</span><span class="s4">=</span><span class="s1">slow_ms</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;profile&quot;</span><span class="s4">, </span><span class="s1">level</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">profiling_info</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Returns a list containing current profiling information. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. mongodoc:: profiling 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">[</span><span class="s5">&quot;system.profile&quot;</span><span class="s4">].</span><span class="s1">find</span><span class="s4">(</span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">error</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Get the error if one occurred on the last operation. 
+ 
+        This method is obsolete: all MongoDB write operations (insert, update, 
+        remove, and so on) use the write concern ``w=1`` and report their 
+        errors by default. 
+ 
+        .. versionchanged:: 2.8 
+           Deprecated. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.error() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s1">error </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;getlasterror&quot;</span><span class="s4">)</span>
+        <span class="s1">error_msg </span><span class="s4">= </span><span class="s1">error</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;err&quot;</span><span class="s4">, </span><span class="s5">&quot;&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">error_msg </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+        <span class="s3">if </span><span class="s1">error_msg</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">&quot;not master&quot;</span><span class="s4">):</span>
+            <span class="s0"># Reset primary server and request check, if another thread isn't</span>
+            <span class="s0"># doing so already.</span>
+            <span class="s1">primary </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">primary</span>
+            <span class="s3">if </span><span class="s1">primary</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">_reset_server_and_request_check</span><span class="s4">(</span><span class="s1">primary</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">error</span>
+
+    <span class="s3">def </span><span class="s1">last_status</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Get status information from the last operation. 
+ 
+        This method is obsolete: all MongoDB write operations (insert, update, 
+        remove, and so on) use the write concern ``w=1`` and report their 
+        errors by default. 
+ 
+        Returns a SON object with status information. 
+ 
+        .. versionchanged:: 2.8 
+           Deprecated. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;last_status() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;getlasterror&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">previous_error</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Get the most recent error on this database. 
+ 
+        This method is obsolete: all MongoDB write operations (insert, update, 
+        remove, and so on) use the write concern ``w=1`` and report their 
+        errors by default. 
+ 
+        Only returns errors that have occurred since the last call to 
+        :meth:`reset_error_history`. Returns None if no such errors have 
+        occurred. 
+ 
+        .. versionchanged:: 2.8 
+           Deprecated. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;previous_error() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s1">error </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;getpreverror&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">error</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;err&quot;</span><span class="s4">, </span><span class="s6">0</span><span class="s4">) </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+        <span class="s3">return </span><span class="s1">error</span>
+
+    <span class="s3">def </span><span class="s1">reset_error_history</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Reset the error history of this database. 
+ 
+        This method is obsolete: all MongoDB write operations (insert, update, 
+        remove, and so on) use the write concern ``w=1`` and report their 
+        errors by default. 
+ 
+        Calls to :meth:`previous_error` will only return errors that have 
+        occurred since the most recent call to this method. 
+ 
+        .. versionchanged:: 2.8 
+           Deprecated. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;reset_error_history() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;reseterror&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__next__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;'Database' object is not iterable&quot;</span><span class="s4">)</span>
+
+    <span class="s1">next </span><span class="s4">= </span><span class="s1">__next__</span>
+
+    <span class="s3">def </span><span class="s1">_default_role</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return the default user role for this database.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">name </span><span class="s4">== </span><span class="s5">&quot;admin&quot;</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">read_only</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s5">&quot;readAnyDatabase&quot;</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s5">&quot;root&quot;</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">read_only</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s5">&quot;read&quot;</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s5">&quot;dbOwner&quot;</span>
+
+    <span class="s3">def </span><span class="s1">_create_or_update_user</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">, </span><span class="s1">create</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Use a command to create (if create=True) or modify a user. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">opts </span><span class="s4">= {}</span>
+        <span class="s3">if </span><span class="s1">read_only </span><span class="s3">or </span><span class="s4">(</span><span class="s1">create </span><span class="s3">and </span><span class="s5">&quot;roles&quot; </span><span class="s3">not in </span><span class="s1">kwargs</span><span class="s4">):</span>
+            <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Creating a user with the read_only option &quot;</span>
+                          <span class="s5">&quot;or without roles is deprecated in MongoDB &quot;</span>
+                          <span class="s5">&quot;&gt;= 2.6&quot;</span><span class="s4">, </span><span class="s1">DeprecationWarning</span><span class="s4">)</span>
+
+            <span class="s1">opts</span><span class="s4">[</span><span class="s5">&quot;roles&quot;</span><span class="s4">] = [</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_default_role</span><span class="s4">(</span><span class="s1">read_only</span><span class="s4">)]</span>
+
+        <span class="s3">elif </span><span class="s1">read_only</span><span class="s4">:</span>
+            <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;The read_only option is deprecated in MongoDB &quot;</span>
+                          <span class="s5">&quot;&gt;= 2.6, use 'roles' instead&quot;</span><span class="s4">, </span><span class="s1">DeprecationWarning</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">password </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s0"># We always salt and hash client side.</span>
+            <span class="s3">if </span><span class="s5">&quot;digestPassword&quot; </span><span class="s3">in </span><span class="s1">kwargs</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">&quot;The digestPassword option is not &quot;</span>
+                                         <span class="s5">&quot;supported via add_user. Please use &quot;</span>
+                                         <span class="s5">&quot;db.command('createUser', ...) &quot;</span>
+                                         <span class="s5">&quot;instead for this option.&quot;</span><span class="s4">)</span>
+            <span class="s1">opts</span><span class="s4">[</span><span class="s5">&quot;pwd&quot;</span><span class="s4">] = </span><span class="s1">auth</span><span class="s4">.</span><span class="s1">_password_digest</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">password</span><span class="s4">)</span>
+            <span class="s1">opts</span><span class="s4">[</span><span class="s5">&quot;digestPassword&quot;</span><span class="s4">] = </span><span class="s3">False</span>
+
+        <span class="s0"># Don't send {} as writeConcern.</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">acknowledged </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span><span class="s4">:</span>
+            <span class="s1">opts</span><span class="s4">[</span><span class="s5">&quot;writeConcern&quot;</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span>
+        <span class="s1">opts</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">create</span><span class="s4">:</span>
+            <span class="s1">command_name </span><span class="s4">= </span><span class="s5">&quot;createUser&quot;</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">command_name </span><span class="s4">= </span><span class="s5">&quot;updateUser&quot;</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s1">command_name</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">opts</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">add_user</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">password</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s4">**</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Create user `name` with password `password`. 
+ 
+        Add a new user with permissions for this :class:`Database`. 
+ 
+        .. note:: Will change the password if user `name` already exists. 
+ 
+        .. note:: add_user is deprecated and will be removed in PyMongo 
+          4.0. Starting with MongoDB 2.6 user management is handled with four 
+          database commands, createUser_, usersInfo_, updateUser_, and 
+          dropUser_. 
+ 
+          To create a user:: 
+ 
+            db.command(&quot;createUser&quot;, &quot;admin&quot;, pwd=&quot;password&quot;, roles=[&quot;root&quot;]) 
+ 
+          To create a read-only user:: 
+ 
+            db.command(&quot;createUser&quot;, &quot;user&quot;, pwd=&quot;password&quot;, roles=[&quot;read&quot;]) 
+ 
+          To change a password:: 
+ 
+            db.command(&quot;updateUser&quot;, &quot;user&quot;, pwd=&quot;newpassword&quot;) 
+ 
+          Or change roles:: 
+ 
+            db.command(&quot;updateUser&quot;, &quot;user&quot;, roles=[&quot;readWrite&quot;]) 
+ 
+        .. _createUser: https://docs.mongodb.com/manual/reference/command/createUser/ 
+        .. _usersInfo: https://docs.mongodb.com/manual/reference/command/usersInfo/ 
+        .. _updateUser: https://docs.mongodb.com/manual/reference/command/updateUser/ 
+        .. _dropUser: https://docs.mongodb.com/manual/reference/command/createUser/ 
+ 
+        :Parameters: 
+          - `name`: the name of the user to create 
+          - `password` (optional): the password of the user to create. Can not 
+            be used with the ``userSource`` argument. 
+          - `read_only` (optional): if ``True`` the user will be read only 
+          - `**kwargs` (optional): optional fields for the user document 
+            (e.g. ``userSource``, ``otherDBRoles``, or ``roles``). See 
+            `&lt;http://docs.mongodb.org/manual/reference/privilege-documents&gt;`_ 
+            for more information. 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. Deprecated add_user. 
+ 
+        .. versionchanged:: 2.5 
+           Added kwargs support for optional fields introduced in MongoDB 2.4 
+ 
+        .. versionchanged:: 2.2 
+           Added support for read only users 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;add_user is deprecated and will be removed in PyMongo &quot;</span>
+                      <span class="s5">&quot;4.0. Use db.command with createUser or updateUser &quot;</span>
+                      <span class="s5">&quot;instead&quot;</span><span class="s4">, </span><span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;name must be an &quot;</span>
+                            <span class="s5">&quot;instance of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+        <span class="s3">if </span><span class="s1">password </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">password</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;password must be an &quot;</span>
+                                <span class="s5">&quot;instance of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+            <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">password</span><span class="s4">) == </span><span class="s6">0</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;password can't be empty&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">read_only </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">read_only </span><span class="s4">= </span><span class="s1">common</span><span class="s4">.</span><span class="s1">validate_boolean</span><span class="s4">(</span><span class="s5">'read_only'</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s5">'roles' </span><span class="s3">in </span><span class="s1">kwargs</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">&quot;Can not use &quot;</span>
+                                         <span class="s5">&quot;read_only and roles together&quot;</span><span class="s4">)</span>
+
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">uinfo </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;usersInfo&quot;</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+            <span class="s0"># Create the user if not found in uinfo, otherwise update one.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_create_or_update_user</span><span class="s4">(</span>
+                <span class="s4">(</span><span class="s3">not </span><span class="s1">uinfo</span><span class="s4">[</span><span class="s5">&quot;users&quot;</span><span class="s4">]), </span><span class="s1">name</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">,</span>
+                <span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">OperationFailure </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+            <span class="s0"># Unauthorized. Attempt to create the user in case of</span>
+            <span class="s0"># localhost exception.</span>
+            <span class="s3">if </span><span class="s1">exc</span><span class="s4">.</span><span class="s1">code </span><span class="s4">== </span><span class="s6">13</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_create_or_update_user</span><span class="s4">(</span>
+                    <span class="s3">True</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">raise</span>
+
+    <span class="s3">def </span><span class="s1">remove_user</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Remove user `name` from this :class:`Database`. 
+ 
+        User `name` will no longer have permissions to access this 
+        :class:`Database`. 
+ 
+        .. note:: remove_user is deprecated and will be removed in PyMongo 
+          4.0. Use the dropUser command instead:: 
+ 
+            db.command(&quot;dropUser&quot;, &quot;user&quot;) 
+ 
+        :Parameters: 
+          - `name`: the name of the user to remove 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. Deprecated remove_user. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;remove_user is deprecated and will be removed in &quot;</span>
+                      <span class="s5">&quot;PyMongo 4.0. Use db.command with dropUser &quot;</span>
+                      <span class="s5">&quot;instead&quot;</span><span class="s4">, </span><span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">&quot;dropUser&quot;</span><span class="s4">, </span><span class="s1">name</span><span class="s4">)])</span>
+        <span class="s0"># Don't send {} as writeConcern.</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">acknowledged </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span><span class="s4">:</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s5">&quot;writeConcern&quot;</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">authenticate</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">password</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                     <span class="s1">source</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">mechanism</span><span class="s4">=</span><span class="s5">'DEFAULT'</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Authenticate to use this database. 
+ 
+        .. warning:: Starting in MongoDB 3.6, calling :meth:`authenticate` 
+          invalidates all existing cursors. It may also leave logical sessions 
+          open on the server for up to 30 minutes until they time out. 
+ 
+        Authentication lasts for the life of the underlying client 
+        instance, or until :meth:`logout` is called. 
+ 
+        Raises :class:`TypeError` if (required) `name`, (optional) `password`, 
+        or (optional) `source` is not an instance of :class:`basestring` 
+        (:class:`str` in python 3). 
+ 
+        .. note:: 
+          - This method authenticates the current connection, and 
+            will also cause all new :class:`~socket.socket` connections 
+            in the underlying client instance to be authenticated automatically. 
+ 
+          - Authenticating more than once on the same database with different 
+            credentials is not supported. You must call :meth:`logout` before 
+            authenticating with new credentials. 
+ 
+          - When sharing a client instance between multiple threads, all 
+            threads will share the authentication. If you need different 
+            authentication profiles for different purposes you must use 
+            distinct client instances. 
+ 
+        :Parameters: 
+          - `name`: the name of the user to authenticate. Optional when 
+            `mechanism` is MONGODB-X509 and the MongoDB server version is 
+            &gt;= 3.4. 
+          - `password` (optional): the password of the user to authenticate. 
+            Not used with GSSAPI or MONGODB-X509 authentication. 
+          - `source` (optional): the database to authenticate on. If not 
+            specified the current database is used. 
+          - `mechanism` (optional): See 
+            :data:`~pymongo.auth.MECHANISMS` for options. 
+            By default, use SCRAM-SHA-1 with MongoDB 3.0 and later, 
+            MONGODB-CR (MongoDB Challenge Response protocol) for older servers. 
+          - `authMechanismProperties` (optional): Used to specify 
+            authentication mechanism specific options. To specify the service 
+            name for GSSAPI authentication pass 
+            authMechanismProperties='SERVICE_NAME:&lt;service name&gt;' 
+ 
+        .. versionchanged:: 3.5 
+           Deprecated. Authenticating multiple users conflicts with support for 
+           logical sessions in MongoDB 3.6. To authenticate as multiple users, 
+           create multiple instances of MongoClient. 
+ 
+        .. versionadded:: 2.8 
+           Use SCRAM-SHA-1 with MongoDB 3.0 and later. 
+ 
+        .. versionchanged:: 2.5 
+           Added the `source` and `mechanism` parameters. :meth:`authenticate` 
+           now raises a subclass of :class:`~pymongo.errors.PyMongoError` if 
+           authentication fails due to invalid credentials or configuration 
+           issues. 
+ 
+        .. mongodoc:: authenticate 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">name </span><span class="s3">is not None and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;name must be an &quot;</span>
+                            <span class="s5">&quot;instance of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+        <span class="s3">if </span><span class="s1">password </span><span class="s3">is not None and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">password</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;password must be an &quot;</span>
+                            <span class="s5">&quot;instance of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+        <span class="s3">if </span><span class="s1">source </span><span class="s3">is not None and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">source</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;source must be an &quot;</span>
+                            <span class="s5">&quot;instance of %s&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+        <span class="s1">common</span><span class="s4">.</span><span class="s1">validate_auth_mechanism</span><span class="s4">(</span><span class="s5">'mechanism'</span><span class="s4">, </span><span class="s1">mechanism</span><span class="s4">)</span>
+
+        <span class="s1">validated_options </span><span class="s4">= {}</span>
+        <span class="s3">for </span><span class="s1">option</span><span class="s4">, </span><span class="s1">value </span><span class="s3">in </span><span class="s1">iteritems</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">):</span>
+            <span class="s1">normalized</span><span class="s4">, </span><span class="s1">val </span><span class="s4">= </span><span class="s1">common</span><span class="s4">.</span><span class="s1">validate_auth_option</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+            <span class="s1">validated_options</span><span class="s4">[</span><span class="s1">normalized</span><span class="s4">] = </span><span class="s1">val</span>
+
+        <span class="s1">credentials </span><span class="s4">= </span><span class="s1">auth</span><span class="s4">.</span><span class="s1">_build_credentials_tuple</span><span class="s4">(</span>
+            <span class="s1">mechanism</span><span class="s4">,</span>
+            <span class="s1">source </span><span class="s3">or </span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">,</span>
+            <span class="s1">name</span><span class="s4">,</span>
+            <span class="s1">password</span><span class="s4">,</span>
+            <span class="s1">validated_options</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">.</span><span class="s1">_cache_credentials</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">,</span>
+            <span class="s1">credentials</span><span class="s4">,</span>
+            <span class="s1">connect</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+
+        <span class="s3">return True</span>
+
+    <span class="s3">def </span><span class="s1">logout</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Deauthorize use of this database. 
+ 
+        .. warning:: Starting in MongoDB 3.6, calling :meth:`logout` 
+          invalidates all existing cursors. It may also leave logical sessions 
+          open on the server for up to 30 minutes until they time out. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.logout() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s0"># Sockets will be deauthenticated as they are used.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">.</span><span class="s1">_purge_credentials</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">dereference</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dbref</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Dereference a :class:`~bson.dbref.DBRef`, getting the 
+        document it points to. 
+ 
+        Raises :class:`TypeError` if `dbref` is not an instance of 
+        :class:`~bson.dbref.DBRef`. Returns a document, or ``None`` if 
+        the reference does not point to a valid document.  Raises 
+        :class:`ValueError` if `dbref` has a database specified that 
+        is different from the current database. 
+ 
+        :Parameters: 
+          - `dbref`: the reference 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+          - `**kwargs` (optional): any additional keyword arguments 
+            are the same as the arguments to 
+            :meth:`~pymongo.collection.Collection.find`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">dbref</span><span class="s4">, </span><span class="s1">DBRef</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;cannot dereference a %s&quot; </span><span class="s4">% </span><span class="s1">type</span><span class="s4">(</span><span class="s1">dbref</span><span class="s4">))</span>
+        <span class="s3">if </span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">database </span><span class="s3">is not None and </span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">database </span><span class="s4">!= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;trying to dereference a DBRef that points to &quot;</span>
+                             <span class="s5">&quot;another database (%r not %r)&quot; </span><span class="s4">% (</span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">database</span><span class="s4">,</span>
+                                                               <span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">[</span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">].</span><span class="s1">find_one</span><span class="s4">(</span>
+            <span class="s4">{</span><span class="s5">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">dbref</span><span class="s4">.</span><span class="s1">id</span><span class="s4">}, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">eval</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">code</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Evaluate a JavaScript expression in MongoDB. 
+ 
+        :Parameters: 
+          - `code`: string representation of JavaScript code to be 
+            evaluated 
+          - `args` (optional): additional positional arguments are 
+            passed to the `code` being evaluated 
+ 
+        .. warning:: the eval command is deprecated in MongoDB 3.0 and 
+          will be removed in a future server version. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;Database.eval() is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">code</span><span class="s4">, </span><span class="s1">Code</span><span class="s4">):</span>
+            <span class="s1">code </span><span class="s4">= </span><span class="s1">Code</span><span class="s4">(</span><span class="s1">code</span><span class="s4">)</span>
+
+        <span class="s1">result </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;$eval&quot;</span><span class="s4">, </span><span class="s1">code</span><span class="s4">, </span><span class="s1">args</span><span class="s4">=</span><span class="s1">args</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;retval&quot;</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__call__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;This is only here so that some API misusages are easier to debug. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;'Database' object is not callable. If you meant to &quot;</span>
+                        <span class="s5">&quot;call the '%s' method on a '%s' object it is &quot;</span>
+                        <span class="s5">&quot;failing because no such method exists.&quot; </span><span class="s4">% (</span>
+                            <span class="s1">self</span><span class="s4">.</span><span class="s1">__name</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__client</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">))</span>
+
+
+<span class="s3">class </span><span class="s1">SystemJS</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Helper class for dealing with stored JavaScript. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">database</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Get a system js helper for the database `database`. 
+ 
+        SystemJS will be removed in PyMongo 4.0. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;SystemJS is deprecated&quot;</span><span class="s4">,</span>
+                      <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">if not </span><span class="s1">database</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">acknowledged</span><span class="s4">:</span>
+            <span class="s1">database </span><span class="s4">= </span><span class="s1">database</span><span class="s4">.</span><span class="s1">client</span><span class="s4">.</span><span class="s1">get_database</span><span class="s4">(</span>
+                <span class="s1">database</span><span class="s4">.</span><span class="s1">name</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">=</span><span class="s1">WriteConcern</span><span class="s4">())</span>
+        <span class="s0"># can't just assign it since we've overridden __setattr__</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s5">&quot;_db&quot;</span><span class="s4">, </span><span class="s1">database</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">code</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_db</span><span class="s4">.</span><span class="s1">system</span><span class="s4">.</span><span class="s1">js</span><span class="s4">.</span><span class="s1">replace_one</span><span class="s4">(</span>
+            <span class="s4">{</span><span class="s5">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">name</span><span class="s4">}, {</span><span class="s5">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">name</span><span class="s4">, </span><span class="s5">&quot;value&quot;</span><span class="s4">: </span><span class="s1">Code</span><span class="s4">(</span><span class="s1">code</span><span class="s4">)}, </span><span class="s3">True</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__setitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">code</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">code</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__delattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_db</span><span class="s4">.</span><span class="s1">system</span><span class="s4">.</span><span class="s1">js</span><span class="s4">.</span><span class="s1">delete_one</span><span class="s4">({</span><span class="s5">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">name</span><span class="s4">})</span>
+
+    <span class="s3">def </span><span class="s1">__delitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__delattr__</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s3">return lambda </span><span class="s4">*</span><span class="s1">args</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_db</span><span class="s4">.</span><span class="s1">eval</span><span class="s4">(</span><span class="s1">Code</span><span class="s4">(</span><span class="s5">&quot;function() { &quot;</span>
+                                                <span class="s5">&quot;return this[name].apply(&quot;</span>
+                                                <span class="s5">&quot;this, arguments); }&quot;</span><span class="s4">,</span>
+                                                <span class="s1">scope</span><span class="s4">={</span><span class="s5">'name'</span><span class="s4">: </span><span class="s1">name</span><span class="s4">}), *</span><span class="s1">args</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__getitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a list of the names of the functions stored in this database.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">x</span><span class="s4">[</span><span class="s5">&quot;_id&quot;</span><span class="s4">] </span><span class="s3">for </span><span class="s1">x </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_db</span><span class="s4">.</span><span class="s1">system</span><span class="s4">.</span><span class="s1">js</span><span class="s4">.</span><span class="s1">find</span><span class="s4">(</span><span class="s1">projection</span><span class="s4">=[</span><span class="s5">&quot;_id&quot;</span><span class="s4">])]</span>
+</pre>
+</body>
+</html>

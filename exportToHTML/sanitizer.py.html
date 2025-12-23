@@ -1,0 +1,939 @@
+<html>
+<head>
+<title>sanitizer.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #5f826b; font-style: italic;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #7a7e85;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+sanitizer.py</font>
+</center></td></tr></table>
+<pre><span class="s0">&quot;&quot;&quot;Deprecated from html5lib 1.1. 
+ 
+See `here &lt;https://github.com/html5lib/html5lib-python/issues/443&gt;`_ for 
+information about its deprecation; `Bleach &lt;https://github.com/mozilla/bleach&gt;`_ 
+is recommended as a replacement. Please let us know in the aforementioned issue 
+if Bleach is unsuitable for your needs. 
+ 
+&quot;&quot;&quot;</span>
+<span class="s2">from </span><span class="s1">__future__ </span><span class="s2">import </span><span class="s1">absolute_import</span><span class="s3">, </span><span class="s1">division</span><span class="s3">, </span><span class="s1">unicode_literals</span>
+
+<span class="s2">import </span><span class="s1">re</span>
+<span class="s2">import </span><span class="s1">warnings</span>
+<span class="s2">from </span><span class="s1">xml</span><span class="s3">.</span><span class="s1">sax</span><span class="s3">.</span><span class="s1">saxutils </span><span class="s2">import </span><span class="s1">escape</span><span class="s3">, </span><span class="s1">unescape</span>
+
+<span class="s2">from </span><span class="s1">bleach</span><span class="s3">.</span><span class="s1">six_shim </span><span class="s2">import </span><span class="s1">urllib_parse </span><span class="s2">as </span><span class="s1">urlparse</span>
+
+<span class="s2">from </span><span class="s3">. </span><span class="s2">import </span><span class="s1">base</span>
+<span class="s2">from </span><span class="s3">..</span><span class="s1">constants </span><span class="s2">import </span><span class="s1">namespaces</span><span class="s3">, </span><span class="s1">prefixes</span>
+
+<span class="s1">__all__ </span><span class="s3">= [</span><span class="s4">&quot;Filter&quot;</span><span class="s3">]</span>
+
+
+<span class="s1">_deprecation_msg </span><span class="s3">= (</span>
+    <span class="s4">&quot;html5lib's sanitizer is deprecated; see &quot; </span><span class="s3">+</span>
+    <span class="s4">&quot;https://github.com/html5lib/html5lib-python/issues/443 and please let &quot; </span><span class="s3">+</span>
+    <span class="s4">&quot;us know if Bleach is unsuitable for your needs&quot;</span>
+<span class="s3">)</span>
+
+<span class="s1">warnings</span><span class="s3">.</span><span class="s1">warn</span><span class="s3">(</span><span class="s1">_deprecation_msg</span><span class="s3">, </span><span class="s1">DeprecationWarning</span><span class="s3">)</span>
+
+<span class="s1">allowed_elements </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'a'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'abbr'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'acronym'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'address'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'area'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'article'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'aside'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'audio'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'b'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'big'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'blockquote'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'br'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'button'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'canvas'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'caption'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'center'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'cite'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'code'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'col'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'colgroup'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'command'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'datagrid'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'datalist'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'dd'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'del'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'details'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'dfn'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'dialog'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'dir'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'div'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'dl'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'dt'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'em'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'event-source'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'fieldset'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'figcaption'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'figure'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'footer'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'font'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'form'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'header'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'h1'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'h2'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'h3'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'h4'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'h5'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'h6'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'hr'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'i'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'img'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'input'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'ins'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'keygen'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'kbd'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'label'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'legend'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'li'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'m'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'map'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'menu'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'meter'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'multicol'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'nav'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'nextid'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'ol'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'output'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'optgroup'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'option'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'p'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'pre'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'progress'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'q'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'s'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'samp'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'section'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'select'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'small'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'sound'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'source'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'spacer'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'span'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'strike'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'strong'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'sub'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'sup'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'table'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'tbody'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'td'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'textarea'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'time'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'tfoot'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'th'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'thead'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'tr'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'tt'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'u'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'ul'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'var'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'html'</span><span class="s3">], </span><span class="s4">'video'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'maction'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'math'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'merror'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mfrac'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mi'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mmultiscripts'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mn'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mo'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mover'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mpadded'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mphantom'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mprescripts'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mroot'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mrow'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mspace'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'msqrt'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mstyle'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'msub'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'msubsup'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'msup'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mtable'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mtd'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mtext'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'mtr'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'munder'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'munderover'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'mathml'</span><span class="s3">], </span><span class="s4">'none'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'a'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'animate'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'animateColor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'animateMotion'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'animateTransform'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'clipPath'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'circle'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'defs'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'desc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'ellipse'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'font-face'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'font-face-name'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'font-face-src'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'g'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'glyph'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'hkern'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'linearGradient'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'line'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'marker'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'metadata'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'missing-glyph'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'mpath'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'path'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'polygon'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'polyline'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'radialGradient'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'rect'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'set'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'stop'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'svg'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'switch'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'text'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'title'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'tspan'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'svg'</span><span class="s3">], </span><span class="s4">'use'</span><span class="s3">),</span>
+<span class="s3">))</span>
+
+<span class="s1">allowed_attributes </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s5"># HTML attributes</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'abbr'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'accept'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'accept-charset'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'accesskey'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'action'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'align'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'alt'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'autocomplete'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'autofocus'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'axis'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'background'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'balance'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bgcolor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bgproperties'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'border'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bordercolor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bordercolordark'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bordercolorlight'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bottompadding'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cellpadding'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cellspacing'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ch'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'challenge'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'char'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'charoff'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'choff'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'charset'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'checked'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cite'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'class'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'clear'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'color'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cols'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'colspan'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'compact'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'contenteditable'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'controls'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'coords'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'data'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'datafld'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'datapagesize'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'datasrc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'datetime'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'default'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'delay'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'dir'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'disabled'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'draggable'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'dynsrc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'enctype'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'end'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'face'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'for'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'form'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'frame'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'galleryimg'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'gutter'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'headers'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'height'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'hidefocus'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'hidden'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'high'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'href'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'hreflang'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'hspace'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'icon'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'id'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'inputmode'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ismap'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'keytype'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'label'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'leftspacing'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'lang'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'list'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'longdesc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'loop'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'loopcount'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'loopend'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'loopstart'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'low'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'lowsrc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'max'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'maxlength'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'media'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'method'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'min'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'multiple'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'name'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'nohref'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'noshade'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'nowrap'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'open'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'optimum'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'pattern'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ping'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'point-size'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'poster'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'pqg'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'preload'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'prompt'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'radiogroup'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'readonly'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rel'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'repeat-max'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'repeat-min'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'replace'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'required'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rev'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rightspacing'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rows'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowspan'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rules'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'scope'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'selected'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'shape'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'size'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'span'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'src'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'start'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'step'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'style'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'summary'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'suppress'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'tabindex'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'target'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'template'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'title'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'toppadding'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'type'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'unselectable'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'usemap'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'urn'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'valign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'value'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'variable'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'volume'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'vspace'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'vrml'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'width'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'wrap'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xml'</span><span class="s3">], </span><span class="s4">'lang'</span><span class="s3">),</span>
+    <span class="s5"># MathML attributes</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'actiontype'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'align'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'columnalign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'columnalign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'columnalign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'columnlines'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'columnspacing'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'columnspan'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'depth'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'display'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'displaystyle'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'equalcolumns'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'equalrows'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fence'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fontstyle'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fontweight'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'frame'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'height'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'linethickness'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'lspace'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'mathbackground'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'mathcolor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'mathvariant'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'mathvariant'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'maxsize'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'minsize'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'other'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowalign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowalign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowalign'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowlines'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowspacing'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rowspan'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rspace'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'scriptlevel'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'selection'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'separator'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stretchy'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'width'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'width'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'href'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'show'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'type'</span><span class="s3">),</span>
+    <span class="s5"># SVG attributes</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'accent-height'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'accumulate'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'additive'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'alphabetic'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'arabic-form'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ascent'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'attributeName'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'attributeType'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'baseProfile'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'bbox'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'begin'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'by'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'calcMode'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cap-height'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'class'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'clip-path'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'color'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'color-rendering'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'content'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cx'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cy'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'d'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'dx'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'dy'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'descent'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'display'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'dur'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'end'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fill'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fill-opacity'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fill-rule'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'font-family'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'font-size'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'font-stretch'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'font-style'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'font-variant'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'font-weight'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'from'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fx'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fy'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'g1'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'g2'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'glyph-name'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'gradientUnits'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'hanging'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'height'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'horiz-adv-x'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'horiz-origin-x'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'id'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ideographic'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'k'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'keyPoints'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'keySplines'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'keyTimes'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'lang'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker-end'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker-mid'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker-start'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'markerHeight'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'markerUnits'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'markerWidth'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'mathematical'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'max'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'min'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'name'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'offset'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'opacity'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'orient'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'origin'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'overline-position'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'overline-thickness'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'panose-1'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'path'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'pathLength'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'points'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'preserveAspectRatio'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'r'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'refX'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'refY'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'repeatCount'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'repeatDur'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'requiredExtensions'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'requiredFeatures'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'restart'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rotate'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'rx'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ry'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'slope'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stemh'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stemv'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stop-color'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stop-opacity'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'strikethrough-position'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'strikethrough-thickness'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-dasharray'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-dashoffset'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-linecap'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-linejoin'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-miterlimit'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-opacity'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke-width'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'systemLanguage'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'target'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'text-anchor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'to'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'transform'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'type'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'u1'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'u2'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'underline-position'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'underline-thickness'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'unicode'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'unicode-range'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'units-per-em'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'values'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'version'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'viewBox'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'visibility'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'width'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'widths'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'x'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'x-height'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'x1'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'x2'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'actuate'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'arcrole'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'href'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'role'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'show'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'title'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'type'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xml'</span><span class="s3">], </span><span class="s4">'base'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xml'</span><span class="s3">], </span><span class="s4">'lang'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xml'</span><span class="s3">], </span><span class="s4">'space'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'y'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'y1'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'y2'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'zoomAndPan'</span><span class="s3">),</span>
+<span class="s3">))</span>
+
+<span class="s1">attr_val_is_uri </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'href'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'src'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cite'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'action'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'longdesc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'poster'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'background'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'datasrc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'dynsrc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'lowsrc'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'ping'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'href'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xml'</span><span class="s3">], </span><span class="s4">'base'</span><span class="s3">),</span>
+<span class="s3">))</span>
+
+<span class="s1">svg_attr_val_allows_ref </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'clip-path'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'color-profile'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cursor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'fill'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'filter'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker-start'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker-mid'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'marker-end'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'mask'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'stroke'</span><span class="s3">),</span>
+<span class="s3">))</span>
+
+<span class="s1">svg_allow_local_href </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'altGlyph'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'animate'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'animateColor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'animateMotion'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'animateTransform'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'cursor'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'feImage'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'filter'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'linearGradient'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'pattern'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'radialGradient'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'textpath'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'tref'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'set'</span><span class="s3">),</span>
+    <span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'use'</span><span class="s3">)</span>
+<span class="s3">))</span>
+
+<span class="s1">allowed_css_properties </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s4">'azimuth'</span><span class="s3">,</span>
+    <span class="s4">'background-color'</span><span class="s3">,</span>
+    <span class="s4">'border-bottom-color'</span><span class="s3">,</span>
+    <span class="s4">'border-collapse'</span><span class="s3">,</span>
+    <span class="s4">'border-color'</span><span class="s3">,</span>
+    <span class="s4">'border-left-color'</span><span class="s3">,</span>
+    <span class="s4">'border-right-color'</span><span class="s3">,</span>
+    <span class="s4">'border-top-color'</span><span class="s3">,</span>
+    <span class="s4">'clear'</span><span class="s3">,</span>
+    <span class="s4">'color'</span><span class="s3">,</span>
+    <span class="s4">'cursor'</span><span class="s3">,</span>
+    <span class="s4">'direction'</span><span class="s3">,</span>
+    <span class="s4">'display'</span><span class="s3">,</span>
+    <span class="s4">'elevation'</span><span class="s3">,</span>
+    <span class="s4">'float'</span><span class="s3">,</span>
+    <span class="s4">'font'</span><span class="s3">,</span>
+    <span class="s4">'font-family'</span><span class="s3">,</span>
+    <span class="s4">'font-size'</span><span class="s3">,</span>
+    <span class="s4">'font-style'</span><span class="s3">,</span>
+    <span class="s4">'font-variant'</span><span class="s3">,</span>
+    <span class="s4">'font-weight'</span><span class="s3">,</span>
+    <span class="s4">'height'</span><span class="s3">,</span>
+    <span class="s4">'letter-spacing'</span><span class="s3">,</span>
+    <span class="s4">'line-height'</span><span class="s3">,</span>
+    <span class="s4">'overflow'</span><span class="s3">,</span>
+    <span class="s4">'pause'</span><span class="s3">,</span>
+    <span class="s4">'pause-after'</span><span class="s3">,</span>
+    <span class="s4">'pause-before'</span><span class="s3">,</span>
+    <span class="s4">'pitch'</span><span class="s3">,</span>
+    <span class="s4">'pitch-range'</span><span class="s3">,</span>
+    <span class="s4">'richness'</span><span class="s3">,</span>
+    <span class="s4">'speak'</span><span class="s3">,</span>
+    <span class="s4">'speak-header'</span><span class="s3">,</span>
+    <span class="s4">'speak-numeral'</span><span class="s3">,</span>
+    <span class="s4">'speak-punctuation'</span><span class="s3">,</span>
+    <span class="s4">'speech-rate'</span><span class="s3">,</span>
+    <span class="s4">'stress'</span><span class="s3">,</span>
+    <span class="s4">'text-align'</span><span class="s3">,</span>
+    <span class="s4">'text-decoration'</span><span class="s3">,</span>
+    <span class="s4">'text-indent'</span><span class="s3">,</span>
+    <span class="s4">'unicode-bidi'</span><span class="s3">,</span>
+    <span class="s4">'vertical-align'</span><span class="s3">,</span>
+    <span class="s4">'voice-family'</span><span class="s3">,</span>
+    <span class="s4">'volume'</span><span class="s3">,</span>
+    <span class="s4">'white-space'</span><span class="s3">,</span>
+    <span class="s4">'width'</span><span class="s3">,</span>
+<span class="s3">))</span>
+
+<span class="s1">allowed_css_keywords </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s4">'auto'</span><span class="s3">,</span>
+    <span class="s4">'aqua'</span><span class="s3">,</span>
+    <span class="s4">'black'</span><span class="s3">,</span>
+    <span class="s4">'block'</span><span class="s3">,</span>
+    <span class="s4">'blue'</span><span class="s3">,</span>
+    <span class="s4">'bold'</span><span class="s3">,</span>
+    <span class="s4">'both'</span><span class="s3">,</span>
+    <span class="s4">'bottom'</span><span class="s3">,</span>
+    <span class="s4">'brown'</span><span class="s3">,</span>
+    <span class="s4">'center'</span><span class="s3">,</span>
+    <span class="s4">'collapse'</span><span class="s3">,</span>
+    <span class="s4">'dashed'</span><span class="s3">,</span>
+    <span class="s4">'dotted'</span><span class="s3">,</span>
+    <span class="s4">'fuchsia'</span><span class="s3">,</span>
+    <span class="s4">'gray'</span><span class="s3">,</span>
+    <span class="s4">'green'</span><span class="s3">,</span>
+    <span class="s4">'!important'</span><span class="s3">,</span>
+    <span class="s4">'italic'</span><span class="s3">,</span>
+    <span class="s4">'left'</span><span class="s3">,</span>
+    <span class="s4">'lime'</span><span class="s3">,</span>
+    <span class="s4">'maroon'</span><span class="s3">,</span>
+    <span class="s4">'medium'</span><span class="s3">,</span>
+    <span class="s4">'none'</span><span class="s3">,</span>
+    <span class="s4">'navy'</span><span class="s3">,</span>
+    <span class="s4">'normal'</span><span class="s3">,</span>
+    <span class="s4">'nowrap'</span><span class="s3">,</span>
+    <span class="s4">'olive'</span><span class="s3">,</span>
+    <span class="s4">'pointer'</span><span class="s3">,</span>
+    <span class="s4">'purple'</span><span class="s3">,</span>
+    <span class="s4">'red'</span><span class="s3">,</span>
+    <span class="s4">'right'</span><span class="s3">,</span>
+    <span class="s4">'solid'</span><span class="s3">,</span>
+    <span class="s4">'silver'</span><span class="s3">,</span>
+    <span class="s4">'teal'</span><span class="s3">,</span>
+    <span class="s4">'top'</span><span class="s3">,</span>
+    <span class="s4">'transparent'</span><span class="s3">,</span>
+    <span class="s4">'underline'</span><span class="s3">,</span>
+    <span class="s4">'white'</span><span class="s3">,</span>
+    <span class="s4">'yellow'</span><span class="s3">,</span>
+<span class="s3">))</span>
+
+<span class="s1">allowed_svg_properties </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s4">'fill'</span><span class="s3">,</span>
+    <span class="s4">'fill-opacity'</span><span class="s3">,</span>
+    <span class="s4">'fill-rule'</span><span class="s3">,</span>
+    <span class="s4">'stroke'</span><span class="s3">,</span>
+    <span class="s4">'stroke-width'</span><span class="s3">,</span>
+    <span class="s4">'stroke-linecap'</span><span class="s3">,</span>
+    <span class="s4">'stroke-linejoin'</span><span class="s3">,</span>
+    <span class="s4">'stroke-opacity'</span><span class="s3">,</span>
+<span class="s3">))</span>
+
+<span class="s1">allowed_protocols </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s4">'ed2k'</span><span class="s3">,</span>
+    <span class="s4">'ftp'</span><span class="s3">,</span>
+    <span class="s4">'http'</span><span class="s3">,</span>
+    <span class="s4">'https'</span><span class="s3">,</span>
+    <span class="s4">'irc'</span><span class="s3">,</span>
+    <span class="s4">'mailto'</span><span class="s3">,</span>
+    <span class="s4">'news'</span><span class="s3">,</span>
+    <span class="s4">'gopher'</span><span class="s3">,</span>
+    <span class="s4">'nntp'</span><span class="s3">,</span>
+    <span class="s4">'telnet'</span><span class="s3">,</span>
+    <span class="s4">'webcal'</span><span class="s3">,</span>
+    <span class="s4">'xmpp'</span><span class="s3">,</span>
+    <span class="s4">'callto'</span><span class="s3">,</span>
+    <span class="s4">'feed'</span><span class="s3">,</span>
+    <span class="s4">'urn'</span><span class="s3">,</span>
+    <span class="s4">'aim'</span><span class="s3">,</span>
+    <span class="s4">'rsync'</span><span class="s3">,</span>
+    <span class="s4">'tag'</span><span class="s3">,</span>
+    <span class="s4">'ssh'</span><span class="s3">,</span>
+    <span class="s4">'sftp'</span><span class="s3">,</span>
+    <span class="s4">'rtsp'</span><span class="s3">,</span>
+    <span class="s4">'afs'</span><span class="s3">,</span>
+    <span class="s4">'data'</span><span class="s3">,</span>
+<span class="s3">))</span>
+
+<span class="s1">allowed_content_types </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">((</span>
+    <span class="s4">'image/png'</span><span class="s3">,</span>
+    <span class="s4">'image/jpeg'</span><span class="s3">,</span>
+    <span class="s4">'image/gif'</span><span class="s3">,</span>
+    <span class="s4">'image/webp'</span><span class="s3">,</span>
+    <span class="s4">'image/bmp'</span><span class="s3">,</span>
+    <span class="s4">'text/plain'</span><span class="s3">,</span>
+<span class="s3">))</span>
+
+
+<span class="s1">data_content_type </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">compile</span><span class="s3">(</span><span class="s4">r''' 
+                                ^ 
+                                # Match a content type &lt;application&gt;/&lt;type&gt; 
+                                (?P&lt;content_type&gt;[-a-zA-Z0-9.]+/[-a-zA-Z0-9.]+) 
+                                # Match any character set and encoding 
+                                (?:(?:;charset=(?:[-a-zA-Z0-9]+)(?:;(?:base64))?) 
+                                  |(?:;(?:base64))?(?:;charset=(?:[-a-zA-Z0-9]+))?) 
+                                # Assume the rest is data 
+                                ,.* 
+                                $ 
+                                '''</span><span class="s3">,</span>
+                               <span class="s1">re</span><span class="s3">.</span><span class="s1">VERBOSE</span><span class="s3">)</span>
+
+
+<span class="s2">class </span><span class="s1">Filter</span><span class="s3">(</span><span class="s1">base</span><span class="s3">.</span><span class="s1">Filter</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Sanitizes token stream of XHTML+MathML+SVG and of inline style attributes&quot;&quot;&quot;</span>
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">,</span>
+                 <span class="s1">source</span><span class="s3">,</span>
+                 <span class="s1">allowed_elements</span><span class="s3">=</span><span class="s1">allowed_elements</span><span class="s3">,</span>
+                 <span class="s1">allowed_attributes</span><span class="s3">=</span><span class="s1">allowed_attributes</span><span class="s3">,</span>
+                 <span class="s1">allowed_css_properties</span><span class="s3">=</span><span class="s1">allowed_css_properties</span><span class="s3">,</span>
+                 <span class="s1">allowed_css_keywords</span><span class="s3">=</span><span class="s1">allowed_css_keywords</span><span class="s3">,</span>
+                 <span class="s1">allowed_svg_properties</span><span class="s3">=</span><span class="s1">allowed_svg_properties</span><span class="s3">,</span>
+                 <span class="s1">allowed_protocols</span><span class="s3">=</span><span class="s1">allowed_protocols</span><span class="s3">,</span>
+                 <span class="s1">allowed_content_types</span><span class="s3">=</span><span class="s1">allowed_content_types</span><span class="s3">,</span>
+                 <span class="s1">attr_val_is_uri</span><span class="s3">=</span><span class="s1">attr_val_is_uri</span><span class="s3">,</span>
+                 <span class="s1">svg_attr_val_allows_ref</span><span class="s3">=</span><span class="s1">svg_attr_val_allows_ref</span><span class="s3">,</span>
+                 <span class="s1">svg_allow_local_href</span><span class="s3">=</span><span class="s1">svg_allow_local_href</span><span class="s3">):</span>
+        <span class="s0">&quot;&quot;&quot;Creates a Filter 
+ 
+        :arg allowed_elements: set of elements to allow--everything else will 
+            be escaped 
+ 
+        :arg allowed_attributes: set of attributes to allow in 
+            elements--everything else will be stripped 
+ 
+        :arg allowed_css_properties: set of CSS properties to allow--everything 
+            else will be stripped 
+ 
+        :arg allowed_css_keywords: set of CSS keywords to allow--everything 
+            else will be stripped 
+ 
+        :arg allowed_svg_properties: set of SVG properties to allow--everything 
+            else will be removed 
+ 
+        :arg allowed_protocols: set of allowed protocols for URIs 
+ 
+        :arg allowed_content_types: set of allowed content types for ``data`` URIs. 
+ 
+        :arg attr_val_is_uri: set of attributes that have URI values--values 
+            that have a scheme not listed in ``allowed_protocols`` are removed 
+ 
+        :arg svg_attr_val_allows_ref: set of SVG attributes that can have 
+            references 
+ 
+        :arg svg_allow_local_href: set of SVG elements that can have local 
+            hrefs--these are removed 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">super</span><span class="s3">(</span><span class="s1">Filter</span><span class="s3">, </span><span class="s1">self</span><span class="s3">).</span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">source</span><span class="s3">)</span>
+
+        <span class="s1">warnings</span><span class="s3">.</span><span class="s1">warn</span><span class="s3">(</span><span class="s1">_deprecation_msg</span><span class="s3">, </span><span class="s1">DeprecationWarning</span><span class="s3">)</span>
+
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_elements </span><span class="s3">= </span><span class="s1">allowed_elements</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_attributes </span><span class="s3">= </span><span class="s1">allowed_attributes</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_css_properties </span><span class="s3">= </span><span class="s1">allowed_css_properties</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_css_keywords </span><span class="s3">= </span><span class="s1">allowed_css_keywords</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_svg_properties </span><span class="s3">= </span><span class="s1">allowed_svg_properties</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_protocols </span><span class="s3">= </span><span class="s1">allowed_protocols</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_content_types </span><span class="s3">= </span><span class="s1">allowed_content_types</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">attr_val_is_uri </span><span class="s3">= </span><span class="s1">attr_val_is_uri</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">svg_attr_val_allows_ref </span><span class="s3">= </span><span class="s1">svg_attr_val_allows_ref</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">svg_allow_local_href </span><span class="s3">= </span><span class="s1">svg_allow_local_href</span>
+
+    <span class="s2">def </span><span class="s1">__iter__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">for </span><span class="s1">token </span><span class="s2">in </span><span class="s1">base</span><span class="s3">.</span><span class="s1">Filter</span><span class="s3">.</span><span class="s1">__iter__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+            <span class="s1">token </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">sanitize_token</span><span class="s3">(</span><span class="s1">token</span><span class="s3">)</span>
+            <span class="s2">if </span><span class="s1">token</span><span class="s3">:</span>
+                <span class="s2">yield </span><span class="s1">token</span>
+
+    <span class="s5"># Sanitize the +html+, escaping all elements not in ALLOWED_ELEMENTS, and</span>
+    <span class="s5"># stripping out all attributes not in ALLOWED_ATTRIBUTES. Style attributes</span>
+    <span class="s5"># are parsed, and a restricted set, specified by ALLOWED_CSS_PROPERTIES and</span>
+    <span class="s5"># ALLOWED_CSS_KEYWORDS, are allowed through. attributes in ATTR_VAL_IS_URI</span>
+    <span class="s5"># are scanned, and only URI schemes specified in ALLOWED_PROTOCOLS are</span>
+    <span class="s5"># allowed.</span>
+    <span class="s5">#</span>
+    <span class="s5">#   sanitize_html('&lt;script&gt; do_nasty_stuff() &lt;/script&gt;')</span>
+    <span class="s5">#    =&gt; &amp;lt;script&gt; do_nasty_stuff() &amp;lt;/script&gt;</span>
+    <span class="s5">#   sanitize_html('&lt;a href=&quot;javascript: sucker();&quot;&gt;Click here for $100&lt;/a&gt;')</span>
+    <span class="s5">#    =&gt; &lt;a&gt;Click here for $100&lt;/a&gt;</span>
+    <span class="s2">def </span><span class="s1">sanitize_token</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">token</span><span class="s3">):</span>
+
+        <span class="s5"># accommodate filters which use token_type differently</span>
+        <span class="s1">token_type </span><span class="s3">= </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;type&quot;</span><span class="s3">]</span>
+        <span class="s2">if </span><span class="s1">token_type </span><span class="s2">in </span><span class="s3">(</span><span class="s4">&quot;StartTag&quot;</span><span class="s3">, </span><span class="s4">&quot;EndTag&quot;</span><span class="s3">, </span><span class="s4">&quot;EmptyTag&quot;</span><span class="s3">):</span>
+            <span class="s1">name </span><span class="s3">= </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;name&quot;</span><span class="s3">]</span>
+            <span class="s1">namespace </span><span class="s3">= </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;namespace&quot;</span><span class="s3">]</span>
+            <span class="s2">if </span><span class="s3">((</span><span class="s1">namespace</span><span class="s3">, </span><span class="s1">name</span><span class="s3">) </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_elements </span><span class="s2">or</span>
+                <span class="s3">(</span><span class="s1">namespace </span><span class="s2">is None and</span>
+                 <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">&quot;html&quot;</span><span class="s3">], </span><span class="s1">name</span><span class="s3">) </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_elements</span><span class="s3">)):</span>
+                <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_token</span><span class="s3">(</span><span class="s1">token</span><span class="s3">)</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">disallowed_token</span><span class="s3">(</span><span class="s1">token</span><span class="s3">)</span>
+        <span class="s2">elif </span><span class="s1">token_type </span><span class="s3">== </span><span class="s4">&quot;Comment&quot;</span><span class="s3">:</span>
+            <span class="s2">pass</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">token</span>
+
+    <span class="s2">def </span><span class="s1">allowed_token</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">token</span><span class="s3">):</span>
+        <span class="s2">if </span><span class="s4">&quot;data&quot; </span><span class="s2">in </span><span class="s1">token</span><span class="s3">:</span>
+            <span class="s1">attrs </span><span class="s3">= </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">]</span>
+            <span class="s1">attr_names </span><span class="s3">= </span><span class="s1">set</span><span class="s3">(</span><span class="s1">attrs</span><span class="s3">.</span><span class="s1">keys</span><span class="s3">())</span>
+
+            <span class="s5"># Remove forbidden attributes</span>
+            <span class="s2">for </span><span class="s1">to_remove </span><span class="s2">in </span><span class="s3">(</span><span class="s1">attr_names </span><span class="s3">- </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_attributes</span><span class="s3">):</span>
+                <span class="s2">del </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">][</span><span class="s1">to_remove</span><span class="s3">]</span>
+                <span class="s1">attr_names</span><span class="s3">.</span><span class="s1">remove</span><span class="s3">(</span><span class="s1">to_remove</span><span class="s3">)</span>
+
+            <span class="s5"># Remove attributes with disallowed URL values</span>
+            <span class="s2">for </span><span class="s1">attr </span><span class="s2">in </span><span class="s3">(</span><span class="s1">attr_names </span><span class="s3">&amp; </span><span class="s1">self</span><span class="s3">.</span><span class="s1">attr_val_is_uri</span><span class="s3">):</span>
+                <span class="s2">assert </span><span class="s1">attr </span><span class="s2">in </span><span class="s1">attrs</span>
+                <span class="s5"># I don't have a clue where this regexp comes from or why it matches those</span>
+                <span class="s5"># characters, nor why we call unescape. I just know it's always been here.</span>
+                <span class="s5"># Should you be worried by this comment in a sanitizer? Yes. On the other hand, all</span>
+                <span class="s5"># this will do is remove *more* than it otherwise would.</span>
+                <span class="s1">val_unescaped </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">sub</span><span class="s3">(</span><span class="s4">&quot;[`</span><span class="s2">\x00</span><span class="s4">-</span><span class="s2">\x20\x7f</span><span class="s4">-</span><span class="s2">\xa0\\</span><span class="s4">s]+&quot;</span><span class="s3">, </span><span class="s4">''</span><span class="s3">,</span>
+                                       <span class="s1">unescape</span><span class="s3">(</span><span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">])).</span><span class="s1">lower</span><span class="s3">()</span>
+                <span class="s5"># remove replacement characters from unescaped characters</span>
+                <span class="s1">val_unescaped </span><span class="s3">= </span><span class="s1">val_unescaped</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">&quot;</span><span class="s2">\ufffd</span><span class="s4">&quot;</span><span class="s3">, </span><span class="s4">&quot;&quot;</span><span class="s3">)</span>
+                <span class="s2">try</span><span class="s3">:</span>
+                    <span class="s1">uri </span><span class="s3">= </span><span class="s1">urlparse</span><span class="s3">.</span><span class="s1">urlparse</span><span class="s3">(</span><span class="s1">val_unescaped</span><span class="s3">)</span>
+                <span class="s2">except </span><span class="s1">ValueError</span><span class="s3">:</span>
+                    <span class="s1">uri </span><span class="s3">= </span><span class="s2">None</span>
+                    <span class="s2">del </span><span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">]</span>
+                <span class="s2">if </span><span class="s1">uri </span><span class="s2">and </span><span class="s1">uri</span><span class="s3">.</span><span class="s1">scheme</span><span class="s3">:</span>
+                    <span class="s2">if </span><span class="s1">uri</span><span class="s3">.</span><span class="s1">scheme </span><span class="s2">not in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_protocols</span><span class="s3">:</span>
+                        <span class="s2">del </span><span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">]</span>
+                    <span class="s2">if </span><span class="s1">uri</span><span class="s3">.</span><span class="s1">scheme </span><span class="s3">== </span><span class="s4">'data'</span><span class="s3">:</span>
+                        <span class="s1">m </span><span class="s3">= </span><span class="s1">data_content_type</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s1">uri</span><span class="s3">.</span><span class="s1">path</span><span class="s3">)</span>
+                        <span class="s2">if not </span><span class="s1">m</span><span class="s3">:</span>
+                            <span class="s2">del </span><span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">]</span>
+                        <span class="s2">elif </span><span class="s1">m</span><span class="s3">.</span><span class="s1">group</span><span class="s3">(</span><span class="s4">'content_type'</span><span class="s3">) </span><span class="s2">not in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_content_types</span><span class="s3">:</span>
+                            <span class="s2">del </span><span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">]</span>
+
+            <span class="s2">for </span><span class="s1">attr </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">svg_attr_val_allows_ref</span><span class="s3">:</span>
+                <span class="s2">if </span><span class="s1">attr </span><span class="s2">in </span><span class="s1">attrs</span><span class="s3">:</span>
+                    <span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">] = </span><span class="s1">re</span><span class="s3">.</span><span class="s1">sub</span><span class="s3">(</span><span class="s4">r'url\s*\(\s*[^#\s][^)]+?\)'</span><span class="s3">,</span>
+                                         <span class="s4">' '</span><span class="s3">,</span>
+                                         <span class="s1">unescape</span><span class="s3">(</span><span class="s1">attrs</span><span class="s3">[</span><span class="s1">attr</span><span class="s3">]))</span>
+            <span class="s2">if </span><span class="s3">(</span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;name&quot;</span><span class="s3">] </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">svg_allow_local_href </span><span class="s2">and</span>
+                <span class="s3">(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'href'</span><span class="s3">) </span><span class="s2">in </span><span class="s1">attrs </span><span class="s2">and </span><span class="s1">re</span><span class="s3">.</span><span class="s1">search</span><span class="s3">(</span><span class="s4">r'^\s*[^#\s].*'</span><span class="s3">,</span>
+                                                                     <span class="s1">attrs</span><span class="s3">[(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'href'</span><span class="s3">)])):</span>
+                <span class="s2">del </span><span class="s1">attrs</span><span class="s3">[(</span><span class="s1">namespaces</span><span class="s3">[</span><span class="s4">'xlink'</span><span class="s3">], </span><span class="s4">'href'</span><span class="s3">)]</span>
+            <span class="s2">if </span><span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'style'</span><span class="s3">) </span><span class="s2">in </span><span class="s1">attrs</span><span class="s3">:</span>
+                <span class="s1">attrs</span><span class="s3">[(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'style'</span><span class="s3">)] = </span><span class="s1">self</span><span class="s3">.</span><span class="s1">sanitize_css</span><span class="s3">(</span><span class="s1">attrs</span><span class="s3">[(</span><span class="s2">None</span><span class="s3">, </span><span class="s4">'style'</span><span class="s3">)])</span>
+            <span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">] = </span><span class="s1">attrs</span>
+        <span class="s2">return </span><span class="s1">token</span>
+
+    <span class="s2">def </span><span class="s1">disallowed_token</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">token</span><span class="s3">):</span>
+        <span class="s1">token_type </span><span class="s3">= </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;type&quot;</span><span class="s3">]</span>
+        <span class="s2">if </span><span class="s1">token_type </span><span class="s3">== </span><span class="s4">&quot;EndTag&quot;</span><span class="s3">:</span>
+            <span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">] = </span><span class="s4">&quot;&lt;/%s&gt;&quot; </span><span class="s3">% </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;name&quot;</span><span class="s3">]</span>
+        <span class="s2">elif </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">]:</span>
+            <span class="s2">assert </span><span class="s1">token_type </span><span class="s2">in </span><span class="s3">(</span><span class="s4">&quot;StartTag&quot;</span><span class="s3">, </span><span class="s4">&quot;EmptyTag&quot;</span><span class="s3">)</span>
+            <span class="s1">attrs </span><span class="s3">= []</span>
+            <span class="s2">for </span><span class="s3">(</span><span class="s1">ns</span><span class="s3">, </span><span class="s1">name</span><span class="s3">), </span><span class="s1">v </span><span class="s2">in </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">].</span><span class="s1">items</span><span class="s3">():</span>
+                <span class="s1">attrs</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s4">' %s=&quot;%s&quot;' </span><span class="s3">% (</span><span class="s1">name </span><span class="s2">if </span><span class="s1">ns </span><span class="s2">is None else </span><span class="s4">&quot;%s:%s&quot; </span><span class="s3">% (</span><span class="s1">prefixes</span><span class="s3">[</span><span class="s1">ns</span><span class="s3">], </span><span class="s1">name</span><span class="s3">), </span><span class="s1">escape</span><span class="s3">(</span><span class="s1">v</span><span class="s3">)))</span>
+            <span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">] = </span><span class="s4">&quot;&lt;%s%s&gt;&quot; </span><span class="s3">% (</span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;name&quot;</span><span class="s3">], </span><span class="s4">''</span><span class="s3">.</span><span class="s1">join</span><span class="s3">(</span><span class="s1">attrs</span><span class="s3">))</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">] = </span><span class="s4">&quot;&lt;%s&gt;&quot; </span><span class="s3">% </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;name&quot;</span><span class="s3">]</span>
+        <span class="s2">if </span><span class="s1">token</span><span class="s3">.</span><span class="s1">get</span><span class="s3">(</span><span class="s4">&quot;selfClosing&quot;</span><span class="s3">):</span>
+            <span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">] = </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;data&quot;</span><span class="s3">][:-</span><span class="s6">1</span><span class="s3">] + </span><span class="s4">&quot;/&gt;&quot;</span>
+
+        <span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;type&quot;</span><span class="s3">] = </span><span class="s4">&quot;Characters&quot;</span>
+
+        <span class="s2">del </span><span class="s1">token</span><span class="s3">[</span><span class="s4">&quot;name&quot;</span><span class="s3">]</span>
+        <span class="s2">return </span><span class="s1">token</span>
+
+    <span class="s2">def </span><span class="s1">sanitize_css</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">style</span><span class="s3">):</span>
+        <span class="s5"># disallow urls</span>
+        <span class="s1">style </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">compile</span><span class="s3">(</span><span class="s4">r'url\s*\(\s*[^\s)]+?\s*\)\s*'</span><span class="s3">).</span><span class="s1">sub</span><span class="s3">(</span><span class="s4">' '</span><span class="s3">, </span><span class="s1">style</span><span class="s3">)</span>
+
+        <span class="s5"># gauntlet</span>
+        <span class="s2">if not </span><span class="s1">re</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s4">r&quot;&quot;&quot;^([:,;#%.\sa-zA-Z0-9!]|\w-\w|'[\s\w]+'|&quot;[\s\w]+&quot;|\([\d,\s]+\))*$&quot;&quot;&quot;</span><span class="s3">, </span><span class="s1">style</span><span class="s3">):</span>
+            <span class="s2">return </span><span class="s4">''</span>
+        <span class="s2">if not </span><span class="s1">re</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s4">r&quot;^\s*([-\w]+\s*:[^:;]*(;\s*|$))*$&quot;</span><span class="s3">, </span><span class="s1">style</span><span class="s3">):</span>
+            <span class="s2">return </span><span class="s4">''</span>
+
+        <span class="s1">clean </span><span class="s3">= []</span>
+        <span class="s2">for </span><span class="s1">prop</span><span class="s3">, </span><span class="s1">value </span><span class="s2">in </span><span class="s1">re</span><span class="s3">.</span><span class="s1">findall</span><span class="s3">(</span><span class="s4">r&quot;([-\w]+)\s*:\s*([^:;]*)&quot;</span><span class="s3">, </span><span class="s1">style</span><span class="s3">):</span>
+            <span class="s2">if not </span><span class="s1">value</span><span class="s3">:</span>
+                <span class="s2">continue</span>
+            <span class="s2">if </span><span class="s1">prop</span><span class="s3">.</span><span class="s1">lower</span><span class="s3">() </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_css_properties</span><span class="s3">:</span>
+                <span class="s1">clean</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">prop </span><span class="s3">+ </span><span class="s4">': ' </span><span class="s3">+ </span><span class="s1">value </span><span class="s3">+ </span><span class="s4">';'</span><span class="s3">)</span>
+            <span class="s2">elif </span><span class="s1">prop</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'-'</span><span class="s3">)[</span><span class="s6">0</span><span class="s3">].</span><span class="s1">lower</span><span class="s3">() </span><span class="s2">in </span><span class="s3">[</span><span class="s4">'background'</span><span class="s3">, </span><span class="s4">'border'</span><span class="s3">, </span><span class="s4">'margin'</span><span class="s3">,</span>
+                                                <span class="s4">'padding'</span><span class="s3">]:</span>
+                <span class="s2">for </span><span class="s1">keyword </span><span class="s2">in </span><span class="s1">value</span><span class="s3">.</span><span class="s1">split</span><span class="s3">():</span>
+                    <span class="s2">if </span><span class="s1">keyword </span><span class="s2">not in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_css_keywords </span><span class="s2">and </span><span class="s1">\</span>
+                            <span class="s2">not </span><span class="s1">re</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s4">r&quot;^(#[0-9a-fA-F]+|rgb\(\d+%?,\d*%?,?\d*%?\)?|\d{0,2}\.?\d{0,2}(cm|em|ex|in|mm|pc|pt|px|%|,|\))?)$&quot;</span><span class="s3">, </span><span class="s1">keyword</span><span class="s3">):  </span><span class="s5"># noqa</span>
+                        <span class="s2">break</span>
+                <span class="s2">else</span><span class="s3">:</span>
+                    <span class="s1">clean</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">prop </span><span class="s3">+ </span><span class="s4">': ' </span><span class="s3">+ </span><span class="s1">value </span><span class="s3">+ </span><span class="s4">';'</span><span class="s3">)</span>
+            <span class="s2">elif </span><span class="s1">prop</span><span class="s3">.</span><span class="s1">lower</span><span class="s3">() </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">allowed_svg_properties</span><span class="s3">:</span>
+                <span class="s1">clean</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">prop </span><span class="s3">+ </span><span class="s4">': ' </span><span class="s3">+ </span><span class="s1">value </span><span class="s3">+ </span><span class="s4">';'</span><span class="s3">)</span>
+
+        <span class="s2">return </span><span class="s4">' '</span><span class="s3">.</span><span class="s1">join</span><span class="s3">(</span><span class="s1">clean</span><span class="s3">)</span>
+</pre>
+</body>
+</html>

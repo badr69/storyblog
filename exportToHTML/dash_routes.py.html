@@ -1,0 +1,43 @@
+<html>
+<head>
+<title>dash_routes.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+dash_routes.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">Blueprint</span><span class="s2">, </span><span class="s1">render_template</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">forms</span><span class="s2">.</span><span class="s1">auth_forms </span><span class="s0">import </span><span class="s1">LogoutForm</span>
+<span class="s0">from </span><span class="s1">flask_login </span><span class="s0">import </span><span class="s1">login_required</span><span class="s2">, </span><span class="s1">current_user</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">decorators </span><span class="s0">import </span><span class="s1">roles_required</span>
+
+<span class="s1">dash_bp </span><span class="s2">= </span><span class="s1">Blueprint</span><span class="s2">(</span><span class="s3">'dash'</span><span class="s2">, </span><span class="s1">__name__</span><span class="s2">, </span><span class="s1">url_prefix</span><span class="s2">=</span><span class="s3">'/dash'</span><span class="s2">)</span>
+<span class="s1">admin_bp </span><span class="s2">= </span><span class="s1">Blueprint</span><span class="s2">(</span><span class="s3">'admin'</span><span class="s2">, </span><span class="s1">__name__</span><span class="s2">, </span><span class="s1">url_prefix</span><span class="s2">=</span><span class="s3">&quot;/admin&quot;</span><span class="s2">)</span>
+<span class="s1">user_bp </span><span class="s2">= </span><span class="s1">Blueprint</span><span class="s2">(</span><span class="s3">'user'</span><span class="s2">, </span><span class="s1">__name__</span><span class="s2">, </span><span class="s1">url_prefix</span><span class="s2">=</span><span class="s3">&quot;/user&quot;</span><span class="s2">)</span>
+
+<span class="s2">@</span><span class="s1">dash_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">'/admin_dash'</span><span class="s2">)</span>
+<span class="s2">@</span><span class="s1">login_required</span>
+<span class="s0">def </span><span class="s1">admin_dash</span><span class="s2">():</span>
+    <span class="s1">form </span><span class="s2">= </span><span class="s1">LogoutForm</span><span class="s2">()</span>
+    <span class="s1">role </span><span class="s2">= </span><span class="s1">current_user</span><span class="s2">.</span><span class="s1">role </span><span class="s0">if </span><span class="s1">current_user </span><span class="s0">else None</span>
+    <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s3">'dash/admin_dash.html'</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">, </span><span class="s1">role</span><span class="s2">=</span><span class="s1">role</span><span class="s2">)</span>
+
+<span class="s2">@</span><span class="s1">dash_bp</span><span class="s2">.</span><span class="s1">route</span><span class="s2">(</span><span class="s3">'/user_dash'</span><span class="s2">)</span>
+<span class="s2">@</span><span class="s1">login_required</span>
+<span class="s2">@</span><span class="s1">roles_required</span><span class="s2">(</span><span class="s3">&quot;user&quot;</span><span class="s2">, </span><span class="s3">&quot;admin&quot;</span><span class="s2">)</span>
+<span class="s0">def </span><span class="s1">user_dash</span><span class="s2">():</span>
+    <span class="s1">form </span><span class="s2">= </span><span class="s1">LogoutForm</span><span class="s2">()</span>
+    <span class="s1">role </span><span class="s2">= </span><span class="s1">current_user</span><span class="s2">.</span><span class="s1">role </span><span class="s0">if </span><span class="s1">current_user </span><span class="s0">else None</span>
+    <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s3">'dash/user_dash.html'</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">, </span><span class="s1">role</span><span class="s2">=</span><span class="s1">role</span><span class="s2">)</span>
+</pre>
+</body>
+</html>

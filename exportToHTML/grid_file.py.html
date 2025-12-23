@@ -1,0 +1,723 @@
+<html>
+<head>
+<title>grid_file.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #a5c261;}
+.s7 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+grid_file.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for representing files stored in GridFS.&quot;&quot;&quot;</span>
+<span class="s3">import </span><span class="s1">datetime</span>
+<span class="s3">import </span><span class="s1">math</span>
+<span class="s3">import </span><span class="s1">os</span>
+
+<span class="s3">from </span><span class="s1">hashlib </span><span class="s3">import </span><span class="s1">md5</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">binary </span><span class="s3">import </span><span class="s1">Binary</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">objectid </span><span class="s3">import </span><span class="s1">ObjectId</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">text_type</span><span class="s4">, </span><span class="s1">StringIO</span>
+<span class="s3">from </span><span class="s1">gridfs</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">CorruptGridFile</span><span class="s4">, </span><span class="s1">FileExists</span><span class="s4">, </span><span class="s1">NoFile</span>
+<span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s1">ASCENDING</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">collection </span><span class="s3">import </span><span class="s1">Collection</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">cursor </span><span class="s3">import </span><span class="s1">Cursor</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">ConfigurationError</span><span class="s4">,</span>
+                            <span class="s1">DuplicateKeyError</span><span class="s4">,</span>
+                            <span class="s1">OperationFailure</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s1">ReadPreference</span>
+
+<span class="s3">try</span><span class="s4">:</span>
+    <span class="s1">_SEEK_SET </span><span class="s4">= </span><span class="s1">os</span><span class="s4">.</span><span class="s1">SEEK_SET</span>
+    <span class="s1">_SEEK_CUR </span><span class="s4">= </span><span class="s1">os</span><span class="s4">.</span><span class="s1">SEEK_CUR</span>
+    <span class="s1">_SEEK_END </span><span class="s4">= </span><span class="s1">os</span><span class="s4">.</span><span class="s1">SEEK_END</span>
+<span class="s0"># before 2.5</span>
+<span class="s3">except </span><span class="s1">AttributeError</span><span class="s4">:</span>
+    <span class="s1">_SEEK_SET </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s1">_SEEK_CUR </span><span class="s4">= </span><span class="s5">1</span>
+    <span class="s1">_SEEK_END </span><span class="s4">= </span><span class="s5">2</span>
+
+<span class="s1">EMPTY </span><span class="s4">= </span><span class="s6">b&quot;&quot;</span>
+<span class="s1">NEWLN </span><span class="s4">= </span><span class="s6">b&quot;</span><span class="s3">\n</span><span class="s6">&quot;</span>
+
+<span class="s7">&quot;&quot;&quot;Default chunk size, in bytes.&quot;&quot;&quot;</span>
+<span class="s0"># Slightly under a power of 2, to work well with server's record allocations.</span>
+<span class="s1">DEFAULT_CHUNK_SIZE </span><span class="s4">= </span><span class="s5">255 </span><span class="s4">* </span><span class="s5">1024</span>
+
+<span class="s1">_C_INDEX </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">&quot;files_id&quot;</span><span class="s4">, </span><span class="s1">ASCENDING</span><span class="s4">), (</span><span class="s7">&quot;n&quot;</span><span class="s4">, </span><span class="s1">ASCENDING</span><span class="s4">)])</span>
+<span class="s1">_F_INDEX </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">&quot;filename&quot;</span><span class="s4">, </span><span class="s1">ASCENDING</span><span class="s4">), (</span><span class="s7">&quot;uploadDate&quot;</span><span class="s4">, </span><span class="s1">ASCENDING</span><span class="s4">)])</span>
+
+
+<span class="s3">def </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s1">field_name</span><span class="s4">, </span><span class="s1">docstring</span><span class="s4">, </span><span class="s1">read_only</span><span class="s4">=</span><span class="s3">False</span><span class="s4">,</span>
+                      <span class="s1">closed_only</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Create a GridIn property.&quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">getter</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">closed_only </span><span class="s3">and not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_closed</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span><span class="s7">&quot;can only get %r on a closed file&quot; </span><span class="s4">%</span>
+                                 <span class="s1">field_name</span><span class="s4">)</span>
+        <span class="s0"># Protect against PHP-237</span>
+        <span class="s3">if </span><span class="s1">field_name </span><span class="s4">== </span><span class="s7">'length'</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">field_name</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">field_name</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">setter</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_closed</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">files</span><span class="s4">.</span><span class="s1">update_one</span><span class="s4">({</span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">&quot;_id&quot;</span><span class="s4">]},</span>
+                                        <span class="s4">{</span><span class="s7">&quot;$set&quot;</span><span class="s4">: {</span><span class="s1">field_name</span><span class="s4">: </span><span class="s1">value</span><span class="s4">}})</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s1">field_name</span><span class="s4">] = </span><span class="s1">value</span>
+
+    <span class="s3">if </span><span class="s1">read_only</span><span class="s4">:</span>
+        <span class="s1">docstring </span><span class="s4">+= </span><span class="s7">&quot;</span><span class="s3">\n\n</span><span class="s7">This attribute is read-only.&quot;</span>
+    <span class="s3">elif </span><span class="s1">closed_only</span><span class="s4">:</span>
+        <span class="s1">docstring </span><span class="s4">= </span><span class="s7">&quot;%s</span><span class="s3">\n\n</span><span class="s7">%s&quot; </span><span class="s4">% (</span><span class="s1">docstring</span><span class="s4">, </span><span class="s7">&quot;This attribute is read-only and &quot;</span>
+                                  <span class="s7">&quot;can only be read after :meth:`close` &quot;</span>
+                                  <span class="s7">&quot;has been called.&quot;</span><span class="s4">)</span>
+
+    <span class="s3">if not </span><span class="s1">read_only </span><span class="s3">and not </span><span class="s1">closed_only</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">property</span><span class="s4">(</span><span class="s1">getter</span><span class="s4">, </span><span class="s1">setter</span><span class="s4">, </span><span class="s1">doc</span><span class="s4">=</span><span class="s1">docstring</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">property</span><span class="s4">(</span><span class="s1">getter</span><span class="s4">, </span><span class="s1">doc</span><span class="s4">=</span><span class="s1">docstring</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s1">field_name</span><span class="s4">, </span><span class="s1">docstring</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Create a GridOut property.&quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">getter</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_ensure_file</span><span class="s4">()</span>
+
+        <span class="s0"># Protect against PHP-237</span>
+        <span class="s3">if </span><span class="s1">field_name </span><span class="s4">== </span><span class="s7">'length'</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">field_name</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">field_name</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s1">docstring </span><span class="s4">+= </span><span class="s7">&quot;</span><span class="s3">\n\n</span><span class="s7">This attribute is read-only.&quot;</span>
+    <span class="s3">return </span><span class="s1">property</span><span class="s4">(</span><span class="s1">getter</span><span class="s4">, </span><span class="s1">doc</span><span class="s4">=</span><span class="s1">docstring</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">GridIn</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Class to write data to GridFS. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">root_collection</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Write a file to GridFS 
+ 
+        Application developers should generally not need to 
+        instantiate this class directly - instead see the methods 
+        provided by :class:`~gridfs.GridFS`. 
+ 
+        Raises :class:`TypeError` if `root_collection` is not an 
+        instance of :class:`~pymongo.collection.Collection`. 
+ 
+        Any of the file level options specified in the `GridFS Spec 
+        &lt;http://dochub.mongodb.org/core/gridfsspec&gt;`_ may be passed as 
+        keyword arguments. Any additional keyword arguments will be 
+        set as additional fields on the file document. Valid keyword 
+        arguments include: 
+ 
+          - ``&quot;_id&quot;``: unique ID for this file (default: 
+            :class:`~bson.objectid.ObjectId`) - this ``&quot;_id&quot;`` must 
+            not have already been used for another file 
+ 
+          - ``&quot;filename&quot;``: human name for the file 
+ 
+          - ``&quot;contentType&quot;`` or ``&quot;content_type&quot;``: valid mime-type 
+            for the file 
+ 
+          - ``&quot;chunkSize&quot;`` or ``&quot;chunk_size&quot;``: size of each of the 
+            chunks, in bytes (default: 255 kb) 
+ 
+          - ``&quot;encoding&quot;``: encoding used for this file. In Python 2, 
+            any :class:`unicode` that is written to the file will be 
+            converted to a :class:`str`. In Python 3, any :class:`str` 
+            that is written to the file will be converted to 
+            :class:`bytes`. 
+ 
+        :Parameters: 
+          - `root_collection`: root collection to write to 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession` to use for all 
+            commands 
+          - `**kwargs` (optional): file level options (see above) 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. versionchanged:: 3.0 
+           `root_collection` must use an acknowledged 
+           :attr:`~pymongo.collection.Collection.write_concern` 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">root_collection</span><span class="s4">, </span><span class="s1">Collection</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s7">&quot;root_collection must be an &quot;</span>
+                            <span class="s7">&quot;instance of Collection&quot;</span><span class="s4">)</span>
+
+        <span class="s0"># With w=0, 'filemd5' might run before the final chunks are written.</span>
+        <span class="s3">if not </span><span class="s1">root_collection</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">acknowledged</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s7">'root_collection must use '</span>
+                                     <span class="s7">'acknowledged write_concern'</span><span class="s4">)</span>
+
+        <span class="s0"># Handle alternative naming</span>
+        <span class="s3">if </span><span class="s7">&quot;content_type&quot; </span><span class="s3">in </span><span class="s1">kwargs</span><span class="s4">:</span>
+            <span class="s1">kwargs</span><span class="s4">[</span><span class="s7">&quot;contentType&quot;</span><span class="s4">] = </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s7">&quot;content_type&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s7">&quot;chunk_size&quot; </span><span class="s3">in </span><span class="s1">kwargs</span><span class="s4">:</span>
+            <span class="s1">kwargs</span><span class="s4">[</span><span class="s7">&quot;chunkSize&quot;</span><span class="s4">] = </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s7">&quot;chunk_size&quot;</span><span class="s4">)</span>
+
+        <span class="s1">coll </span><span class="s4">= </span><span class="s1">root_collection</span><span class="s4">.</span><span class="s1">with_options</span><span class="s4">(</span>
+            <span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">)</span>
+
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s7">'md5'</span><span class="s4">] = </span><span class="s1">md5</span><span class="s4">()</span>
+        <span class="s0"># Defaults</span>
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s7">&quot;_id&quot;</span><span class="s4">] = </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;_id&quot;</span><span class="s4">, </span><span class="s1">ObjectId</span><span class="s4">())</span>
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s7">&quot;chunkSize&quot;</span><span class="s4">] = </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;chunkSize&quot;</span><span class="s4">, </span><span class="s1">DEFAULT_CHUNK_SIZE</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_session&quot;</span><span class="s4">, </span><span class="s1">session</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_coll&quot;</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_chunks&quot;</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">.</span><span class="s1">chunks</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_file&quot;</span><span class="s4">, </span><span class="s1">kwargs</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_buffer&quot;</span><span class="s4">, </span><span class="s1">StringIO</span><span class="s4">())</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_position&quot;</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_chunk_number&quot;</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_closed&quot;</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_ensured_index&quot;</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__create_index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">index_key</span><span class="s4">, </span><span class="s1">unique</span><span class="s4">):</span>
+        <span class="s1">doc </span><span class="s4">= </span><span class="s1">collection</span><span class="s4">.</span><span class="s1">find_one</span><span class="s4">(</span><span class="s1">projection</span><span class="s4">={</span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s5">1</span><span class="s4">}, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">doc </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">index_keys </span><span class="s4">= [</span><span class="s1">index_spec</span><span class="s4">[</span><span class="s7">'key'</span><span class="s4">] </span><span class="s3">for </span><span class="s1">index_spec </span><span class="s3">in</span>
+                              <span class="s1">collection</span><span class="s4">.</span><span class="s1">list_indexes</span><span class="s4">(</span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)]</span>
+            <span class="s3">except </span><span class="s1">OperationFailure</span><span class="s4">:</span>
+                <span class="s1">index_keys </span><span class="s4">= []</span>
+            <span class="s3">if </span><span class="s1">index_key </span><span class="s3">not in </span><span class="s1">index_keys</span><span class="s4">:</span>
+                <span class="s1">collection</span><span class="s4">.</span><span class="s1">create_index</span><span class="s4">(</span>
+                    <span class="s1">index_key</span><span class="s4">.</span><span class="s1">items</span><span class="s4">(), </span><span class="s1">unique</span><span class="s4">=</span><span class="s1">unique</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__ensure_indexes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">object</span><span class="s4">.</span><span class="s1">__getattribute__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_ensured_index&quot;</span><span class="s4">):</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__create_index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">files</span><span class="s4">, </span><span class="s1">_F_INDEX</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__create_index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">chunks</span><span class="s4">, </span><span class="s1">_C_INDEX</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+            <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_ensured_index&quot;</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">abort</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Remove all chunks/files that may have been uploaded and close. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">chunks</span><span class="s4">.</span><span class="s1">delete_many</span><span class="s4">(</span>
+            <span class="s4">{</span><span class="s7">&quot;files_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">'_id'</span><span class="s4">]}, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">files</span><span class="s4">.</span><span class="s1">delete_one</span><span class="s4">(</span>
+            <span class="s4">{</span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">'_id'</span><span class="s4">]}, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+        <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_closed&quot;</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">closed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Is this file closed? 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_closed</span>
+
+    <span class="s1">_id </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;_id&quot;</span><span class="s4">, </span><span class="s7">&quot;The ``'_id'`` value for this file.&quot;</span><span class="s4">,</span>
+                            <span class="s1">read_only</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+    <span class="s1">filename </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;filename&quot;</span><span class="s4">, </span><span class="s7">&quot;Name of this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">name </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;filename&quot;</span><span class="s4">, </span><span class="s7">&quot;Alias for `filename`.&quot;</span><span class="s4">)</span>
+    <span class="s1">content_type </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;contentType&quot;</span><span class="s4">, </span><span class="s7">&quot;Mime-type for this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">length </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;length&quot;</span><span class="s4">, </span><span class="s7">&quot;Length (in bytes) of this file.&quot;</span><span class="s4">,</span>
+                               <span class="s1">closed_only</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+    <span class="s1">chunk_size </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;chunkSize&quot;</span><span class="s4">, </span><span class="s7">&quot;Chunk size for this file.&quot;</span><span class="s4">,</span>
+                                   <span class="s1">read_only</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+    <span class="s1">upload_date </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;uploadDate&quot;</span><span class="s4">,</span>
+                                    <span class="s7">&quot;Date that this file was uploaded.&quot;</span><span class="s4">,</span>
+                                    <span class="s1">closed_only</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+    <span class="s1">md5 </span><span class="s4">= </span><span class="s1">_grid_in_property</span><span class="s4">(</span><span class="s7">&quot;md5&quot;</span><span class="s4">, </span><span class="s7">&quot;MD5 of the contents of this file &quot;</span>
+                            <span class="s7">&quot;(generated on the server).&quot;</span><span class="s4">,</span>
+                            <span class="s1">closed_only</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s1">name</span><span class="s4">]</span>
+        <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span><span class="s7">&quot;GridIn object has no attribute '%s'&quot; </span><span class="s4">% </span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+        <span class="s0"># For properties of this instance like _buffer, or descriptors set on</span>
+        <span class="s0"># the class like filename, use regular __setattr__</span>
+        <span class="s3">if </span><span class="s1">name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__dict__ </span><span class="s3">or </span><span class="s1">name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__dict__</span><span class="s4">:</span>
+            <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># All other attributes are part of the document in db.fs.files.</span>
+            <span class="s0"># Store them to be sent to server on close() or if closed, send</span>
+            <span class="s0"># them now.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s1">name</span><span class="s4">] = </span><span class="s1">value</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_closed</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">files</span><span class="s4">.</span><span class="s1">update_one</span><span class="s4">({</span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">&quot;_id&quot;</span><span class="s4">]},</span>
+                                            <span class="s4">{</span><span class="s7">&quot;$set&quot;</span><span class="s4">: {</span><span class="s1">name</span><span class="s4">: </span><span class="s1">value</span><span class="s4">}})</span>
+
+    <span class="s3">def </span><span class="s1">__flush_data</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">data</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Flush `data` to a chunk. 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># Ensure the index, even if there's nothing to write, so</span>
+        <span class="s0"># the filemd5 command always succeeds.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__ensure_indexes</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">'md5'</span><span class="s4">].</span><span class="s1">update</span><span class="s4">(</span><span class="s1">data</span><span class="s4">)</span>
+
+        <span class="s3">if not </span><span class="s1">data</span><span class="s4">:</span>
+            <span class="s3">return</span>
+        <span class="s3">assert</span><span class="s4">(</span><span class="s1">len</span><span class="s4">(</span><span class="s1">data</span><span class="s4">) &lt;= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">)</span>
+
+        <span class="s1">chunk </span><span class="s4">= {</span><span class="s7">&quot;files_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">&quot;_id&quot;</span><span class="s4">],</span>
+                 <span class="s7">&quot;n&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_chunk_number</span><span class="s4">,</span>
+                 <span class="s7">&quot;data&quot;</span><span class="s4">: </span><span class="s1">Binary</span><span class="s4">(</span><span class="s1">data</span><span class="s4">)}</span>
+
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_chunks</span><span class="s4">.</span><span class="s1">insert_one</span><span class="s4">(</span><span class="s1">chunk</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">DuplicateKeyError</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_file_exists</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">'_id'</span><span class="s4">])</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_chunk_number </span><span class="s4">+= </span><span class="s5">1</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_position </span><span class="s4">+= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">data</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__flush_buffer</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Flush the buffer contents out to a chunk. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__flush_data</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">getvalue</span><span class="s4">())</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer </span><span class="s4">= </span><span class="s1">StringIO</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">__flush</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Flush the file to the database. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__flush_buffer</span><span class="s4">()</span>
+
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">'md5'</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">&quot;md5&quot;</span><span class="s4">].</span><span class="s1">hexdigest</span><span class="s4">()</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">&quot;length&quot;</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_position</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s7">&quot;uploadDate&quot;</span><span class="s4">] = </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">utcnow</span><span class="s4">()</span>
+
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_coll</span><span class="s4">.</span><span class="s1">files</span><span class="s4">.</span><span class="s1">insert_one</span><span class="s4">(</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">DuplicateKeyError</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_raise_file_exists</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_id</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_raise_file_exists</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">file_id</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Raise a FileExists exception for the given file_id.&quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">FileExists</span><span class="s4">(</span><span class="s7">&quot;file with _id %r already exists&quot; </span><span class="s4">% </span><span class="s1">file_id</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">close</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Flush the file and close it. 
+ 
+        A closed file cannot be written any more. Calling 
+        :meth:`close` more than once is allowed. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_closed</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__flush</span><span class="s4">()</span>
+            <span class="s1">object</span><span class="s4">.</span><span class="s1">__setattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s7">&quot;_closed&quot;</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">write</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">data</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Write data to the file. There is no return value. 
+ 
+        `data` can be either a string of bytes or a file-like object 
+        (implementing :meth:`read`). If the file has an 
+        :attr:`encoding` attribute, `data` can also be a 
+        :class:`unicode` (:class:`str` in python 3) instance, which 
+        will be encoded as :attr:`encoding` before being written. 
+ 
+        Due to buffering, the data may not actually be written to the 
+        database until the :meth:`close` method is called. Raises 
+        :class:`ValueError` if this file is already closed. Raises 
+        :class:`TypeError` if `data` is not an instance of 
+        :class:`str` (:class:`bytes` in python 3), a file-like object, 
+        or an instance of :class:`unicode` (:class:`str` in python 3). 
+        Unicode data is only allowed if the file has an :attr:`encoding` 
+        attribute. 
+ 
+        :Parameters: 
+          - `data`: string of bytes or file-like object to be written 
+            to the file 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_closed</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s7">&quot;cannot write to a closed file&quot;</span><span class="s4">)</span>
+
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s0"># file-like</span>
+            <span class="s1">read </span><span class="s4">= </span><span class="s1">data</span><span class="s4">.</span><span class="s1">read</span>
+        <span class="s3">except </span><span class="s1">AttributeError</span><span class="s4">:</span>
+            <span class="s0"># string</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, (</span><span class="s1">text_type</span><span class="s4">, </span><span class="s1">bytes</span><span class="s4">)):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s7">&quot;can only write strings or file-like objects&quot;</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">data</span><span class="s4">, </span><span class="s1">text_type</span><span class="s4">):</span>
+                <span class="s3">try</span><span class="s4">:</span>
+                    <span class="s1">data </span><span class="s4">= </span><span class="s1">data</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">encoding</span><span class="s4">)</span>
+                <span class="s3">except </span><span class="s1">AttributeError</span><span class="s4">:</span>
+                    <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s7">&quot;must specify an encoding for file in &quot;</span>
+                                    <span class="s7">&quot;order to write %s&quot; </span><span class="s4">% (</span><span class="s1">text_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+            <span class="s1">read </span><span class="s4">= </span><span class="s1">StringIO</span><span class="s4">(</span><span class="s1">data</span><span class="s4">).</span><span class="s1">read</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">() &gt; </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s0"># Make sure to flush only when _buffer is complete</span>
+            <span class="s1">space </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size </span><span class="s4">- </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">()</span>
+            <span class="s3">if </span><span class="s1">space</span><span class="s4">:</span>
+                <span class="s3">try</span><span class="s4">:</span>
+                    <span class="s1">to_write </span><span class="s4">= </span><span class="s1">read</span><span class="s4">(</span><span class="s1">space</span><span class="s4">)</span>
+                <span class="s3">except</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">abort</span><span class="s4">()</span>
+                    <span class="s3">raise</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">to_write</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">to_write</span><span class="s4">) &lt; </span><span class="s1">space</span><span class="s4">:</span>
+                    <span class="s3">return  </span><span class="s0"># EOF or incomplete</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__flush_buffer</span><span class="s4">()</span>
+        <span class="s1">to_write </span><span class="s4">= </span><span class="s1">read</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">)</span>
+        <span class="s3">while </span><span class="s1">to_write </span><span class="s3">and </span><span class="s1">len</span><span class="s4">(</span><span class="s1">to_write</span><span class="s4">) == </span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__flush_data</span><span class="s4">(</span><span class="s1">to_write</span><span class="s4">)</span>
+            <span class="s1">to_write </span><span class="s4">= </span><span class="s1">read</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_buffer</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">to_write</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">writelines</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sequence</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Write a sequence of strings to the file. 
+ 
+        Does not add seperators. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">for </span><span class="s1">line </span><span class="s3">in </span><span class="s1">sequence</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">line</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__enter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Support for the context manager protocol. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__exit__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">exc_type</span><span class="s4">, </span><span class="s1">exc_val</span><span class="s4">, </span><span class="s1">exc_tb</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Support for the context manager protocol. 
+ 
+        Close the file and allow exceptions to propagate. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+
+        <span class="s0"># propagate exceptions</span>
+        <span class="s3">return False</span>
+
+
+<span class="s3">class </span><span class="s1">GridOut</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Class to read data out of GridFS. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">root_collection</span><span class="s4">, </span><span class="s1">file_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">file_document</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read a file from GridFS 
+ 
+        Application developers should generally not need to 
+        instantiate this class directly - instead see the methods 
+        provided by :class:`~gridfs.GridFS`. 
+ 
+        Either `file_id` or `file_document` must be specified, 
+        `file_document` will be given priority if present. Raises 
+        :class:`TypeError` if `root_collection` is not an instance of 
+        :class:`~pymongo.collection.Collection`. 
+ 
+        :Parameters: 
+          - `root_collection`: root collection to read from 
+          - `file_id` (optional): value of ``&quot;_id&quot;`` for the file to read 
+          - `file_document` (optional): file document from 
+            `root_collection.files` 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession` to use for all 
+            commands 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. versionchanged:: 3.0 
+           Creating a GridOut does not immediately retrieve the file metadata 
+           from the server. Metadata is fetched when first needed. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">root_collection</span><span class="s4">, </span><span class="s1">Collection</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s7">&quot;root_collection must be an &quot;</span>
+                            <span class="s7">&quot;instance of Collection&quot;</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__chunks </span><span class="s4">= </span><span class="s1">root_collection</span><span class="s4">.</span><span class="s1">chunks</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__files </span><span class="s4">= </span><span class="s1">root_collection</span><span class="s4">.</span><span class="s1">files</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__file_id </span><span class="s4">= </span><span class="s1">file_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer </span><span class="s4">= </span><span class="s1">EMPTY</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_file </span><span class="s4">= </span><span class="s1">file_document</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_session </span><span class="s4">= </span><span class="s1">session</span>
+
+    <span class="s1">_id </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;_id&quot;</span><span class="s4">, </span><span class="s7">&quot;The ``'_id'`` value for this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">filename </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;filename&quot;</span><span class="s4">, </span><span class="s7">&quot;Name of this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">name </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;filename&quot;</span><span class="s4">, </span><span class="s7">&quot;Alias for `filename`.&quot;</span><span class="s4">)</span>
+    <span class="s1">content_type </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;contentType&quot;</span><span class="s4">, </span><span class="s7">&quot;Mime-type for this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">length </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;length&quot;</span><span class="s4">, </span><span class="s7">&quot;Length (in bytes) of this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">chunk_size </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;chunkSize&quot;</span><span class="s4">, </span><span class="s7">&quot;Chunk size for this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">upload_date </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;uploadDate&quot;</span><span class="s4">,</span>
+                                     <span class="s7">&quot;Date that this file was first uploaded.&quot;</span><span class="s4">)</span>
+    <span class="s1">aliases </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;aliases&quot;</span><span class="s4">, </span><span class="s7">&quot;List of aliases for this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">metadata </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;metadata&quot;</span><span class="s4">, </span><span class="s7">&quot;Metadata attached to this file.&quot;</span><span class="s4">)</span>
+    <span class="s1">md5 </span><span class="s4">= </span><span class="s1">_grid_out_property</span><span class="s4">(</span><span class="s7">&quot;md5&quot;</span><span class="s4">, </span><span class="s7">&quot;MD5 of the contents of this file &quot;</span>
+                             <span class="s7">&quot;(generated on the server).&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_ensure_file</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_file </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__files</span><span class="s4">.</span><span class="s1">find_one</span><span class="s4">({</span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__file_id</span><span class="s4">},</span>
+                                               <span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+            <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">NoFile</span><span class="s4">(</span><span class="s7">&quot;no file in gridfs collection %r with _id %r&quot; </span><span class="s4">%</span>
+                             <span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__files</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__file_id</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_ensure_file</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_file</span><span class="s4">[</span><span class="s1">name</span><span class="s4">]</span>
+        <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span><span class="s7">&quot;GridOut object has no attribute '%s'&quot; </span><span class="s4">% </span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">readchunk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Reads a chunk at a time. If the current position is within a 
+        chunk the remainder of the chunk is returned. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">received </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer</span><span class="s4">)</span>
+        <span class="s1">chunk_data </span><span class="s4">= </span><span class="s1">EMPTY</span>
+        <span class="s1">chunk_size </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">received </span><span class="s4">&gt; </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s1">chunk_data </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">&lt; </span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">length</span><span class="s4">):</span>
+            <span class="s1">chunk_number </span><span class="s4">= </span><span class="s1">int</span><span class="s4">((</span><span class="s1">received </span><span class="s4">+ </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position</span><span class="s4">) / </span><span class="s1">chunk_size</span><span class="s4">)</span>
+            <span class="s1">chunk </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__chunks</span><span class="s4">.</span><span class="s1">find_one</span><span class="s4">({</span><span class="s7">&quot;files_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_id</span><span class="s4">,</span>
+                                            <span class="s7">&quot;n&quot;</span><span class="s4">: </span><span class="s1">chunk_number</span><span class="s4">},</span>
+                                           <span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+            <span class="s3">if not </span><span class="s1">chunk</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">CorruptGridFile</span><span class="s4">(</span><span class="s7">&quot;no chunk #%d&quot; </span><span class="s4">% </span><span class="s1">chunk_number</span><span class="s4">)</span>
+
+            <span class="s1">chunk_data </span><span class="s4">= </span><span class="s1">chunk</span><span class="s4">[</span><span class="s7">&quot;data&quot;</span><span class="s4">][</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">% </span><span class="s1">chunk_size</span><span class="s4">:]</span>
+
+            <span class="s3">if not </span><span class="s1">chunk_data</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">CorruptGridFile</span><span class="s4">(</span><span class="s7">&quot;truncated chunk&quot;</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">+= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">chunk_data</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer </span><span class="s4">= </span><span class="s1">EMPTY</span>
+        <span class="s3">return </span><span class="s1">chunk_data</span>
+
+    <span class="s3">def </span><span class="s1">read</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">size</span><span class="s4">=-</span><span class="s5">1</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read at most `size` bytes from the file (less if there 
+        isn't enough data). 
+ 
+        The bytes are returned as an instance of :class:`str` (:class:`bytes` 
+        in python 3). If `size` is negative or omitted all data is read. 
+ 
+        :Parameters: 
+          - `size` (optional): the number of bytes to read 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_ensure_file</span><span class="s4">()</span>
+
+        <span class="s3">if </span><span class="s1">size </span><span class="s4">== </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">EMPTY</span>
+
+        <span class="s1">remainder </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">length</span><span class="s4">) - </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position</span>
+        <span class="s3">if </span><span class="s1">size </span><span class="s4">&lt; </span><span class="s5">0 </span><span class="s3">or </span><span class="s1">size </span><span class="s4">&gt; </span><span class="s1">remainder</span><span class="s4">:</span>
+            <span class="s1">size </span><span class="s4">= </span><span class="s1">remainder</span>
+
+        <span class="s1">received </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">data </span><span class="s4">= </span><span class="s1">StringIO</span><span class="s4">()</span>
+        <span class="s3">while </span><span class="s1">received </span><span class="s4">&lt; </span><span class="s1">size</span><span class="s4">:</span>
+            <span class="s1">chunk_data </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">readchunk</span><span class="s4">()</span>
+            <span class="s1">received </span><span class="s4">+= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">chunk_data</span><span class="s4">)</span>
+            <span class="s1">data</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">chunk_data</span><span class="s4">)</span>
+
+        <span class="s0"># Detect extra chunks.</span>
+        <span class="s1">max_chunk_n </span><span class="s4">= </span><span class="s1">math</span><span class="s4">.</span><span class="s1">ceil</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">length </span><span class="s4">/ </span><span class="s1">float</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">))</span>
+        <span class="s1">chunk </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__chunks</span><span class="s4">.</span><span class="s1">find_one</span><span class="s4">({</span><span class="s7">&quot;files_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_id</span><span class="s4">,</span>
+                                        <span class="s7">&quot;n&quot;</span><span class="s4">: {</span><span class="s7">&quot;$gte&quot;</span><span class="s4">: </span><span class="s1">max_chunk_n</span><span class="s4">}},</span>
+                                       <span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+        <span class="s0"># According to spec, ignore extra chunks if they are empty.</span>
+        <span class="s3">if </span><span class="s1">chunk </span><span class="s3">is not None and </span><span class="s1">len</span><span class="s4">(</span><span class="s1">chunk</span><span class="s4">[</span><span class="s7">'data'</span><span class="s4">]):</span>
+            <span class="s3">raise </span><span class="s1">CorruptGridFile</span><span class="s4">(</span>
+                <span class="s7">&quot;Extra chunk found: expected %i chunks but found &quot;</span>
+                <span class="s7">&quot;chunk with n=%i&quot; </span><span class="s4">% (</span><span class="s1">max_chunk_n</span><span class="s4">, </span><span class="s1">chunk</span><span class="s4">[</span><span class="s7">'n'</span><span class="s4">]))</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">-= </span><span class="s1">received </span><span class="s4">- </span><span class="s1">size</span>
+
+        <span class="s0"># Return 'size' bytes and store the rest.</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s1">size</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer </span><span class="s4">= </span><span class="s1">data</span><span class="s4">.</span><span class="s1">read</span><span class="s4">()</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">data</span><span class="s4">.</span><span class="s1">read</span><span class="s4">(</span><span class="s1">size</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">readline</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">size</span><span class="s4">=-</span><span class="s5">1</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Read one line or up to `size` bytes from the file. 
+ 
+        :Parameters: 
+         - `size` (optional): the maximum number of bytes to read 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">size </span><span class="s4">== </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s6">b''</span>
+
+        <span class="s1">remainder </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">length</span><span class="s4">) - </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position</span>
+        <span class="s3">if </span><span class="s1">size </span><span class="s4">&lt; </span><span class="s5">0 </span><span class="s3">or </span><span class="s1">size </span><span class="s4">&gt; </span><span class="s1">remainder</span><span class="s4">:</span>
+            <span class="s1">size </span><span class="s4">= </span><span class="s1">remainder</span>
+
+        <span class="s1">received </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">data </span><span class="s4">= </span><span class="s1">StringIO</span><span class="s4">()</span>
+        <span class="s3">while </span><span class="s1">received </span><span class="s4">&lt; </span><span class="s1">size</span><span class="s4">:</span>
+            <span class="s1">chunk_data </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">readchunk</span><span class="s4">()</span>
+            <span class="s1">pos </span><span class="s4">= </span><span class="s1">chunk_data</span><span class="s4">.</span><span class="s1">find</span><span class="s4">(</span><span class="s1">NEWLN</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s1">size</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">pos </span><span class="s4">!= -</span><span class="s5">1</span><span class="s4">:</span>
+                <span class="s1">size </span><span class="s4">= </span><span class="s1">received </span><span class="s4">+ </span><span class="s1">pos </span><span class="s4">+ </span><span class="s5">1</span>
+
+            <span class="s1">received </span><span class="s4">+= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">chunk_data</span><span class="s4">)</span>
+            <span class="s1">data</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">chunk_data</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">pos </span><span class="s4">!= -</span><span class="s5">1</span><span class="s4">:</span>
+                <span class="s3">break</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">-= </span><span class="s1">received </span><span class="s4">- </span><span class="s1">size</span>
+
+        <span class="s0"># Return 'size' bytes and store the rest.</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s1">size</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer </span><span class="s4">= </span><span class="s1">data</span><span class="s4">.</span><span class="s1">read</span><span class="s4">()</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">data</span><span class="s4">.</span><span class="s1">read</span><span class="s4">(</span><span class="s1">size</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">tell</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return the current position of this file. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position</span>
+
+    <span class="s3">def </span><span class="s1">seek</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">pos</span><span class="s4">, </span><span class="s1">whence</span><span class="s4">=</span><span class="s1">_SEEK_SET</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Set the current position of this file. 
+ 
+        :Parameters: 
+         - `pos`: the position (or offset if using relative 
+           positioning) to seek to 
+         - `whence` (optional): where to seek 
+           from. :attr:`os.SEEK_SET` (``0``) for absolute file 
+           positioning, :attr:`os.SEEK_CUR` (``1``) to seek relative 
+           to the current position, :attr:`os.SEEK_END` (``2``) to 
+           seek relative to the file's end. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">whence </span><span class="s4">== </span><span class="s1">_SEEK_SET</span><span class="s4">:</span>
+            <span class="s1">new_pos </span><span class="s4">= </span><span class="s1">pos</span>
+        <span class="s3">elif </span><span class="s1">whence </span><span class="s4">== </span><span class="s1">_SEEK_CUR</span><span class="s4">:</span>
+            <span class="s1">new_pos </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">+ </span><span class="s1">pos</span>
+        <span class="s3">elif </span><span class="s1">whence </span><span class="s4">== </span><span class="s1">_SEEK_END</span><span class="s4">:</span>
+            <span class="s1">new_pos </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">length</span><span class="s4">) + </span><span class="s1">pos</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">IOError</span><span class="s4">(</span><span class="s5">22</span><span class="s4">, </span><span class="s7">&quot;Invalid value for `whence`&quot;</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">new_pos </span><span class="s4">&lt; </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">IOError</span><span class="s4">(</span><span class="s5">22</span><span class="s4">, </span><span class="s7">&quot;Invalid value for `pos` - must be positive&quot;</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__position </span><span class="s4">= </span><span class="s1">new_pos</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__buffer </span><span class="s4">= </span><span class="s1">EMPTY</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return an iterator over all of this file's data. 
+ 
+        The iterator will return chunk-sized instances of 
+        :class:`str` (:class:`bytes` in python 3). This can be 
+        useful when serving files using a webserver that handles 
+        such an iterator efficiently. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">GridOutIterator</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__chunks</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">close</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Make GridOut more generically file-like.&quot;&quot;&quot;</span>
+        <span class="s3">pass</span>
+
+    <span class="s3">def </span><span class="s1">__enter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Makes it possible to use :class:`GridOut` files 
+        with the context manager protocol. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__exit__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">exc_type</span><span class="s4">, </span><span class="s1">exc_val</span><span class="s4">, </span><span class="s1">exc_tb</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Makes it possible to use :class:`GridOut` files 
+        with the context manager protocol. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return False</span>
+
+
+<span class="s3">class </span><span class="s1">GridOutIterator</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">grid_out</span><span class="s4">, </span><span class="s1">chunks</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__id </span><span class="s4">= </span><span class="s1">grid_out</span><span class="s4">.</span><span class="s1">_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__chunks </span><span class="s4">= </span><span class="s1">chunks</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__session </span><span class="s4">= </span><span class="s1">session</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__current_chunk </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__max_chunk </span><span class="s4">= </span><span class="s1">math</span><span class="s4">.</span><span class="s1">ceil</span><span class="s4">(</span><span class="s1">float</span><span class="s4">(</span><span class="s1">grid_out</span><span class="s4">.</span><span class="s1">length</span><span class="s4">) /</span>
+                                     <span class="s1">grid_out</span><span class="s4">.</span><span class="s1">chunk_size</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">next</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__current_chunk </span><span class="s4">&gt;= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__max_chunk</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">StopIteration</span>
+        <span class="s1">chunk </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__chunks</span><span class="s4">.</span><span class="s1">find_one</span><span class="s4">({</span><span class="s7">&quot;files_id&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__id</span><span class="s4">,</span>
+                                        <span class="s7">&quot;n&quot;</span><span class="s4">: </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__current_chunk</span><span class="s4">},</span>
+                                       <span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__session</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">chunk</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">CorruptGridFile</span><span class="s4">(</span><span class="s7">&quot;no chunk #%d&quot; </span><span class="s4">% </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__current_chunk</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__current_chunk </span><span class="s4">+= </span><span class="s5">1</span>
+        <span class="s3">return </span><span class="s1">bytes</span><span class="s4">(</span><span class="s1">chunk</span><span class="s4">[</span><span class="s7">&quot;data&quot;</span><span class="s4">])</span>
+
+    <span class="s1">__next__ </span><span class="s4">= </span><span class="s1">next</span>
+
+
+<span class="s3">class </span><span class="s1">GridOutCursor</span><span class="s4">(</span><span class="s1">Cursor</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A cursor / iterator for returning GridOut objects as the result 
+    of an arbitrary query against the GridFS files collection. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">skip</span><span class="s4">=</span><span class="s5">0</span><span class="s4">, </span><span class="s1">limit</span><span class="s4">=</span><span class="s5">0</span><span class="s4">,</span>
+                 <span class="s1">no_cursor_timeout</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">sort</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">batch_size</span><span class="s4">=</span><span class="s5">0</span><span class="s4">,</span>
+                 <span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a new cursor, similar to the normal 
+        :class:`~pymongo.cursor.Cursor`. 
+ 
+        Should not be called directly by application developers - see 
+        the :class:`~gridfs.GridFS` method :meth:`~gridfs.GridFS.find` instead. 
+ 
+        .. versionadded 2.7 
+ 
+        .. mongodoc:: cursors 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># Hold on to the base &quot;fs&quot; collection to create GridOut objects later.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__root_collection </span><span class="s4">= </span><span class="s1">collection</span>
+
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">GridOutCursor</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span>
+            <span class="s1">collection</span><span class="s4">.</span><span class="s1">files</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">skip</span><span class="s4">=</span><span class="s1">skip</span><span class="s4">, </span><span class="s1">limit</span><span class="s4">=</span><span class="s1">limit</span><span class="s4">,</span>
+            <span class="s1">no_cursor_timeout</span><span class="s4">=</span><span class="s1">no_cursor_timeout</span><span class="s4">, </span><span class="s1">sort</span><span class="s4">=</span><span class="s1">sort</span><span class="s4">,</span>
+            <span class="s1">batch_size</span><span class="s4">=</span><span class="s1">batch_size</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">next</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get next GridOut object from cursor. 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># Work around &quot;super is not iterable&quot; issue in Python 3.x</span>
+        <span class="s1">next_file </span><span class="s4">= </span><span class="s1">super</span><span class="s4">(</span><span class="s1">GridOutCursor</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">next</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">GridOut</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__root_collection</span><span class="s4">, </span><span class="s1">file_document</span><span class="s4">=</span><span class="s1">next_file</span><span class="s4">,</span>
+                       <span class="s1">session</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s1">__next__ </span><span class="s4">= </span><span class="s1">next</span>
+
+    <span class="s3">def </span><span class="s1">add_option</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span><span class="s4">(</span><span class="s7">&quot;Method does not exist for GridOutCursor&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">remove_option</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span><span class="s4">(</span><span class="s7">&quot;Method does not exist for GridOutCursor&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_clone_base</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Creates an empty GridOutCursor for information to be copied into. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">GridOutCursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__root_collection</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

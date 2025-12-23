@@ -1,0 +1,71 @@
+<html>
+<head>
+<title>sax.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+sax.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">__future__ </span><span class="s0">import </span><span class="s1">absolute_import</span><span class="s2">, </span><span class="s1">division</span><span class="s2">, </span><span class="s1">unicode_literals</span>
+
+<span class="s0">from </span><span class="s1">xml</span><span class="s2">.</span><span class="s1">sax</span><span class="s2">.</span><span class="s1">xmlreader </span><span class="s0">import </span><span class="s1">AttributesNSImpl</span>
+
+<span class="s0">from </span><span class="s2">..</span><span class="s1">constants </span><span class="s0">import </span><span class="s1">adjustForeignAttributes</span><span class="s2">, </span><span class="s1">unadjustForeignAttributes</span>
+
+<span class="s1">prefix_mapping </span><span class="s2">= {}</span>
+<span class="s0">for </span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">localName</span><span class="s2">, </span><span class="s1">namespace </span><span class="s0">in </span><span class="s1">adjustForeignAttributes</span><span class="s2">.</span><span class="s1">values</span><span class="s2">():</span>
+    <span class="s0">if </span><span class="s1">prefix </span><span class="s0">is not None</span><span class="s2">:</span>
+        <span class="s1">prefix_mapping</span><span class="s2">[</span><span class="s1">prefix</span><span class="s2">] = </span><span class="s1">namespace</span>
+
+
+<span class="s0">def </span><span class="s1">to_sax</span><span class="s2">(</span><span class="s1">walker</span><span class="s2">, </span><span class="s1">handler</span><span class="s2">):</span>
+    <span class="s3">&quot;&quot;&quot;Call SAX-like content handler based on treewalker walker 
+ 
+    :arg walker: the treewalker to use to walk the tree to convert it 
+ 
+    :arg handler: SAX handler to use 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s1">handler</span><span class="s2">.</span><span class="s1">startDocument</span><span class="s2">()</span>
+    <span class="s0">for </span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">namespace </span><span class="s0">in </span><span class="s1">prefix_mapping</span><span class="s2">.</span><span class="s1">items</span><span class="s2">():</span>
+        <span class="s1">handler</span><span class="s2">.</span><span class="s1">startPrefixMapping</span><span class="s2">(</span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">namespace</span><span class="s2">)</span>
+
+    <span class="s0">for </span><span class="s1">token </span><span class="s0">in </span><span class="s1">walker</span><span class="s2">:</span>
+        <span class="s1">type </span><span class="s2">= </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;type&quot;</span><span class="s2">]</span>
+        <span class="s0">if </span><span class="s1">type </span><span class="s2">== </span><span class="s4">&quot;Doctype&quot;</span><span class="s2">:</span>
+            <span class="s0">continue</span>
+        <span class="s0">elif </span><span class="s1">type </span><span class="s0">in </span><span class="s2">(</span><span class="s4">&quot;StartTag&quot;</span><span class="s2">, </span><span class="s4">&quot;EmptyTag&quot;</span><span class="s2">):</span>
+            <span class="s1">attrs </span><span class="s2">= </span><span class="s1">AttributesNSImpl</span><span class="s2">(</span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">],</span>
+                                     <span class="s1">unadjustForeignAttributes</span><span class="s2">)</span>
+            <span class="s1">handler</span><span class="s2">.</span><span class="s1">startElementNS</span><span class="s2">((</span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;namespace&quot;</span><span class="s2">], </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">]),</span>
+                                   <span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">],</span>
+                                   <span class="s1">attrs</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">type </span><span class="s2">== </span><span class="s4">&quot;EmptyTag&quot;</span><span class="s2">:</span>
+                <span class="s1">handler</span><span class="s2">.</span><span class="s1">endElementNS</span><span class="s2">((</span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;namespace&quot;</span><span class="s2">], </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">]),</span>
+                                     <span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">])</span>
+        <span class="s0">elif </span><span class="s1">type </span><span class="s2">== </span><span class="s4">&quot;EndTag&quot;</span><span class="s2">:</span>
+            <span class="s1">handler</span><span class="s2">.</span><span class="s1">endElementNS</span><span class="s2">((</span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;namespace&quot;</span><span class="s2">], </span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">]),</span>
+                                 <span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;name&quot;</span><span class="s2">])</span>
+        <span class="s0">elif </span><span class="s1">type </span><span class="s0">in </span><span class="s2">(</span><span class="s4">&quot;Characters&quot;</span><span class="s2">, </span><span class="s4">&quot;SpaceCharacters&quot;</span><span class="s2">):</span>
+            <span class="s1">handler</span><span class="s2">.</span><span class="s1">characters</span><span class="s2">(</span><span class="s1">token</span><span class="s2">[</span><span class="s4">&quot;data&quot;</span><span class="s2">])</span>
+        <span class="s0">elif </span><span class="s1">type </span><span class="s2">== </span><span class="s4">&quot;Comment&quot;</span><span class="s2">:</span>
+            <span class="s0">pass</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s0">assert False</span><span class="s2">, </span><span class="s4">&quot;Unknown token type&quot;</span>
+
+    <span class="s0">for </span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">namespace </span><span class="s0">in </span><span class="s1">prefix_mapping</span><span class="s2">.</span><span class="s1">items</span><span class="s2">():</span>
+        <span class="s1">handler</span><span class="s2">.</span><span class="s1">endPrefixMapping</span><span class="s2">(</span><span class="s1">prefix</span><span class="s2">)</span>
+    <span class="s1">handler</span><span class="s2">.</span><span class="s1">endDocument</span><span class="s2">()</span>
+</pre>
+</body>
+</html>

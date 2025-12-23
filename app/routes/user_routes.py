@@ -19,7 +19,7 @@ def get_user_by_id(user_id):
     return render_template("user/user_detail.html", user=user)
 
 @user_bp.route("/create_user", methods=["GET", "POST"])
-@roles_required("admin")
+# @roles_required("admin")
 def create_user():
     return UserController.create_user()
 

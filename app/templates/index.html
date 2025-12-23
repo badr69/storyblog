@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %} Home {% endblock %}
+
+
+{% block content %}
+<header class="hero text-white text-center"
+        style="background: url('{{ url_for('static', filename='images/header.jpg') }}') no-repeat center center;
+               background-size: cover;
+               height: 400px;">
+    <div class="d-flex h-100 align-items-center justify-content-center bg-dark bg-opacity-50">
+        <div>
+            <h1 class="display-3 fw-bold">StoryBlog</h1>
+            <p class="lead">Partage tes histoires, inspire le monde 🌍</p>
+        </div>
+    </div>
+</header>
+
+
+
+    <h2 class="my-4 text-center">list of posts</h2>
+    <div class="container mt-5">
+        <div>
+             <!-- les lignes seront insérées ici -->
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+{% endblock %}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

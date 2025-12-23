@@ -1,0 +1,173 @@
+<html>
+<head>
+<title>codec_options.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+codec_options.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for specifying BSON codec options.&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">datetime</span>
+
+<span class="s3">from </span><span class="s1">collections </span><span class="s3">import </span><span class="s1">MutableMapping</span><span class="s4">, </span><span class="s1">namedtuple</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">string_type</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">binary </span><span class="s3">import </span><span class="s4">(</span><span class="s1">ALL_UUID_REPRESENTATIONS</span><span class="s4">,</span>
+                         <span class="s1">PYTHON_LEGACY</span><span class="s4">,</span>
+                         <span class="s1">UUID_REPRESENTATION_NAMES</span><span class="s4">)</span>
+
+<span class="s1">_RAW_BSON_DOCUMENT_MARKER </span><span class="s4">= </span><span class="s5">101</span>
+
+
+<span class="s3">def </span><span class="s1">_raw_document_class</span><span class="s4">(</span><span class="s1">document_class</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Determine if a document_class is a RawBSONDocument class.&quot;&quot;&quot;</span>
+    <span class="s1">marker </span><span class="s4">= </span><span class="s1">getattr</span><span class="s4">(</span><span class="s1">document_class</span><span class="s4">, </span><span class="s6">'_type_marker'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">marker </span><span class="s4">== </span><span class="s1">_RAW_BSON_DOCUMENT_MARKER</span>
+
+
+<span class="s1">_options_base </span><span class="s4">= </span><span class="s1">namedtuple</span><span class="s4">(</span>
+    <span class="s6">'CodecOptions'</span><span class="s4">,</span>
+    <span class="s4">(</span><span class="s6">'document_class'</span><span class="s4">, </span><span class="s6">'tz_aware'</span><span class="s4">, </span><span class="s6">'uuid_representation'</span><span class="s4">,</span>
+     <span class="s6">'unicode_decode_error_handler'</span><span class="s4">, </span><span class="s6">'tzinfo'</span><span class="s4">))</span>
+
+
+<span class="s3">class </span><span class="s1">CodecOptions</span><span class="s4">(</span><span class="s1">_options_base</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Encapsulates BSON options used in CRUD operations. 
+ 
+    :Parameters: 
+      - `document_class`: BSON documents returned in queries will be decoded 
+        to an instance of this class. Must be a subclass of 
+        :class:`~collections.MutableMapping`. Defaults to :class:`dict`. 
+      - `tz_aware`: If ``True``, BSON datetimes will be decoded to timezone 
+        aware instances of :class:`~datetime.datetime`. Otherwise they will be 
+        naive. Defaults to ``False``. 
+      - `uuid_representation`: The BSON representation to use when encoding 
+        and decoding instances of :class:`~uuid.UUID`. Defaults to 
+        :data:`~bson.binary.PYTHON_LEGACY`. 
+      - `unicode_decode_error_handler`: The error handler to use when decoding 
+        an invalid BSON string. Valid options include 'strict', 'replace', and 
+        'ignore'. Defaults to 'strict'. 
+      - `tzinfo`: A :class:`~datetime.tzinfo` subclass that specifies the 
+        timezone to/from which :class:`~datetime.datetime` objects should be 
+        encoded/decoded. 
+ 
+    .. warning:: Care must be taken when changing 
+       `unicode_decode_error_handler` from its default value ('strict'). 
+       The 'replace' and 'ignore' modes should not be used when documents 
+       retrieved from the server will be modified in the client application 
+       and stored back to the server. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">document_class</span><span class="s4">=</span><span class="s1">dict</span><span class="s4">,</span>
+                <span class="s1">tz_aware</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">uuid_representation</span><span class="s4">=</span><span class="s1">PYTHON_LEGACY</span><span class="s4">,</span>
+                <span class="s1">unicode_decode_error_handler</span><span class="s4">=</span><span class="s6">&quot;strict&quot;</span><span class="s4">,</span>
+                <span class="s1">tzinfo</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s4">(</span><span class="s1">issubclass</span><span class="s4">(</span><span class="s1">document_class</span><span class="s4">, </span><span class="s1">MutableMapping</span><span class="s4">) </span><span class="s3">or</span>
+                <span class="s1">_raw_document_class</span><span class="s4">(</span><span class="s1">document_class</span><span class="s4">)):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;document_class must be dict, bson.son.SON, &quot;</span>
+                            <span class="s6">&quot;bson.raw_bson.RawBSONDocument, or a &quot;</span>
+                            <span class="s6">&quot;sublass of collections.MutableMapping&quot;</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">tz_aware</span><span class="s4">, </span><span class="s1">bool</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;tz_aware must be True or False&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">uuid_representation </span><span class="s3">not in </span><span class="s1">ALL_UUID_REPRESENTATIONS</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;uuid_representation must be a value &quot;</span>
+                             <span class="s6">&quot;from bson.binary.ALL_UUID_REPRESENTATIONS&quot;</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">unicode_decode_error_handler</span><span class="s4">, (</span><span class="s1">string_type</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)):</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;unicode_decode_error_handler must be a string &quot;</span>
+                             <span class="s6">&quot;or None&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">tzinfo </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">tzinfo</span><span class="s4">, </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                    <span class="s6">&quot;tzinfo must be an instance of datetime.tzinfo&quot;</span><span class="s4">)</span>
+            <span class="s3">if not </span><span class="s1">tz_aware</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span>
+                    <span class="s6">&quot;cannot specify tzinfo without also setting tz_aware=True&quot;</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">tuple</span><span class="s4">.</span><span class="s1">__new__</span><span class="s4">(</span>
+            <span class="s1">cls</span><span class="s4">, (</span><span class="s1">document_class</span><span class="s4">, </span><span class="s1">tz_aware</span><span class="s4">, </span><span class="s1">uuid_representation</span><span class="s4">,</span>
+                  <span class="s1">unicode_decode_error_handler</span><span class="s4">, </span><span class="s1">tzinfo</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">_arguments_repr</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Representation of the arguments used to create this object.&quot;&quot;&quot;</span>
+        <span class="s1">document_class_repr </span><span class="s4">= (</span>
+            <span class="s6">'dict' </span><span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">document_class </span><span class="s3">is </span><span class="s1">dict</span>
+            <span class="s3">else </span><span class="s1">repr</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">document_class</span><span class="s4">))</span>
+
+        <span class="s1">uuid_rep_repr </span><span class="s4">= </span><span class="s1">UUID_REPRESENTATION_NAMES</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">uuid_representation</span><span class="s4">,</span>
+                                                      <span class="s1">self</span><span class="s4">.</span><span class="s1">uuid_representation</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s4">(</span><span class="s6">'document_class=%s, tz_aware=%r, uuid_representation='</span>
+                <span class="s6">'%s, unicode_decode_error_handler=%r, tzinfo=%r' </span><span class="s4">%</span>
+                <span class="s4">(</span><span class="s1">document_class_repr</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">tz_aware</span><span class="s4">, </span><span class="s1">uuid_rep_repr</span><span class="s4">,</span>
+                 <span class="s1">self</span><span class="s4">.</span><span class="s1">unicode_decode_error_handler</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s6">'%s(%s)' </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_arguments_repr</span><span class="s4">())</span>
+
+    <span class="s3">def </span><span class="s1">with_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Make a copy of this CodecOptions, overriding some options:: 
+ 
+            &gt;&gt;&gt; from bson.codec_options import DEFAULT_CODEC_OPTIONS 
+            &gt;&gt;&gt; DEFAULT_CODEC_OPTIONS.tz_aware 
+            False 
+            &gt;&gt;&gt; options = DEFAULT_CODEC_OPTIONS.with_options(tz_aware=True) 
+            &gt;&gt;&gt; options.tz_aware 
+            True 
+ 
+        .. versionadded:: 3.5 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">CodecOptions</span><span class="s4">(</span>
+            <span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'document_class'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">document_class</span><span class="s4">),</span>
+            <span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'tz_aware'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">tz_aware</span><span class="s4">),</span>
+            <span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'uuid_representation'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">uuid_representation</span><span class="s4">),</span>
+            <span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'unicode_decode_error_handler'</span><span class="s4">,</span>
+                       <span class="s1">self</span><span class="s4">.</span><span class="s1">unicode_decode_error_handler</span><span class="s4">),</span>
+            <span class="s1">kwargs</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'tzinfo'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">))</span>
+
+
+<span class="s1">DEFAULT_CODEC_OPTIONS </span><span class="s4">= </span><span class="s1">CodecOptions</span><span class="s4">()</span>
+
+
+<span class="s3">def </span><span class="s1">_parse_codec_options</span><span class="s4">(</span><span class="s1">options</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Parse BSON codec options.&quot;&quot;&quot;</span>
+    <span class="s3">return </span><span class="s1">CodecOptions</span><span class="s4">(</span>
+        <span class="s1">document_class</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s6">'document_class'</span><span class="s4">, </span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">.</span><span class="s1">document_class</span><span class="s4">),</span>
+        <span class="s1">tz_aware</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s6">'tz_aware'</span><span class="s4">, </span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">.</span><span class="s1">tz_aware</span><span class="s4">),</span>
+        <span class="s1">uuid_representation</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s6">'uuidrepresentation'</span><span class="s4">, </span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">.</span><span class="s1">uuid_representation</span><span class="s4">),</span>
+        <span class="s1">unicode_decode_error_handler</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span>
+            <span class="s6">'unicode_decode_error_handler'</span><span class="s4">,</span>
+            <span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">.</span><span class="s1">unicode_decode_error_handler</span><span class="s4">),</span>
+        <span class="s1">tzinfo</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">'tzinfo'</span><span class="s4">, </span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">.</span><span class="s1">tzinfo</span><span class="s4">))</span>
+</pre>
+</body>
+</html>

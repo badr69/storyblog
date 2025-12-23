@@ -1,0 +1,225 @@
+<html>
+<head>
+<title>list.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+.s4 { color: #5f826b; font-style: italic;}
+.s5 { color: #2aacb8;}
+.s6 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+list.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">itertools</span>
+
+<span class="s0">from </span><span class="s1">wtforms</span><span class="s2">.</span><span class="s1">utils </span><span class="s0">import </span><span class="s1">unset_value</span>
+
+<span class="s0">from </span><span class="s2">.. </span><span class="s0">import </span><span class="s1">widgets</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">core </span><span class="s0">import </span><span class="s1">Field</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">core </span><span class="s0">import </span><span class="s1">UnboundField</span>
+
+<span class="s1">__all__ </span><span class="s2">= (</span><span class="s3">&quot;FieldList&quot;</span><span class="s2">,)</span>
+
+
+<span class="s0">class </span><span class="s1">FieldList</span><span class="s2">(</span><span class="s1">Field</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Encapsulate an ordered list of multiple instances of the same field type, 
+    keeping data as a list. 
+ 
+    &gt;&gt;&gt; authors = FieldList(StringField('Name', [validators.DataRequired()])) 
+ 
+    :param unbound_field: 
+        A partially-instantiated field definition, just like that would be 
+        defined on a form directly. 
+    :param min_entries: 
+        if provided, always have at least this many entries on the field, 
+        creating blank ones if the provided input does not specify a sufficient 
+        amount. 
+    :param max_entries: 
+        accept no more than this many entries as input, even if more exist in 
+        formdata. 
+    :param separator: 
+        A string which will be suffixed to this field's name to create the 
+        prefix to enclosed list entries. The default is fine for most uses. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">widget </span><span class="s2">= </span><span class="s1">widgets</span><span class="s2">.</span><span class="s1">ListWidget</span><span class="s2">()</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span>
+        <span class="s1">self</span><span class="s2">,</span>
+        <span class="s1">unbound_field</span><span class="s2">,</span>
+        <span class="s1">label</span><span class="s2">=</span><span class="s0">None</span><span class="s2">,</span>
+        <span class="s1">validators</span><span class="s2">=</span><span class="s0">None</span><span class="s2">,</span>
+        <span class="s1">min_entries</span><span class="s2">=</span><span class="s5">0</span><span class="s2">,</span>
+        <span class="s1">max_entries</span><span class="s2">=</span><span class="s0">None</span><span class="s2">,</span>
+        <span class="s1">separator</span><span class="s2">=</span><span class="s3">&quot;-&quot;</span><span class="s2">,</span>
+        <span class="s1">default</span><span class="s2">=(),</span>
+        <span class="s2">**</span><span class="s1">kwargs</span><span class="s2">,</span>
+    <span class="s2">):</span>
+        <span class="s1">super</span><span class="s2">().</span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">label</span><span class="s2">, </span><span class="s1">validators</span><span class="s2">, </span><span class="s1">default</span><span class="s2">=</span><span class="s1">default</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">filters</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">TypeError</span><span class="s2">(</span>
+                <span class="s3">&quot;FieldList does not accept any filters. Instead, define&quot;</span>
+                <span class="s3">&quot; them on the enclosed field.&quot;</span>
+            <span class="s2">)</span>
+        <span class="s0">assert </span><span class="s1">isinstance</span><span class="s2">(</span>
+            <span class="s1">unbound_field</span><span class="s2">, </span><span class="s1">UnboundField</span>
+        <span class="s2">), </span><span class="s3">&quot;Field must be unbound, not a field class&quot;</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">unbound_field </span><span class="s2">= </span><span class="s1">unbound_field</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">min_entries </span><span class="s2">= </span><span class="s1">min_entries</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">max_entries </span><span class="s2">= </span><span class="s1">max_entries</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">last_index </span><span class="s2">= -</span><span class="s5">1</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">_prefix </span><span class="s2">= </span><span class="s1">kwargs</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s3">&quot;_prefix&quot;</span><span class="s2">, </span><span class="s3">&quot;&quot;</span><span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">_separator </span><span class="s2">= </span><span class="s1">separator</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">_field_separator </span><span class="s2">= </span><span class="s1">unbound_field</span><span class="s2">.</span><span class="s1">kwargs</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s3">&quot;separator&quot;</span><span class="s2">, </span><span class="s3">&quot;-&quot;</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">process</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">formdata</span><span class="s2">, </span><span class="s1">data</span><span class="s2">=</span><span class="s1">unset_value</span><span class="s2">, </span><span class="s1">extra_filters</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">extra_filters</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">TypeError</span><span class="s2">(</span>
+                <span class="s3">&quot;FieldList does not accept any filters. Instead, define&quot;</span>
+                <span class="s3">&quot; them on the enclosed field.&quot;</span>
+            <span class="s2">)</span>
+
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">entries </span><span class="s2">= []</span>
+        <span class="s0">if </span><span class="s1">data </span><span class="s0">is </span><span class="s1">unset_value </span><span class="s0">or not </span><span class="s1">data</span><span class="s2">:</span>
+            <span class="s0">try</span><span class="s2">:</span>
+                <span class="s1">data </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">default</span><span class="s2">()</span>
+            <span class="s0">except </span><span class="s1">TypeError</span><span class="s2">:</span>
+                <span class="s1">data </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">default</span>
+
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">object_data </span><span class="s2">= </span><span class="s1">data</span>
+
+        <span class="s0">if </span><span class="s1">formdata</span><span class="s2">:</span>
+            <span class="s1">indices </span><span class="s2">= </span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">set</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">_extract_indices</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">name</span><span class="s2">, </span><span class="s1">formdata</span><span class="s2">)))</span>
+            <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">max_entries</span><span class="s2">:</span>
+                <span class="s1">indices </span><span class="s2">= </span><span class="s1">indices</span><span class="s2">[: </span><span class="s1">self</span><span class="s2">.</span><span class="s1">max_entries</span><span class="s2">]</span>
+
+            <span class="s1">idata </span><span class="s2">= </span><span class="s1">iter</span><span class="s2">(</span><span class="s1">data</span><span class="s2">)</span>
+            <span class="s0">for </span><span class="s1">index </span><span class="s0">in </span><span class="s1">indices</span><span class="s2">:</span>
+                <span class="s0">try</span><span class="s2">:</span>
+                    <span class="s1">obj_data </span><span class="s2">= </span><span class="s1">next</span><span class="s2">(</span><span class="s1">idata</span><span class="s2">)</span>
+                <span class="s0">except </span><span class="s1">StopIteration</span><span class="s2">:</span>
+                    <span class="s1">obj_data </span><span class="s2">= </span><span class="s1">unset_value</span>
+                <span class="s1">self</span><span class="s2">.</span><span class="s1">_add_entry</span><span class="s2">(</span><span class="s1">formdata</span><span class="s2">, </span><span class="s1">obj_data</span><span class="s2">, </span><span class="s1">index</span><span class="s2">=</span><span class="s1">index</span><span class="s2">)</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s0">for </span><span class="s1">obj_data </span><span class="s0">in </span><span class="s1">data</span><span class="s2">:</span>
+                <span class="s1">self</span><span class="s2">.</span><span class="s1">_add_entry</span><span class="s2">(</span><span class="s1">formdata</span><span class="s2">, </span><span class="s1">obj_data</span><span class="s2">)</span>
+
+        <span class="s0">while </span><span class="s1">len</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">) &lt; </span><span class="s1">self</span><span class="s2">.</span><span class="s1">min_entries</span><span class="s2">:</span>
+            <span class="s1">self</span><span class="s2">.</span><span class="s1">_add_entry</span><span class="s2">(</span><span class="s1">formdata</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">_extract_indices</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">prefix</span><span class="s2">, </span><span class="s1">formdata</span><span class="s2">):</span>
+        <span class="s4">&quot;&quot;&quot; 
+        Yield indices of any keys with given prefix. 
+ 
+        formdata must be an object which will produce keys when iterated.  For 
+        example, if field 'foo' contains keys 'foo-0-bar', 'foo-1-baz', then 
+        the numbers 0 and 1 will be yielded, but not necessarily in order. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">offset </span><span class="s2">= </span><span class="s1">len</span><span class="s2">(</span><span class="s1">prefix</span><span class="s2">) + </span><span class="s5">1</span>
+        <span class="s0">for </span><span class="s1">k </span><span class="s0">in </span><span class="s1">formdata</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">k</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s1">prefix</span><span class="s2">):</span>
+                <span class="s1">k </span><span class="s2">= </span><span class="s1">k</span><span class="s2">[</span><span class="s1">offset</span><span class="s2">:].</span><span class="s1">split</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">_field_separator</span><span class="s2">, </span><span class="s5">1</span><span class="s2">)[</span><span class="s5">0</span><span class="s2">]</span>
+                <span class="s0">if </span><span class="s1">k</span><span class="s2">.</span><span class="s1">isdigit</span><span class="s2">():</span>
+                    <span class="s0">yield </span><span class="s1">int</span><span class="s2">(</span><span class="s1">k</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">validate</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">form</span><span class="s2">, </span><span class="s1">extra_validators</span><span class="s2">=()):</span>
+        <span class="s4">&quot;&quot;&quot; 
+        Validate this FieldList. 
+ 
+        Note that FieldList validation differs from normal field validation in 
+        that FieldList validates all its enclosed fields first before running any 
+        of its own validators. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">errors </span><span class="s2">= []</span>
+
+        <span class="s6"># Run validators on all entries within</span>
+        <span class="s0">for </span><span class="s1">subfield </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">:</span>
+            <span class="s1">subfield</span><span class="s2">.</span><span class="s1">validate</span><span class="s2">(</span><span class="s1">form</span><span class="s2">)</span>
+            <span class="s1">self</span><span class="s2">.</span><span class="s1">errors</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">subfield</span><span class="s2">.</span><span class="s1">errors</span><span class="s2">)</span>
+
+        <span class="s0">if not </span><span class="s1">any</span><span class="s2">(</span><span class="s1">x </span><span class="s0">for </span><span class="s1">x </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">errors</span><span class="s2">):</span>
+            <span class="s1">self</span><span class="s2">.</span><span class="s1">errors </span><span class="s2">= []</span>
+
+        <span class="s1">chain </span><span class="s2">= </span><span class="s1">itertools</span><span class="s2">.</span><span class="s1">chain</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">validators</span><span class="s2">, </span><span class="s1">extra_validators</span><span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">_run_validation_chain</span><span class="s2">(</span><span class="s1">form</span><span class="s2">, </span><span class="s1">chain</span><span class="s2">)</span>
+
+        <span class="s0">return </span><span class="s1">len</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">errors</span><span class="s2">) == </span><span class="s5">0</span>
+
+    <span class="s0">def </span><span class="s1">populate_obj</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">obj</span><span class="s2">, </span><span class="s1">name</span><span class="s2">):</span>
+        <span class="s1">values </span><span class="s2">= </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">obj</span><span class="s2">, </span><span class="s1">name</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">ivalues </span><span class="s2">= </span><span class="s1">iter</span><span class="s2">(</span><span class="s1">values</span><span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">TypeError</span><span class="s2">:</span>
+            <span class="s1">ivalues </span><span class="s2">= </span><span class="s1">iter</span><span class="s2">([])</span>
+
+        <span class="s1">candidates </span><span class="s2">= </span><span class="s1">itertools</span><span class="s2">.</span><span class="s1">chain</span><span class="s2">(</span><span class="s1">ivalues</span><span class="s2">, </span><span class="s1">itertools</span><span class="s2">.</span><span class="s1">repeat</span><span class="s2">(</span><span class="s0">None</span><span class="s2">))</span>
+        <span class="s1">_fake </span><span class="s2">= </span><span class="s1">type</span><span class="s2">(</span><span class="s3">&quot;_fake&quot;</span><span class="s2">, (</span><span class="s1">object</span><span class="s2">,), {})</span>
+        <span class="s1">output </span><span class="s2">= []</span>
+        <span class="s0">for </span><span class="s1">field</span><span class="s2">, </span><span class="s1">data </span><span class="s0">in </span><span class="s1">zip</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">, </span><span class="s1">candidates</span><span class="s2">):</span>
+            <span class="s1">fake_obj </span><span class="s2">= </span><span class="s1">_fake</span><span class="s2">()</span>
+            <span class="s1">fake_obj</span><span class="s2">.</span><span class="s1">data </span><span class="s2">= </span><span class="s1">data</span>
+            <span class="s1">field</span><span class="s2">.</span><span class="s1">populate_obj</span><span class="s2">(</span><span class="s1">fake_obj</span><span class="s2">, </span><span class="s3">&quot;data&quot;</span><span class="s2">)</span>
+            <span class="s1">output</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">fake_obj</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+        <span class="s1">setattr</span><span class="s2">(</span><span class="s1">obj</span><span class="s2">, </span><span class="s1">name</span><span class="s2">, </span><span class="s1">output</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">_add_entry</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">formdata</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">data</span><span class="s2">=</span><span class="s1">unset_value</span><span class="s2">, </span><span class="s1">index</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s0">assert </span><span class="s2">(</span>
+            <span class="s0">not </span><span class="s1">self</span><span class="s2">.</span><span class="s1">max_entries </span><span class="s0">or </span><span class="s1">len</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">) &lt; </span><span class="s1">self</span><span class="s2">.</span><span class="s1">max_entries</span>
+        <span class="s2">), </span><span class="s3">&quot;You cannot have more than max_entries entries in this FieldList&quot;</span>
+        <span class="s0">if </span><span class="s1">index </span><span class="s0">is None</span><span class="s2">:</span>
+            <span class="s1">index </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">last_index </span><span class="s2">+ </span><span class="s5">1</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">last_index </span><span class="s2">= </span><span class="s1">index</span>
+        <span class="s1">name </span><span class="s2">= </span><span class="s3">f&quot;</span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">short_name</span><span class="s0">}{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">_separator</span><span class="s0">}{</span><span class="s1">index</span><span class="s0">}</span><span class="s3">&quot;</span>
+        <span class="s1">id </span><span class="s2">= </span><span class="s3">f&quot;</span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">id</span><span class="s0">}{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">_separator</span><span class="s0">}{</span><span class="s1">index</span><span class="s0">}</span><span class="s3">&quot;</span>
+        <span class="s1">field </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">unbound_field</span><span class="s2">.</span><span class="s1">bind</span><span class="s2">(</span>
+            <span class="s1">form</span><span class="s2">=</span><span class="s0">None</span><span class="s2">,</span>
+            <span class="s1">name</span><span class="s2">=</span><span class="s1">name</span><span class="s2">,</span>
+            <span class="s1">prefix</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">_prefix</span><span class="s2">,</span>
+            <span class="s1">id</span><span class="s2">=</span><span class="s1">id</span><span class="s2">,</span>
+            <span class="s1">_meta</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">meta</span><span class="s2">,</span>
+            <span class="s1">translations</span><span class="s2">=</span><span class="s1">self</span><span class="s2">.</span><span class="s1">_translations</span><span class="s2">,</span>
+        <span class="s2">)</span>
+        <span class="s1">field</span><span class="s2">.</span><span class="s1">process</span><span class="s2">(</span><span class="s1">formdata</span><span class="s2">, </span><span class="s1">data</span><span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">field</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">field</span>
+
+    <span class="s0">def </span><span class="s1">append_entry</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">data</span><span class="s2">=</span><span class="s1">unset_value</span><span class="s2">):</span>
+        <span class="s4">&quot;&quot;&quot; 
+        Create a new entry with optional default data. 
+ 
+        Entries added in this way will *not* receive formdata however, and can 
+        only receive object data. 
+        &quot;&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">_add_entry</span><span class="s2">(</span><span class="s1">data</span><span class="s2">=</span><span class="s1">data</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">pop_entry</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s4">&quot;&quot;&quot;Removes the last entry from the list and returns it.&quot;&quot;&quot;</span>
+        <span class="s1">entry </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">.</span><span class="s1">pop</span><span class="s2">()</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">last_index </span><span class="s2">-= </span><span class="s5">1</span>
+        <span class="s0">return </span><span class="s1">entry</span>
+
+    <span class="s0">def </span><span class="s1">__iter__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s1">iter</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">__len__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s1">len</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">__getitem__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">index</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">[</span><span class="s1">index</span><span class="s2">]</span>
+
+    <span class="s2">@</span><span class="s1">property</span>
+    <span class="s0">def </span><span class="s1">data</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s2">[</span><span class="s1">f</span><span class="s2">.</span><span class="s1">data </span><span class="s0">for </span><span class="s1">f </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">entries</span><span class="s2">]</span>
+</pre>
+</body>
+</html>

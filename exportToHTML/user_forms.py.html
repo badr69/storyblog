@@ -1,0 +1,72 @@
+<html>
+<head>
+<title>user_forms.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+user_forms.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># TODO: Importation des dépendances</span>
+<span class="s2">from </span><span class="s1">flask_wtf </span><span class="s2">import </span><span class="s1">FlaskForm</span>
+<span class="s2">from </span><span class="s1">wtforms </span><span class="s2">import </span><span class="s1">StringField</span><span class="s3">, </span><span class="s1">PasswordField</span><span class="s3">, </span><span class="s1">SelectField</span><span class="s3">, </span><span class="s1">IntegerField</span>
+<span class="s2">from </span><span class="s1">wtforms </span><span class="s2">import </span><span class="s1">SubmitField</span>
+<span class="s2">from </span><span class="s1">wtforms</span><span class="s3">.</span><span class="s1">validators </span><span class="s2">import </span><span class="s1">DataRequired</span><span class="s3">, </span><span class="s1">Email</span><span class="s3">, </span><span class="s1">Length</span><span class="s3">, </span><span class="s1">NumberRange</span><span class="s3">, </span><span class="s1">EqualTo</span>
+
+<span class="s0"># TODO: Base Form</span>
+<span class="s2">class </span><span class="s1">BaseForm</span><span class="s3">(</span><span class="s1">FlaskForm</span><span class="s3">):</span>
+    <span class="s1">email </span><span class="s3">= </span><span class="s1">StringField</span><span class="s3">(</span><span class="s4">&quot;Email&quot;</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span>
+        <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Email address is required&quot;</span><span class="s3">),</span>
+        <span class="s1">Email</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Email is not valid&quot;</span><span class="s3">)</span>
+    <span class="s3">])</span>
+    <span class="s1">password </span><span class="s3">= </span><span class="s1">PasswordField</span><span class="s3">(</span><span class="s4">&quot;Password&quot;</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span>
+        <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Password is required&quot;</span><span class="s3">),</span>
+        <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">4</span><span class="s3">, </span><span class="s1">max</span><span class="s3">=</span><span class="s5">25</span><span class="s3">)</span>
+    <span class="s3">])</span>
+    <span class="s1">confirm_password </span><span class="s3">= </span><span class="s1">PasswordField</span><span class="s3">(</span><span class="s4">&quot;Password&quot;</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span>
+        <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Password is required&quot;</span><span class="s3">),</span>
+        <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">4</span><span class="s3">, </span><span class="s1">max</span><span class="s3">=</span><span class="s5">25</span><span class="s3">)</span>
+    <span class="s3">])</span>
+    <span class="s1">submit </span><span class="s3">= </span><span class="s1">SubmitField</span><span class="s3">(</span><span class="s4">&quot;Create User&quot;</span><span class="s3">)</span>
+
+<span class="s0"># TODO: Create User form</span>
+<span class="s2">class </span><span class="s1">CreateUserForm</span><span class="s3">(</span><span class="s1">BaseForm</span><span class="s3">):</span>
+        <span class="s1">username </span><span class="s3">= </span><span class="s1">StringField</span><span class="s3">(</span><span class="s4">&quot;Username&quot;</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span>
+        <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;Username is required.&quot;</span><span class="s3">),</span>
+        <span class="s1">Length</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">3</span><span class="s3">, </span><span class="s1">max</span><span class="s3">=</span><span class="s5">15</span><span class="s3">)</span>
+    <span class="s3">])</span>
+        <span class="s1">confirm_password </span><span class="s3">= </span><span class="s1">PasswordField</span><span class="s3">(</span><span class="s4">'Confirmer le mot de passe'</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span>
+        <span class="s1">DataRequired</span><span class="s3">(),</span>
+        <span class="s1">EqualTo</span><span class="s3">(</span><span class="s4">'password'</span><span class="s3">, </span><span class="s1">message</span><span class="s3">=</span><span class="s4">'Les mots de passe doivent correspondre.'</span><span class="s3">)</span>
+    <span class="s3">])</span>
+        <span class="s1">role_name </span><span class="s3">= </span><span class="s1">SelectField</span><span class="s3">(</span><span class="s4">&quot;Rôle&quot;</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span><span class="s1">DataRequired</span><span class="s3">()], </span><span class="s1">choices</span><span class="s3">=[])  </span><span class="s0"># ← dynamique</span>
+
+<span class="s0"># TODO: Update User Form</span>
+<span class="s2">class </span><span class="s1">UpdateUserForm</span><span class="s3">(</span><span class="s1">BaseForm</span><span class="s3">):</span>
+        <span class="s1">username </span><span class="s3">= </span><span class="s1">StringField</span><span class="s3">(</span><span class="s4">'Nom'</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span><span class="s1">DataRequired</span><span class="s3">()])</span>
+        <span class="s1">role_name </span><span class="s3">= </span><span class="s1">SelectField</span><span class="s3">(</span>
+        <span class="s4">'Rôle'</span><span class="s3">,</span>
+        <span class="s1">choices</span><span class="s3">=[(</span><span class="s4">'employee'</span><span class="s3">, </span><span class="s4">'Employee'</span><span class="s3">), (</span><span class="s4">'vet'</span><span class="s3">, </span><span class="s4">'Vet'</span><span class="s3">)],</span>
+        <span class="s1">validators</span><span class="s3">=[</span><span class="s1">DataRequired</span><span class="s3">()])</span>
+        <span class="s1">submit </span><span class="s3">= </span><span class="s1">SubmitField</span><span class="s3">(</span><span class="s4">'Submit'</span><span class="s3">)</span>
+
+<span class="s0"># TODO: Delete User Form</span>
+<span class="s2">class </span><span class="s1">DeleteUserForm</span><span class="s3">(</span><span class="s1">FlaskForm</span><span class="s3">):</span>
+    <span class="s1">user_id </span><span class="s3">= </span><span class="s1">IntegerField</span><span class="s3">(</span><span class="s4">&quot;User ID&quot;</span><span class="s3">, </span><span class="s1">validators</span><span class="s3">=[</span>
+        <span class="s1">DataRequired</span><span class="s3">(</span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;User ID Required&quot;</span><span class="s3">),</span>
+        <span class="s1">NumberRange</span><span class="s3">(</span><span class="s1">min</span><span class="s3">=</span><span class="s5">1</span><span class="s3">, </span><span class="s1">message</span><span class="s3">=</span><span class="s4">&quot;ID must be a int&quot;</span><span class="s3">)</span>
+    <span class="s3">])</span>
+    <span class="s1">submit </span><span class="s3">= </span><span class="s1">SubmitField</span><span class="s3">(</span><span class="s4">&quot;Delete User&quot;</span><span class="s3">)</span>
+</pre>
+</body>
+</html>

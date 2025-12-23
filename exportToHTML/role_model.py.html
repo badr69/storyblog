@@ -1,0 +1,127 @@
+<html>
+<head>
+<title>role_model.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+.s4 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+role_model.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">db</span><span class="s2">.</span><span class="s1">psql </span><span class="s0">import </span><span class="s1">get_db_connection</span>
+
+
+<span class="s0">class </span><span class="s1">Role</span><span class="s2">:</span>
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">id</span><span class="s2">, </span><span class="s1">name</span><span class="s2">, </span><span class="s1">created_at</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">update_at</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">id </span><span class="s2">= </span><span class="s1">id</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">name </span><span class="s2">= </span><span class="s1">name</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">created_at </span><span class="s2">= </span><span class="s1">created_at</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">update_at </span><span class="s2">= </span><span class="s1">update_at</span>
+
+    <span class="s0">def </span><span class="s1">__repr__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s3">f&quot;&lt;Role id=</span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">id</span><span class="s0">} </span><span class="s3">name=</span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">name</span><span class="s0">}</span><span class="s3">&gt;&quot;</span>
+
+<span class="s0">class </span><span class="s1">RoleModel</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_roles</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">):</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s1">cur </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+            <span class="s1">cur </span><span class="s2">= </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">()</span>
+            <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s3">&quot;SELECT id, name, created_at, updated_at FROM roles&quot;</span><span class="s2">)</span>
+            <span class="s1">rows </span><span class="s2">= </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchall</span><span class="s2">()</span>
+            <span class="s1">roles </span><span class="s2">= [</span><span class="s1">Role</span><span class="s2">(</span><span class="s1">id</span><span class="s2">=</span><span class="s1">row</span><span class="s2">[</span><span class="s4">0</span><span class="s2">], </span><span class="s1">name</span><span class="s2">=</span><span class="s1">row</span><span class="s2">[</span><span class="s4">1</span><span class="s2">], </span><span class="s1">created_at</span><span class="s2">=</span><span class="s1">row</span><span class="s2">[</span><span class="s4">2</span><span class="s2">]) </span><span class="s0">for </span><span class="s1">row </span><span class="s0">in </span><span class="s1">rows</span><span class="s2">]</span>
+            <span class="s0">return </span><span class="s1">roles</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s3">f&quot;Erreur lors de la récupération des rôles : </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s3">&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s2">[]</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">cur</span><span class="s2">: </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s1">cur </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+            <span class="s1">cur </span><span class="s2">= </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">()</span>
+            <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s3">&quot;SELECT id, name, created_at, updated_at FROM roles WHERE id = %s&quot;</span><span class="s2">, (</span><span class="s1">role_id</span><span class="s2">,))</span>
+            <span class="s1">row </span><span class="s2">= </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">fetchone</span><span class="s2">()</span>
+            <span class="s0">if </span><span class="s1">row</span><span class="s2">:</span>
+                <span class="s0">return </span><span class="s1">Role</span><span class="s2">(</span><span class="s1">id</span><span class="s2">=</span><span class="s1">row</span><span class="s2">[</span><span class="s4">0</span><span class="s2">], </span><span class="s1">name</span><span class="s2">=</span><span class="s1">row</span><span class="s2">[</span><span class="s4">1</span><span class="s2">], </span><span class="s1">created_at</span><span class="s2">=</span><span class="s1">row</span><span class="s2">[</span><span class="s4">2</span><span class="s2">])</span>
+            <span class="s0">return None</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s3">f&quot;[get_role_by_id error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s3">&quot;</span><span class="s2">)</span>
+            <span class="s0">return None</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">cur</span><span class="s2">: </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_role</span><span class="s2">(</span><span class="s1">name</span><span class="s2">: </span><span class="s1">str</span><span class="s2">):</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s1">cur </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+            <span class="s1">cur </span><span class="s2">= </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">()</span>
+            <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s3">&quot;INSERT INTO roles (name) VALUES (%s)&quot;</span><span class="s2">, (</span><span class="s1">name</span><span class="s2">,))</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">commit</span><span class="s2">()</span>
+            <span class="s0">return True</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s3">f&quot;[create_role error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s3">&quot;</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">rollback</span><span class="s2">()</span>
+            <span class="s0">return False</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">cur</span><span class="s2">: </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">, </span><span class="s1">name</span><span class="s2">: </span><span class="s1">str</span><span class="s2">):</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s1">cur </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+            <span class="s1">cur </span><span class="s2">= </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">()</span>
+            <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s3">&quot;UPDATE roles SET name = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s&quot;</span><span class="s2">, (</span><span class="s1">name</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">))</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">commit</span><span class="s2">()</span>
+            <span class="s0">return True</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s3">f&quot;[update_role error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s3">&quot;</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">rollback</span><span class="s2">()</span>
+            <span class="s0">return False</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">cur</span><span class="s2">: </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">: </span><span class="s1">int</span><span class="s2">):</span>
+        <span class="s1">conn </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s1">cur </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">conn </span><span class="s2">= </span><span class="s1">get_db_connection</span><span class="s2">()</span>
+            <span class="s1">cur </span><span class="s2">= </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">cursor</span><span class="s2">()</span>
+            <span class="s1">cur</span><span class="s2">.</span><span class="s1">execute</span><span class="s2">(</span><span class="s3">&quot;DELETE FROM roles WHERE id = %s&quot;</span><span class="s2">, (</span><span class="s1">role_id</span><span class="s2">,))</span>
+            <span class="s1">conn</span><span class="s2">.</span><span class="s1">commit</span><span class="s2">()</span>
+            <span class="s0">return True</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s3">f&quot;[delete_role error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s3">&quot;</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">rollback</span><span class="s2">()</span>
+            <span class="s0">return False</span>
+        <span class="s0">finally</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">cur</span><span class="s2">: </span><span class="s1">cur</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+            <span class="s0">if </span><span class="s1">conn</span><span class="s2">: </span><span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+</pre>
+</body>
+</html>

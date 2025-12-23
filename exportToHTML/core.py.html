@@ -1,0 +1,591 @@
+<html>
+<head>
+<title>core.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+.s4 { color: #5f826b; font-style: italic;}
+.s5 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+core.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">markupsafe </span><span class="s0">import </span><span class="s1">escape</span>
+<span class="s0">from </span><span class="s1">markupsafe </span><span class="s0">import </span><span class="s1">Markup</span>
+
+<span class="s1">__all__ </span><span class="s2">= (</span>
+    <span class="s3">&quot;CheckboxInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;ColorInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;DateInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;DateTimeInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;DateTimeLocalInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;EmailInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;FileInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;HiddenInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;ListWidget&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;MonthInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;NumberInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;Option&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;PasswordInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;RadioInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;RangeInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;SearchInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;Select&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;SubmitInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;TableWidget&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;TextArea&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;TextInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;TelInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;TimeInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;URLInput&quot;</span><span class="s2">,</span>
+    <span class="s3">&quot;WeekInput&quot;</span><span class="s2">,</span>
+<span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">clean_key</span><span class="s2">(</span><span class="s1">key</span><span class="s2">):</span>
+    <span class="s1">key </span><span class="s2">= </span><span class="s1">key</span><span class="s2">.</span><span class="s1">rstrip</span><span class="s2">(</span><span class="s3">&quot;_&quot;</span><span class="s2">)</span>
+    <span class="s0">if </span><span class="s1">key</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s3">&quot;data_&quot;</span><span class="s2">) </span><span class="s0">or </span><span class="s1">key</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s3">&quot;aria_&quot;</span><span class="s2">):</span>
+        <span class="s1">key </span><span class="s2">= </span><span class="s1">key</span><span class="s2">.</span><span class="s1">replace</span><span class="s2">(</span><span class="s3">&quot;_&quot;</span><span class="s2">, </span><span class="s3">&quot;-&quot;</span><span class="s2">)</span>
+    <span class="s0">return </span><span class="s1">key</span>
+
+
+<span class="s0">def </span><span class="s1">html_params</span><span class="s2">(**</span><span class="s1">kwargs</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Generate HTML attribute syntax from inputted keyword arguments. 
+ 
+    The output value is sorted by the passed keys, to provide consistent output 
+    each time this function is called with the same parameters. Because of the 
+    frequent use of the normally reserved keywords `class` and `for`, suffixing 
+    these with an underscore will allow them to be used. 
+ 
+    In order to facilitate the use of ``data-`` and ``aria-`` attributes, if the 
+    name of the attribute begins with ``data_`` or ``aria_``, then every 
+    underscore will be replaced with a hyphen in the generated attribute. 
+ 
+    &gt;&gt;&gt; html_params(data_attr='user.name', aria_labeledby='name') 
+    'data-attr=&quot;user.name&quot; aria-labeledby=&quot;name&quot;' 
+ 
+    In addition, the values ``True`` and ``False`` are special: 
+      * ``attr=True`` generates the HTML compact output of a boolean attribute, 
+        e.g. ``checked=True`` will generate simply ``checked`` 
+      * ``attr=False`` will be ignored and generate no output. 
+ 
+    &gt;&gt;&gt; html_params(name='text1', id='f', class_='text') 
+    'class=&quot;text&quot; id=&quot;f&quot; name=&quot;text1&quot;' 
+    &gt;&gt;&gt; html_params(checked=True, readonly=False, name=&quot;text1&quot;, abc=&quot;hello&quot;) 
+    'abc=&quot;hello&quot; checked name=&quot;text1&quot;' 
+ 
+    .. versionchanged:: 3.0 
+        ``aria_`` args convert underscores to hyphens like ``data_`` 
+        args. 
+ 
+    .. versionchanged:: 2.2 
+        ``data_`` args convert all underscores to hyphens, instead of 
+        only the first one. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">params </span><span class="s2">= []</span>
+    <span class="s0">for </span><span class="s1">k</span><span class="s2">, </span><span class="s1">v </span><span class="s0">in </span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">kwargs</span><span class="s2">.</span><span class="s1">items</span><span class="s2">()):</span>
+        <span class="s1">k </span><span class="s2">= </span><span class="s1">clean_key</span><span class="s2">(</span><span class="s1">k</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">v </span><span class="s0">is True</span><span class="s2">:</span>
+            <span class="s1">params</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">k</span><span class="s2">)</span>
+        <span class="s0">elif </span><span class="s1">v </span><span class="s0">is False</span><span class="s2">:</span>
+            <span class="s0">pass</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s1">params</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">f'</span><span class="s0">{</span><span class="s1">str</span><span class="s2">(</span><span class="s1">k</span><span class="s2">)</span><span class="s0">}</span><span class="s3">=&quot;</span><span class="s0">{</span><span class="s1">escape</span><span class="s2">(</span><span class="s1">v</span><span class="s2">)</span><span class="s0">}</span><span class="s3">&quot;'</span><span class="s2">)  </span><span class="s5"># noqa: B907</span>
+    <span class="s0">return </span><span class="s3">&quot; &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">params</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">ListWidget</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders a list of fields as a `ul` or `ol` list. 
+ 
+    This is used for fields which encapsulate many inner fields as subfields. 
+    The widget will try to iterate the field to get access to the subfields and 
+    call them to render them. 
+ 
+    If `prefix_label` is set, the subfield's label is printed before the field, 
+    otherwise afterwards. The latter is useful for iterating radios or 
+    checkboxes. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">html_tag</span><span class="s2">=</span><span class="s3">&quot;ul&quot;</span><span class="s2">, </span><span class="s1">prefix_label</span><span class="s2">=</span><span class="s0">True</span><span class="s2">):</span>
+        <span class="s0">assert </span><span class="s1">html_tag </span><span class="s0">in </span><span class="s2">(</span><span class="s3">&quot;ol&quot;</span><span class="s2">, </span><span class="s3">&quot;ul&quot;</span><span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">html_tag </span><span class="s2">= </span><span class="s1">html_tag</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">prefix_label </span><span class="s2">= </span><span class="s1">prefix_label</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;id&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">id</span><span class="s2">)</span>
+        <span class="s1">html </span><span class="s2">= [</span><span class="s3">f&quot;&lt;</span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">html_tag</span><span class="s0">} {</span><span class="s1">html_params</span><span class="s2">(**</span><span class="s1">kwargs</span><span class="s2">)</span><span class="s0">}</span><span class="s3">&gt;&quot;</span><span class="s2">]</span>
+        <span class="s0">for </span><span class="s1">subfield </span><span class="s0">in </span><span class="s1">field</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">prefix_label</span><span class="s2">:</span>
+                <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">f&quot;&lt;li&gt;</span><span class="s0">{</span><span class="s1">subfield</span><span class="s2">.</span><span class="s1">label</span><span class="s0">} {</span><span class="s1">subfield</span><span class="s2">()</span><span class="s0">}</span><span class="s3">&lt;/li&gt;&quot;</span><span class="s2">)</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">f&quot;&lt;li&gt;</span><span class="s0">{</span><span class="s1">subfield</span><span class="s2">()</span><span class="s0">} {</span><span class="s1">subfield</span><span class="s2">.</span><span class="s1">label</span><span class="s0">}</span><span class="s3">&lt;/li&gt;&quot;</span><span class="s2">)</span>
+        <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">f&quot;&lt;/</span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">html_tag</span><span class="s0">}</span><span class="s3">&gt;&quot;</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">Markup</span><span class="s2">(</span><span class="s3">&quot;&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">html</span><span class="s2">))</span>
+
+
+<span class="s0">class </span><span class="s1">TableWidget</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders a list of fields as a set of table rows with th/td pairs. 
+ 
+    If `with_table_tag` is True, then an enclosing &lt;table&gt; is placed around the 
+    rows. 
+ 
+    Hidden fields will not be displayed with a row, instead the field will be 
+    pushed into a subsequent table row to ensure XHTML validity. Hidden fields 
+    at the end of the field list will appear outside the table. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">with_table_tag</span><span class="s2">=</span><span class="s0">True</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">with_table_tag </span><span class="s2">= </span><span class="s1">with_table_tag</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">html </span><span class="s2">= []</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">with_table_tag</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;id&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">id</span><span class="s2">)</span>
+            <span class="s1">table_params </span><span class="s2">= </span><span class="s1">html_params</span><span class="s2">(**</span><span class="s1">kwargs</span><span class="s2">)</span>
+            <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">f&quot;&lt;table </span><span class="s0">{</span><span class="s1">table_params</span><span class="s0">}</span><span class="s3">&gt;&quot;</span><span class="s2">)</span>
+        <span class="s1">hidden </span><span class="s2">= </span><span class="s3">&quot;&quot;</span>
+        <span class="s0">for </span><span class="s1">subfield </span><span class="s0">in </span><span class="s1">field</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">subfield</span><span class="s2">.</span><span class="s1">type </span><span class="s0">in </span><span class="s2">(</span><span class="s3">&quot;HiddenField&quot;</span><span class="s2">, </span><span class="s3">&quot;CSRFTokenField&quot;</span><span class="s2">):</span>
+                <span class="s1">hidden </span><span class="s2">+= </span><span class="s1">str</span><span class="s2">(</span><span class="s1">subfield</span><span class="s2">)</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span>
+                    <span class="s3">f&quot;&lt;tr&gt;&lt;th&gt;</span><span class="s0">{</span><span class="s1">subfield</span><span class="s2">.</span><span class="s1">label</span><span class="s0">}</span><span class="s3">&lt;/th&gt;&lt;td&gt;</span><span class="s0">{</span><span class="s1">hidden</span><span class="s0">}{</span><span class="s1">subfield</span><span class="s0">}</span><span class="s3">&lt;/td&gt;&lt;/tr&gt;&quot;</span>
+                <span class="s2">)</span>
+                <span class="s1">hidden </span><span class="s2">= </span><span class="s3">&quot;&quot;</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">with_table_tag</span><span class="s2">:</span>
+            <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">&quot;&lt;/table&gt;&quot;</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">hidden</span><span class="s2">:</span>
+            <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">hidden</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">Markup</span><span class="s2">(</span><span class="s3">&quot;&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">html</span><span class="s2">))</span>
+
+
+<span class="s0">class </span><span class="s1">Input</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Render a basic ``&lt;input&gt;`` field. 
+ 
+    This is used as the basis for most of the other input fields. 
+ 
+    By default, the `_value()` method will be called upon the associated field 
+    to provide the ``value=`` HTML attribute. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">html_params </span><span class="s2">= </span><span class="s1">staticmethod</span><span class="s2">(</span><span class="s1">html_params</span><span class="s2">)</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">input_type</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">input_type </span><span class="s0">is not None</span><span class="s2">:</span>
+            <span class="s1">self</span><span class="s2">.</span><span class="s1">input_type </span><span class="s2">= </span><span class="s1">input_type</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;id&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">id</span><span class="s2">)</span>
+        <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;type&quot;</span><span class="s2">, </span><span class="s1">self</span><span class="s2">.</span><span class="s1">input_type</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s3">&quot;value&quot; </span><span class="s0">not in </span><span class="s1">kwargs</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;value&quot;</span><span class="s2">] = </span><span class="s1">field</span><span class="s2">.</span><span class="s1">_value</span><span class="s2">()</span>
+        <span class="s1">flags </span><span class="s2">= </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, </span><span class="s3">&quot;flags&quot;</span><span class="s2">, {})</span>
+        <span class="s0">for </span><span class="s1">k </span><span class="s0">in </span><span class="s1">dir</span><span class="s2">(</span><span class="s1">flags</span><span class="s2">):</span>
+            <span class="s0">if </span><span class="s1">k </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">validation_attrs </span><span class="s0">and </span><span class="s1">k </span><span class="s0">not in </span><span class="s1">kwargs</span><span class="s2">:</span>
+                <span class="s1">kwargs</span><span class="s2">[</span><span class="s1">k</span><span class="s2">] = </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">flags</span><span class="s2">, </span><span class="s1">k</span><span class="s2">)</span>
+        <span class="s1">input_params </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">html_params</span><span class="s2">(</span><span class="s1">name</span><span class="s2">=</span><span class="s1">field</span><span class="s2">.</span><span class="s1">name</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">Markup</span><span class="s2">(</span><span class="s3">f&quot;&lt;input </span><span class="s0">{</span><span class="s1">input_params</span><span class="s0">}</span><span class="s3">&gt;&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">TextInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Render a single-line text input. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;text&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span>
+        <span class="s3">&quot;required&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;disabled&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;readonly&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;maxlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;minlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pattern&quot;</span><span class="s2">,</span>
+    <span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">PasswordInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Render a password input. 
+ 
+    For security purposes, this field will not reproduce the value on a form 
+    submit by default. To have the value filled in, set `hide_value` to 
+    `False`. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;password&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span>
+        <span class="s3">&quot;required&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;disabled&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;readonly&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;maxlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;minlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pattern&quot;</span><span class="s2">,</span>
+    <span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">hide_value</span><span class="s2">=</span><span class="s0">True</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">hide_value </span><span class="s2">= </span><span class="s1">hide_value</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">hide_value</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;value&quot;</span><span class="s2">] = </span><span class="s3">&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">HiddenInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Render a hidden input. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;hidden&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;disabled&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, *</span><span class="s1">args</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">super</span><span class="s2">().</span><span class="s1">__init__</span><span class="s2">(*</span><span class="s1">args</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">field_flags </span><span class="s2">= {</span><span class="s3">&quot;hidden&quot;</span><span class="s2">: </span><span class="s0">True</span><span class="s2">}</span>
+
+
+<span class="s0">class </span><span class="s1">CheckboxInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Render a checkbox. 
+ 
+    The ``checked`` HTML attribute is set if the field's data is a non-false value. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;checkbox&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, </span><span class="s3">&quot;checked&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">data</span><span class="s2">):</span>
+            <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;checked&quot;</span><span class="s2">] = </span><span class="s0">True</span>
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">RadioInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Render a single radio button. 
+ 
+    This widget is most commonly used in conjunction with ListWidget or some 
+    other listing, as singular radio buttons are not very useful. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;radio&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">field</span><span class="s2">.</span><span class="s1">checked</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;checked&quot;</span><span class="s2">] = </span><span class="s0">True</span>
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">FileInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot;Render a file chooser input. 
+ 
+    :param multiple: allow choosing multiple files 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;file&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;accept&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">multiple</span><span class="s2">=</span><span class="s0">False</span><span class="s2">):</span>
+        <span class="s1">super</span><span class="s2">().</span><span class="s1">__init__</span><span class="s2">()</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">multiple </span><span class="s2">= </span><span class="s1">multiple</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s5"># browser ignores value of file input for security</span>
+        <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;value&quot;</span><span class="s2">] = </span><span class="s0">False</span>
+
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">multiple</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;multiple&quot;</span><span class="s2">] = </span><span class="s0">True</span>
+
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">SubmitInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders a submit button. 
+ 
+    The field's label is used as the text of the submit button instead of the 
+    data on the field. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;submit&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;value&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">label</span><span class="s2">.</span><span class="s1">text</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">TextArea</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders a multi-line text area. 
+ 
+    `rows` and `cols` ought to be passed as keyword args when rendering. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;maxlength&quot;</span><span class="s2">, </span><span class="s3">&quot;minlength&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;id&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">id</span><span class="s2">)</span>
+        <span class="s1">flags </span><span class="s2">= </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, </span><span class="s3">&quot;flags&quot;</span><span class="s2">, {})</span>
+        <span class="s0">for </span><span class="s1">k </span><span class="s0">in </span><span class="s1">dir</span><span class="s2">(</span><span class="s1">flags</span><span class="s2">):</span>
+            <span class="s0">if </span><span class="s1">k </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">validation_attrs </span><span class="s0">and </span><span class="s1">k </span><span class="s0">not in </span><span class="s1">kwargs</span><span class="s2">:</span>
+                <span class="s1">kwargs</span><span class="s2">[</span><span class="s1">k</span><span class="s2">] = </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">flags</span><span class="s2">, </span><span class="s1">k</span><span class="s2">)</span>
+        <span class="s1">textarea_params </span><span class="s2">= </span><span class="s1">html_params</span><span class="s2">(</span><span class="s1">name</span><span class="s2">=</span><span class="s1">field</span><span class="s2">.</span><span class="s1">name</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+        <span class="s1">textarea_innerhtml </span><span class="s2">= </span><span class="s1">escape</span><span class="s2">(</span><span class="s1">field</span><span class="s2">.</span><span class="s1">_value</span><span class="s2">())</span>
+        <span class="s0">return </span><span class="s1">Markup</span><span class="s2">(</span>
+            <span class="s3">f&quot;&lt;textarea </span><span class="s0">{</span><span class="s1">textarea_params</span><span class="s0">}</span><span class="s3">&gt;</span><span class="s0">\r\n{</span><span class="s1">textarea_innerhtml</span><span class="s0">}</span><span class="s3">&lt;/textarea&gt;&quot;</span>
+        <span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">Select</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders a select field. 
+ 
+    If `multiple` is True, then the `size` property should be specified on 
+    rendering to make the field useful. 
+ 
+    The field must provide an `iter_choices()` method which the widget will 
+    call on rendering; this method must yield tuples of 
+    `(value, label, selected)` or `(value, label, selected, render_kw)`. 
+    It also must provide a `has_groups()` method which tells whether choices 
+    are divided into groups, and if they do, the field must have an 
+    `iter_groups()` method that yields tuples of `(label, choices)`, where 
+    `choices` is a iterable of `(value, label, selected)` tuples. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">multiple</span><span class="s2">=</span><span class="s0">False</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">multiple </span><span class="s2">= </span><span class="s1">multiple</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;id&quot;</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">id</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">multiple</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">[</span><span class="s3">&quot;multiple&quot;</span><span class="s2">] = </span><span class="s0">True</span>
+        <span class="s1">flags </span><span class="s2">= </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, </span><span class="s3">&quot;flags&quot;</span><span class="s2">, {})</span>
+        <span class="s0">for </span><span class="s1">k </span><span class="s0">in </span><span class="s1">dir</span><span class="s2">(</span><span class="s1">flags</span><span class="s2">):</span>
+            <span class="s0">if </span><span class="s1">k </span><span class="s0">in </span><span class="s1">self</span><span class="s2">.</span><span class="s1">validation_attrs </span><span class="s0">and </span><span class="s1">k </span><span class="s0">not in </span><span class="s1">kwargs</span><span class="s2">:</span>
+                <span class="s1">kwargs</span><span class="s2">[</span><span class="s1">k</span><span class="s2">] = </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">flags</span><span class="s2">, </span><span class="s1">k</span><span class="s2">)</span>
+        <span class="s1">select_params </span><span class="s2">= </span><span class="s1">html_params</span><span class="s2">(</span><span class="s1">name</span><span class="s2">=</span><span class="s1">field</span><span class="s2">.</span><span class="s1">name</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+        <span class="s1">html </span><span class="s2">= [</span><span class="s3">f&quot;&lt;select </span><span class="s0">{</span><span class="s1">select_params</span><span class="s0">}</span><span class="s3">&gt;&quot;</span><span class="s2">]</span>
+        <span class="s0">if </span><span class="s1">field</span><span class="s2">.</span><span class="s1">has_groups</span><span class="s2">():</span>
+            <span class="s0">for </span><span class="s1">group</span><span class="s2">, </span><span class="s1">choices </span><span class="s0">in </span><span class="s1">field</span><span class="s2">.</span><span class="s1">iter_groups</span><span class="s2">():</span>
+                <span class="s1">optgroup_params </span><span class="s2">= </span><span class="s1">html_params</span><span class="s2">(</span><span class="s1">label</span><span class="s2">=</span><span class="s1">group</span><span class="s2">)</span>
+                <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">f&quot;&lt;optgroup </span><span class="s0">{</span><span class="s1">optgroup_params</span><span class="s0">}</span><span class="s3">&gt;&quot;</span><span class="s2">)</span>
+                <span class="s0">for </span><span class="s1">choice </span><span class="s0">in </span><span class="s1">choices</span><span class="s2">:</span>
+                    <span class="s1">val</span><span class="s2">, </span><span class="s1">label</span><span class="s2">, </span><span class="s1">selected</span><span class="s2">, </span><span class="s1">render_kw </span><span class="s2">= </span><span class="s1">choice</span>
+                    <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">render_option</span><span class="s2">(</span><span class="s1">val</span><span class="s2">, </span><span class="s1">label</span><span class="s2">, </span><span class="s1">selected</span><span class="s2">, **</span><span class="s1">render_kw</span><span class="s2">))</span>
+                <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">&quot;&lt;/optgroup&gt;&quot;</span><span class="s2">)</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s0">for </span><span class="s1">choice </span><span class="s0">in </span><span class="s1">field</span><span class="s2">.</span><span class="s1">iter_choices</span><span class="s2">():</span>
+                <span class="s1">val</span><span class="s2">, </span><span class="s1">label</span><span class="s2">, </span><span class="s1">selected</span><span class="s2">, </span><span class="s1">render_kw </span><span class="s2">= </span><span class="s1">choice</span>
+                <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">render_option</span><span class="s2">(</span><span class="s1">val</span><span class="s2">, </span><span class="s1">label</span><span class="s2">, </span><span class="s1">selected</span><span class="s2">, **</span><span class="s1">render_kw</span><span class="s2">))</span>
+        <span class="s1">html</span><span class="s2">.</span><span class="s1">append</span><span class="s2">(</span><span class="s3">&quot;&lt;/select&gt;&quot;</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">Markup</span><span class="s2">(</span><span class="s3">&quot;&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">html</span><span class="s2">))</span>
+
+    <span class="s2">@</span><span class="s1">classmethod</span>
+    <span class="s0">def </span><span class="s1">render_option</span><span class="s2">(</span><span class="s1">cls</span><span class="s2">, </span><span class="s1">value</span><span class="s2">, </span><span class="s1">label</span><span class="s2">, </span><span class="s1">selected</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">value </span><span class="s0">is True</span><span class="s2">:</span>
+            <span class="s5"># Handle the special case of a 'True' value.</span>
+            <span class="s1">value </span><span class="s2">= </span><span class="s1">str</span><span class="s2">(</span><span class="s1">value</span><span class="s2">)</span>
+
+        <span class="s1">options </span><span class="s2">= </span><span class="s1">dict</span><span class="s2">(</span><span class="s1">kwargs</span><span class="s2">, </span><span class="s1">value</span><span class="s2">=</span><span class="s1">value</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">selected</span><span class="s2">:</span>
+            <span class="s1">options</span><span class="s2">[</span><span class="s3">&quot;selected&quot;</span><span class="s2">] = </span><span class="s0">True</span>
+        <span class="s0">return </span><span class="s1">Markup</span><span class="s2">(</span><span class="s3">f&quot;&lt;option </span><span class="s0">{</span><span class="s1">html_params</span><span class="s2">(**</span><span class="s1">options</span><span class="s2">)</span><span class="s0">}</span><span class="s3">&gt;</span><span class="s0">{</span><span class="s1">escape</span><span class="s2">(</span><span class="s1">label</span><span class="s2">)</span><span class="s0">}</span><span class="s3">&lt;/option&gt;&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">Option</span><span class="s2">:</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders the individual option from a select field. 
+ 
+    This is just a convenience for various custom rendering situations, and an 
+    option by itself does not constitute an entire field. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s1">Select</span><span class="s2">.</span><span class="s1">render_option</span><span class="s2">(</span>
+            <span class="s1">field</span><span class="s2">.</span><span class="s1">_value</span><span class="s2">(), </span><span class="s1">field</span><span class="s2">.</span><span class="s1">label</span><span class="s2">.</span><span class="s1">text</span><span class="s2">, </span><span class="s1">field</span><span class="s2">.</span><span class="s1">checked</span><span class="s2">, **</span><span class="s1">kwargs</span>
+        <span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">SearchInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;search&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;search&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span>
+        <span class="s3">&quot;required&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;disabled&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;readonly&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;maxlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;minlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pattern&quot;</span><span class="s2">,</span>
+    <span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">TelInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;tel&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;tel&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span>
+        <span class="s3">&quot;required&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;disabled&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;readonly&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;maxlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;minlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pattern&quot;</span><span class="s2">,</span>
+    <span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">URLInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;url&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;url&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span>
+        <span class="s3">&quot;required&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;disabled&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;readonly&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;maxlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;minlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pattern&quot;</span><span class="s2">,</span>
+    <span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">EmailInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;email&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;email&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span>
+        <span class="s3">&quot;required&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;disabled&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;readonly&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;maxlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;minlength&quot;</span><span class="s2">,</span>
+        <span class="s3">&quot;pattern&quot;</span><span class="s2">,</span>
+    <span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">DateTimeInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;datetime&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;datetime&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">DateInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;date&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;date&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">MonthInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;month&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;month&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">WeekInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;week&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;week&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">TimeInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;time&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;time&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">DateTimeLocalInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;datetime-local&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;datetime-local&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+
+<span class="s0">class </span><span class="s1">NumberInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;number&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;number&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;required&quot;</span><span class="s2">, </span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;readonly&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">step</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">min</span><span class="s2">=</span><span class="s0">None</span><span class="s2">, </span><span class="s1">max</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">step </span><span class="s2">= </span><span class="s1">step</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">min </span><span class="s2">= </span><span class="s1">min</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">max </span><span class="s2">= </span><span class="s1">max</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">step </span><span class="s0">is not None</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;step&quot;</span><span class="s2">, </span><span class="s1">self</span><span class="s2">.</span><span class="s1">step</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">min </span><span class="s0">is not None</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s1">self</span><span class="s2">.</span><span class="s1">min</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">max </span><span class="s0">is not None</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s1">self</span><span class="s2">.</span><span class="s1">max</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">RangeInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;range&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;range&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;disabled&quot;</span><span class="s2">, </span><span class="s3">&quot;max&quot;</span><span class="s2">, </span><span class="s3">&quot;min&quot;</span><span class="s2">, </span><span class="s3">&quot;step&quot;</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__init__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">step</span><span class="s2">=</span><span class="s0">None</span><span class="s2">):</span>
+        <span class="s1">self</span><span class="s2">.</span><span class="s1">step </span><span class="s2">= </span><span class="s1">step</span>
+
+    <span class="s0">def </span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">self</span><span class="s2">.</span><span class="s1">step </span><span class="s0">is not None</span><span class="s2">:</span>
+            <span class="s1">kwargs</span><span class="s2">.</span><span class="s1">setdefault</span><span class="s2">(</span><span class="s3">&quot;step&quot;</span><span class="s2">, </span><span class="s1">self</span><span class="s2">.</span><span class="s1">step</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">super</span><span class="s2">().</span><span class="s1">__call__</span><span class="s2">(</span><span class="s1">field</span><span class="s2">, **</span><span class="s1">kwargs</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">ColorInput</span><span class="s2">(</span><span class="s1">Input</span><span class="s2">):</span>
+    <span class="s4">&quot;&quot;&quot; 
+    Renders an input with type &quot;color&quot;. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">input_type </span><span class="s2">= </span><span class="s3">&quot;color&quot;</span>
+    <span class="s1">validation_attrs </span><span class="s2">= [</span><span class="s3">&quot;disabled&quot;</span><span class="s2">]</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<html>
+<head>
+<title>signals.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #7a7e85;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+signals.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask</span><span class="s2">.</span><span class="s1">signals </span><span class="s0">import </span><span class="s1">Namespace</span>
+
+<span class="s1">_signals </span><span class="s2">= </span><span class="s1">Namespace</span><span class="s2">()</span>
+
+<span class="s3">#: Sent when a user is logged in. In addition to the app (which is the</span>
+<span class="s3">#: sender), it is passed `user`, which is the user being logged in.</span>
+<span class="s1">user_logged_in </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;logged-in&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when a user is logged out. In addition to the app (which is the</span>
+<span class="s3">#: sender), it is passed `user`, which is the user being logged out.</span>
+<span class="s1">user_logged_out </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;logged-out&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when the user is loaded from the cookie. In addition to the app (which</span>
+<span class="s3">#: is the sender), it is passed `user`, which is the user being reloaded.</span>
+<span class="s1">user_loaded_from_cookie </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;loaded-from-cookie&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when the user is loaded from the header. In addition to the app (which</span>
+<span class="s3">#: is the #: sender), it is passed `user`, which is the user being reloaded.</span>
+<span class="s1">_user_loaded_from_header </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;loaded-from-header&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when the user is loaded from the request. In addition to the app (which</span>
+<span class="s3">#: is the #: sender), it is passed `user`, which is the user being reloaded.</span>
+<span class="s1">user_loaded_from_request </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;loaded-from-request&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when a user's login is confirmed, marking it as fresh. (It is not</span>
+<span class="s3">#: called for a normal login.)</span>
+<span class="s3">#: It receives no additional arguments besides the app.</span>
+<span class="s1">user_login_confirmed </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;login-confirmed&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when the `unauthorized` method is called on a `LoginManager`. It</span>
+<span class="s3">#: receives no additional arguments besides the app.</span>
+<span class="s1">user_unauthorized </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;unauthorized&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent when the `needs_refresh` method is called on a `LoginManager`. It</span>
+<span class="s3">#: receives no additional arguments besides the app.</span>
+<span class="s1">user_needs_refresh </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;needs-refresh&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent whenever the user is accessed/loaded</span>
+<span class="s3">#: receives no additional arguments besides the app.</span>
+<span class="s1">user_accessed </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;accessed&quot;</span><span class="s2">)</span>
+
+<span class="s3">#: Sent whenever session protection takes effect, and a session is either</span>
+<span class="s3">#: marked non-fresh or deleted. It receives no additional arguments besides</span>
+<span class="s3">#: the app.</span>
+<span class="s1">session_protected </span><span class="s2">= </span><span class="s1">_signals</span><span class="s2">.</span><span class="s1">signal</span><span class="s2">(</span><span class="s4">&quot;session-protected&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">__getattr__</span><span class="s2">(</span><span class="s1">name</span><span class="s2">):</span>
+    <span class="s0">if </span><span class="s1">name </span><span class="s2">== </span><span class="s4">&quot;user_loaded_from_header&quot;</span><span class="s2">:</span>
+        <span class="s0">import </span><span class="s1">warnings</span>
+
+        <span class="s1">warnings</span><span class="s2">.</span><span class="s1">warn</span><span class="s2">(</span>
+            <span class="s4">&quot;'user_loaded_from_header' is deprecated and will be&quot;</span>
+            <span class="s4">&quot; removed in Flask-Login 0.7. Use&quot;</span>
+            <span class="s4">&quot; 'user_loaded_from_request' instead.&quot;</span><span class="s2">,</span>
+            <span class="s1">DeprecationWarning</span><span class="s2">,</span>
+            <span class="s1">stacklevel</span><span class="s2">=</span><span class="s5">2</span><span class="s2">,</span>
+        <span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">_user_loaded_from_header</span>
+
+    <span class="s0">raise </span><span class="s1">AttributeError</span><span class="s2">(</span><span class="s1">name</span><span class="s2">)</span>
+</pre>
+</body>
+</html>

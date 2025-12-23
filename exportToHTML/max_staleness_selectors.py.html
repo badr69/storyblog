@@ -1,0 +1,139 @@
+<html>
+<head>
+<title>max_staleness_selectors.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+max_staleness_selectors.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2016 MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Criteria to select ServerDescriptions based on maxStalenessSeconds. 
+ 
+The Max Staleness Spec says: When there is a known primary P, 
+a secondary S's staleness is estimated with this formula: 
+ 
+  (S.lastUpdateTime - S.lastWriteDate) - (P.lastUpdateTime - P.lastWriteDate) 
+  + heartbeatFrequencyMS 
+ 
+When there is no known primary, a secondary S's staleness is estimated with: 
+ 
+  SMax.lastWriteDate - S.lastWriteDate + heartbeatFrequencyMS 
+ 
+where &quot;SMax&quot; is the secondary with the greatest lastWriteDate. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_type </span><span class="s3">import </span><span class="s1">SERVER_TYPE</span>
+
+
+<span class="s0"># Constant defined in Max Staleness Spec: An idle primary writes a no-op every</span>
+<span class="s0"># 10 seconds to refresh secondaries' lastWriteDate values.</span>
+<span class="s1">IDLE_WRITE_PERIOD </span><span class="s4">= </span><span class="s5">10</span>
+<span class="s1">SMALLEST_MAX_STALENESS </span><span class="s4">= </span><span class="s5">90</span>
+
+
+<span class="s3">def </span><span class="s1">_validate_max_staleness</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">,</span>
+                            <span class="s1">heartbeat_frequency</span><span class="s4">):</span>
+    <span class="s0"># We checked for max staleness -1 before this, it must be positive here.</span>
+    <span class="s3">if </span><span class="s1">max_staleness </span><span class="s4">&lt; </span><span class="s1">heartbeat_frequency </span><span class="s4">+ </span><span class="s1">IDLE_WRITE_PERIOD</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+            <span class="s6">&quot;maxStalenessSeconds must be at least heartbeatFrequencyMS +&quot;</span>
+            <span class="s6">&quot; %d seconds. maxStalenessSeconds is set to %d,&quot;</span>
+            <span class="s6">&quot; heartbeatFrequencyMS is set to %d.&quot; </span><span class="s4">% (</span>
+                <span class="s1">IDLE_WRITE_PERIOD</span><span class="s4">, </span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">heartbeat_frequency </span><span class="s4">* </span><span class="s5">1000</span><span class="s4">))</span>
+
+    <span class="s3">if </span><span class="s1">max_staleness </span><span class="s4">&lt; </span><span class="s1">SMALLEST_MAX_STALENESS</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+            <span class="s6">&quot;maxStalenessSeconds must be at least %d. &quot;</span>
+            <span class="s6">&quot;maxStalenessSeconds is set to %d.&quot; </span><span class="s4">% (</span>
+                <span class="s1">SMALLEST_MAX_STALENESS</span><span class="s4">, </span><span class="s1">max_staleness</span><span class="s4">))</span>
+
+
+<span class="s3">def </span><span class="s1">_with_primary</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">selection</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Apply max_staleness, in seconds, to a Selection with a known primary.&quot;&quot;&quot;</span>
+    <span class="s1">primary </span><span class="s4">= </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">primary</span>
+    <span class="s1">sds </span><span class="s4">= []</span>
+
+    <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">server_descriptions</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">s</span><span class="s4">.</span><span class="s1">server_type </span><span class="s4">== </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSSecondary</span><span class="s4">:</span>
+            <span class="s0"># See max-staleness.rst for explanation of this formula.</span>
+            <span class="s1">staleness </span><span class="s4">= (</span>
+                <span class="s4">(</span><span class="s1">s</span><span class="s4">.</span><span class="s1">last_update_time </span><span class="s4">- </span><span class="s1">s</span><span class="s4">.</span><span class="s1">last_write_date</span><span class="s4">) -</span>
+                <span class="s4">(</span><span class="s1">primary</span><span class="s4">.</span><span class="s1">last_update_time </span><span class="s4">- </span><span class="s1">primary</span><span class="s4">.</span><span class="s1">last_write_date</span><span class="s4">) +</span>
+                <span class="s1">selection</span><span class="s4">.</span><span class="s1">heartbeat_frequency</span><span class="s4">)</span>
+
+            <span class="s3">if </span><span class="s1">staleness </span><span class="s4">&lt;= </span><span class="s1">max_staleness</span><span class="s4">:</span>
+                <span class="s1">sds</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">s</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">sds</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">s</span><span class="s4">)</span>
+
+    <span class="s3">return </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">with_server_descriptions</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_no_primary</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">selection</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Apply max_staleness, in seconds, to a Selection with no known primary.&quot;&quot;&quot;</span>
+    <span class="s0"># Secondary that's replicated the most recent writes.</span>
+    <span class="s1">smax </span><span class="s4">= </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">secondary_with_max_last_write_date</span><span class="s4">()</span>
+    <span class="s3">if not </span><span class="s1">smax</span><span class="s4">:</span>
+        <span class="s0"># No secondaries and no primary, short-circuit out of here.</span>
+        <span class="s3">return </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">with_server_descriptions</span><span class="s4">([])</span>
+
+    <span class="s1">sds </span><span class="s4">= []</span>
+
+    <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">server_descriptions</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">s</span><span class="s4">.</span><span class="s1">server_type </span><span class="s4">== </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">RSSecondary</span><span class="s4">:</span>
+            <span class="s0"># See max-staleness.rst for explanation of this formula.</span>
+            <span class="s1">staleness </span><span class="s4">= (</span><span class="s1">smax</span><span class="s4">.</span><span class="s1">last_write_date </span><span class="s4">-</span>
+                         <span class="s1">s</span><span class="s4">.</span><span class="s1">last_write_date </span><span class="s4">+</span>
+                         <span class="s1">selection</span><span class="s4">.</span><span class="s1">heartbeat_frequency</span><span class="s4">)</span>
+
+            <span class="s3">if </span><span class="s1">staleness </span><span class="s4">&lt;= </span><span class="s1">max_staleness</span><span class="s4">:</span>
+                <span class="s1">sds</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">s</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">sds</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">s</span><span class="s4">)</span>
+
+    <span class="s3">return </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">with_server_descriptions</span><span class="s4">(</span><span class="s1">sds</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">select</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">selection</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Apply max_staleness, in seconds, to a Selection.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">max_staleness </span><span class="s4">== -</span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">selection</span>
+
+    <span class="s0"># Server Selection Spec: If the TopologyType is ReplicaSetWithPrimary or</span>
+    <span class="s0"># ReplicaSetNoPrimary, a client MUST raise an error if maxStaleness &lt;</span>
+    <span class="s0"># heartbeatFrequency + IDLE_WRITE_PERIOD, or if maxStaleness &lt; 90.</span>
+    <span class="s1">_validate_max_staleness</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">heartbeat_frequency</span><span class="s4">)</span>
+
+    <span class="s3">if </span><span class="s1">selection</span><span class="s4">.</span><span class="s1">primary</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_with_primary</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">selection</span><span class="s4">)</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">_no_primary</span><span class="s4">(</span><span class="s1">max_staleness</span><span class="s4">, </span><span class="s1">selection</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

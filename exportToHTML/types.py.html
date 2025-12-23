@@ -1,0 +1,148 @@
+<html>
+<head>
+<title>types.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+types.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">warnings</span>
+<span class="s0">from </span><span class="s1">typing </span><span class="s0">import </span><span class="s1">Any</span><span class="s2">, </span><span class="s1">Dict</span><span class="s2">, </span><span class="s1">List</span><span class="s2">, </span><span class="s1">Optional</span><span class="s2">, </span><span class="s1">Tuple</span><span class="s2">, </span><span class="s1">Union</span>
+
+
+<span class="s0">class </span><span class="s1">ValidatedEmail</span><span class="s2">:</span>
+    <span class="s3">&quot;&quot;&quot;The validate_email function returns objects of this type holding the normalized form of the email address 
+    and other information.&quot;&quot;&quot;</span>
+
+    <span class="s4">&quot;&quot;&quot;The email address that was passed to validate_email. (If passed as bytes, this will be a string.)&quot;&quot;&quot;</span>
+    <span class="s1">original</span><span class="s2">: </span><span class="s1">str</span>
+
+    <span class="s4">&quot;&quot;&quot;The normalized email address, which should always be used in preference to the original address. 
+    The normalized address converts an IDNA ASCII domain name to Unicode, if possible, and performs 
+    Unicode normalization on the local part and on the domain (if originally Unicode). It is the 
+    concatenation of the local_part and domain attributes, separated by an @-sign.&quot;&quot;&quot;</span>
+    <span class="s1">normalized</span><span class="s2">: </span><span class="s1">str</span>
+
+    <span class="s4">&quot;&quot;&quot;The local part of the email address after Unicode normalization.&quot;&quot;&quot;</span>
+    <span class="s1">local_part</span><span class="s2">: </span><span class="s1">str</span>
+
+    <span class="s4">&quot;&quot;&quot;The domain part of the email address after Unicode normalization or conversion to 
+    Unicode from IDNA ascii.&quot;&quot;&quot;</span>
+    <span class="s1">domain</span><span class="s2">: </span><span class="s1">str</span>
+
+    <span class="s4">&quot;&quot;&quot;If the domain part is a domain literal, the IPv4Address or IPv6Address object.&quot;&quot;&quot;</span>
+    <span class="s1">domain_address</span><span class="s2">: </span><span class="s1">object</span>
+
+    <span class="s4">&quot;&quot;&quot;If not None, a form of the email address that uses 7-bit ASCII characters only.&quot;&quot;&quot;</span>
+    <span class="s1">ascii_email</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">]</span>
+
+    <span class="s4">&quot;&quot;&quot;If not None, the local part of the email address using 7-bit ASCII characters only.&quot;&quot;&quot;</span>
+    <span class="s1">ascii_local_part</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">]</span>
+
+    <span class="s4">&quot;&quot;&quot;A form of the domain name that uses 7-bit ASCII characters only.&quot;&quot;&quot;</span>
+    <span class="s1">ascii_domain</span><span class="s2">: </span><span class="s1">str</span>
+
+    <span class="s4">&quot;&quot;&quot;If True, the SMTPUTF8 feature of your mail relay will be required to transmit messages 
+    to this address. This flag is True just when ascii_local_part is missing. Otherwise it 
+    is False.&quot;&quot;&quot;</span>
+    <span class="s1">smtputf8</span><span class="s2">: </span><span class="s1">bool</span>
+
+    <span class="s4">&quot;&quot;&quot;If a deliverability check is performed and if it succeeds, a list of (priority, domain) 
+    tuples of MX records specified in the DNS for the domain.&quot;&quot;&quot;</span>
+    <span class="s1">mx</span><span class="s2">: </span><span class="s1">List</span><span class="s2">[</span><span class="s1">Tuple</span><span class="s2">[</span><span class="s1">int</span><span class="s2">, </span><span class="s1">str</span><span class="s2">]]</span>
+
+    <span class="s4">&quot;&quot;&quot;If no MX records are actually specified in DNS and instead are inferred, through an obsolete 
+    mechanism, from A or AAAA records, the value is the type of DNS record used instead (`A` or `AAAA`).&quot;&quot;&quot;</span>
+    <span class="s1">mx_fallback_type</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">]</span>
+
+    <span class="s4">&quot;&quot;&quot;The display name in the original input text, unquoted and unescaped, or None.&quot;&quot;&quot;</span>
+    <span class="s1">display_name</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">]</span>
+
+    <span class="s0">def </span><span class="s1">__repr__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; str</span><span class="s2">:</span>
+        <span class="s0">return </span><span class="s4">f&quot;&lt;ValidatedEmail </span><span class="s0">{</span><span class="s1">self</span><span class="s2">.</span><span class="s1">normalized</span><span class="s0">}</span><span class="s4">&gt;&quot;</span>
+
+    <span class="s4">&quot;&quot;&quot;For backwards compatibility, support old field names.&quot;&quot;&quot;</span>
+    <span class="s0">def </span><span class="s1">__getattr__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">key</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; str</span><span class="s2">:</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;original_email&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">original</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;email&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">normalized</span>
+        <span class="s0">raise </span><span class="s1">AttributeError</span><span class="s2">(</span><span class="s1">key</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">property</span>
+    <span class="s0">def </span><span class="s1">email</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; str</span><span class="s2">:</span>
+        <span class="s1">warnings</span><span class="s2">.</span><span class="s1">warn</span><span class="s2">(</span><span class="s4">&quot;ValidatedEmail.email is deprecated and will be removed, use ValidatedEmail.normalized instead&quot;</span><span class="s2">, </span><span class="s1">DeprecationWarning</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">normalized</span>
+
+    <span class="s4">&quot;&quot;&quot;For backwards compatibility, some fields are also exposed through a dict-like interface. Note 
+    that some of the names changed when they became attributes.&quot;&quot;&quot;</span>
+    <span class="s0">def </span><span class="s1">__getitem__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">key</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; Union</span><span class="s2">[</span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">], </span><span class="s1">bool</span><span class="s2">, </span><span class="s1">List</span><span class="s2">[</span><span class="s1">Tuple</span><span class="s2">[</span><span class="s1">int</span><span class="s2">, </span><span class="s1">str</span><span class="s2">]]]:</span>
+        <span class="s1">warnings</span><span class="s2">.</span><span class="s1">warn</span><span class="s2">(</span><span class="s4">&quot;dict-like access to the return value of validate_email is deprecated and may not be supported in the future.&quot;</span><span class="s2">, </span><span class="s1">DeprecationWarning</span><span class="s2">, </span><span class="s1">stacklevel</span><span class="s2">=</span><span class="s5">2</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;email&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">normalized</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;email_ascii&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">ascii_email</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;local&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">local_part</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;domain&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">ascii_domain</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;domain_i18n&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">domain</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;smtputf8&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">smtputf8</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;mx&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">mx</span>
+        <span class="s0">if </span><span class="s1">key </span><span class="s2">== </span><span class="s4">&quot;mx-fallback&quot;</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">self</span><span class="s2">.</span><span class="s1">mx_fallback_type</span>
+        <span class="s0">raise </span><span class="s1">KeyError</span><span class="s2">()</span>
+
+    <span class="s4">&quot;&quot;&quot;Tests use this.&quot;&quot;&quot;</span>
+    <span class="s0">def </span><span class="s1">__eq__</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">other</span><span class="s2">: </span><span class="s1">object</span><span class="s2">) </span><span class="s1">-&gt; bool</span><span class="s2">:</span>
+        <span class="s0">if not </span><span class="s1">isinstance</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s1">ValidatedEmail</span><span class="s2">):</span>
+            <span class="s0">return False</span>
+        <span class="s0">return </span><span class="s2">(</span>
+            <span class="s1">self</span><span class="s2">.</span><span class="s1">normalized </span><span class="s2">== </span><span class="s1">other</span><span class="s2">.</span><span class="s1">normalized</span>
+            <span class="s0">and </span><span class="s1">self</span><span class="s2">.</span><span class="s1">local_part </span><span class="s2">== </span><span class="s1">other</span><span class="s2">.</span><span class="s1">local_part</span>
+            <span class="s0">and </span><span class="s1">self</span><span class="s2">.</span><span class="s1">domain </span><span class="s2">== </span><span class="s1">other</span><span class="s2">.</span><span class="s1">domain</span>
+            <span class="s0">and </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s4">'ascii_email'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) == </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s4">'ascii_email'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+            <span class="s0">and </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s4">'ascii_local_part'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) == </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s4">'ascii_local_part'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+            <span class="s0">and </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s4">'ascii_domain'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) == </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s4">'ascii_domain'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+            <span class="s0">and </span><span class="s1">self</span><span class="s2">.</span><span class="s1">smtputf8 </span><span class="s2">== </span><span class="s1">other</span><span class="s2">.</span><span class="s1">smtputf8</span>
+            <span class="s0">and </span><span class="s1">repr</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">self</span><span class="s2">.</span><span class="s1">mx</span><span class="s2">) </span><span class="s0">if </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s4">'mx'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) </span><span class="s0">else None</span><span class="s2">)</span>
+            <span class="s2">== </span><span class="s1">repr</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">other</span><span class="s2">.</span><span class="s1">mx</span><span class="s2">) </span><span class="s0">if </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s4">'mx'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) </span><span class="s0">else None</span><span class="s2">)</span>
+            <span class="s0">and </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s4">'mx_fallback_type'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) == </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s4">'mx_fallback_type'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+            <span class="s0">and </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s4">'display_name'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">) == </span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">other</span><span class="s2">, </span><span class="s4">'display_name'</span><span class="s2">, </span><span class="s0">None</span><span class="s2">)</span>
+        <span class="s2">)</span>
+
+    <span class="s4">&quot;&quot;&quot;This helps producing the README.&quot;&quot;&quot;</span>
+    <span class="s0">def </span><span class="s1">as_constructor</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; str</span><span class="s2">:</span>
+        <span class="s0">return </span><span class="s4">&quot;ValidatedEmail(&quot; </span><span class="s1">\</span>
+            <span class="s2">+ </span><span class="s4">&quot;,&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s4">f&quot;</span><span class="s0">\n  {</span><span class="s1">key</span><span class="s0">}</span><span class="s4">=</span><span class="s0">{</span><span class="s1">repr</span><span class="s2">(</span><span class="s1">getattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">key</span><span class="s2">))</span><span class="s0">}</span><span class="s4">&quot;</span>
+                       <span class="s0">for </span><span class="s1">key </span><span class="s0">in </span><span class="s2">(</span><span class="s4">'normalized'</span><span class="s2">, </span><span class="s4">'local_part'</span><span class="s2">, </span><span class="s4">'domain'</span><span class="s2">,</span>
+                                   <span class="s4">'ascii_email'</span><span class="s2">, </span><span class="s4">'ascii_local_part'</span><span class="s2">, </span><span class="s4">'ascii_domain'</span><span class="s2">,</span>
+                                   <span class="s4">'smtputf8'</span><span class="s2">, </span><span class="s4">'mx'</span><span class="s2">, </span><span class="s4">'mx_fallback_type'</span><span class="s2">,</span>
+                                   <span class="s4">'display_name'</span><span class="s2">)</span>
+                       <span class="s0">if </span><span class="s1">hasattr</span><span class="s2">(</span><span class="s1">self</span><span class="s2">, </span><span class="s1">key</span><span class="s2">)</span>
+                       <span class="s2">) </span><span class="s1">\</span>
+            <span class="s2">+ </span><span class="s4">&quot;)&quot;</span>
+
+    <span class="s4">&quot;&quot;&quot;Convenience method for accessing ValidatedEmail as a dict&quot;&quot;&quot;</span>
+    <span class="s0">def </span><span class="s1">as_dict</span><span class="s2">(</span><span class="s1">self</span><span class="s2">) </span><span class="s1">-&gt; Dict</span><span class="s2">[</span><span class="s1">str</span><span class="s2">, </span><span class="s1">Any</span><span class="s2">]:</span>
+        <span class="s1">d </span><span class="s2">= </span><span class="s1">self</span><span class="s2">.</span><span class="s1">__dict__</span>
+        <span class="s0">if </span><span class="s1">d</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">'domain_address'</span><span class="s2">):</span>
+            <span class="s1">d</span><span class="s2">[</span><span class="s4">'domain_address'</span><span class="s2">] = </span><span class="s1">repr</span><span class="s2">(</span><span class="s1">d</span><span class="s2">[</span><span class="s4">'domain_address'</span><span class="s2">])</span>
+        <span class="s0">return </span><span class="s1">d</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<html>
+<head>
+<title>test_psql.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+test_psql.py</font>
+</center></td></tr></table>
+<pre><span class="s0">import </span><span class="s1">psycopg2</span>
+<span class="s0">from </span><span class="s1">dotenv </span><span class="s0">import </span><span class="s1">load_dotenv</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">config </span><span class="s0">import </span><span class="s1">Config</span>
+
+<span class="s1">load_dotenv</span><span class="s2">()</span>
+
+<span class="s0">try</span><span class="s2">:</span>
+    <span class="s1">print</span><span class="s2">(</span><span class="s3">&quot;✅ Connexion réussie à PostgreSQL&quot;</span><span class="s2">)</span>
+    <span class="s1">conn </span><span class="s2">= </span><span class="s1">psycopg2</span><span class="s2">.</span><span class="s1">connect</span><span class="s2">(</span>
+        <span class="s1">host</span><span class="s2">=</span><span class="s1">Config</span><span class="s2">.</span><span class="s1">POSTGRES_HOST</span><span class="s2">,</span>
+        <span class="s1">port</span><span class="s2">=</span><span class="s1">Config</span><span class="s2">.</span><span class="s1">POSTGRES_PORT</span><span class="s2">,</span>
+        <span class="s1">user</span><span class="s2">=</span><span class="s1">Config</span><span class="s2">.</span><span class="s1">POSTGRES_USER</span><span class="s2">,</span>
+        <span class="s1">password</span><span class="s2">=</span><span class="s1">Config</span><span class="s2">.</span><span class="s1">POSTGRES_PASSWORD</span><span class="s2">,</span>
+        <span class="s1">dbname</span><span class="s2">=</span><span class="s1">Config</span><span class="s2">.</span><span class="s1">POSTGRES_DB</span>
+    <span class="s2">)</span>
+    <span class="s1">print</span><span class="s2">(</span><span class="s3">&quot;Connexion PostgreSQL réussie !&quot;</span><span class="s2">)</span>
+    <span class="s1">conn</span><span class="s2">.</span><span class="s1">close</span><span class="s2">()</span>
+<span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+    <span class="s1">print</span><span class="s2">(</span><span class="s3">&quot;Erreur connexion PostgreSQL :&quot;</span><span class="s2">, </span><span class="s1">e</span><span class="s2">)</span>
+</pre>
+</body>
+</html>

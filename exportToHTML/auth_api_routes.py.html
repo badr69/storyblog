@@ -1,0 +1,40 @@
+<html>
+<head>
+<title>auth_api_routes.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+auth_api_routes.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">Blueprint</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">controllers</span><span class="s2">.</span><span class="s1">auth_api_controller </span><span class="s0">import </span><span class="s1">AuthApiController</span>
+
+<span class="s1">auth_api_bp </span><span class="s2">= </span><span class="s1">Blueprint</span><span class="s2">(</span><span class="s3">&quot;auth_api&quot;</span><span class="s2">, </span><span class="s1">__name__</span><span class="s2">, </span><span class="s1">url_prefix</span><span class="s2">=</span><span class="s3">&quot;/api/auth&quot;</span><span class="s2">)</span>
+
+<span class="s1">auth_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;/register&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">AuthApiController</span><span class="s2">.</span><span class="s1">register_api</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;GET&quot;</span><span class="s2">, </span><span class="s3">&quot;POST&quot;</span><span class="s2">])</span>
+
+<span class="s1">auth_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;/login&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">AuthApiController</span><span class="s2">.</span><span class="s1">login_api</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;POST&quot;</span><span class="s2">])</span>
+
+<span class="s1">auth_api_bp</span><span class="s2">.</span><span class="s1">add_url_rule</span><span class="s2">(</span>
+    <span class="s3">&quot;/logout&quot;</span><span class="s2">,</span>
+    <span class="s1">view_func</span><span class="s2">=</span><span class="s1">AuthApiController</span><span class="s2">.</span><span class="s1">logout_api</span><span class="s2">,</span>
+    <span class="s1">methods</span><span class="s2">=[</span><span class="s3">&quot;POST&quot;</span><span class="s2">])</span>
+
+</pre>
+</body>
+</html>

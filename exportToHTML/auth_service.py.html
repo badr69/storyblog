@@ -1,0 +1,66 @@
+<html>
+<head>
+<title>auth_service.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #7a7e85;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+auth_service.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">werkzeug</span><span class="s2">.</span><span class="s1">security </span><span class="s0">import </span><span class="s1">generate_password_hash</span><span class="s2">, </span><span class="s1">check_password_hash</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">models</span><span class="s2">.</span><span class="s1">user_model </span><span class="s0">import </span><span class="s1">UserModel</span>
+
+<span class="s0">class </span><span class="s1">AuthService</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">register_user</span><span class="s2">(</span><span class="s1">username</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">email</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">password</span><span class="s2">: </span><span class="s1">str</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Inscription d'un utilisateur avec logique métier&quot;&quot;&quot;</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s4"># Vérification métier : email unique</span>
+            <span class="s0">if </span><span class="s1">UserModel</span><span class="s2">.</span><span class="s1">get_by_email</span><span class="s2">(</span><span class="s1">email</span><span class="s2">):</span>
+                <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Email déjà utilisé.&quot;</span><span class="s2">}, </span><span class="s6">400</span>
+
+            <span class="s4"># Hashage du mot de passe pour sécurité</span>
+            <span class="s1">hashed_password </span><span class="s2">= </span><span class="s1">generate_password_hash</span><span class="s2">(</span><span class="s1">password</span><span class="s2">, </span><span class="s1">method</span><span class="s2">=</span><span class="s5">&quot;scrypt&quot;</span><span class="s2">)</span>
+
+            <span class="s4"># Création utilisateur via modèle</span>
+            <span class="s1">success </span><span class="s2">= </span><span class="s1">UserModel</span><span class="s2">.</span><span class="s1">create_user</span><span class="s2">(</span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">hashed_password</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">=</span><span class="s6">2</span><span class="s2">)  </span><span class="s4"># role_id=2 = user</span>
+            <span class="s0">if not </span><span class="s1">success</span><span class="s2">:</span>
+                <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Erreur lors de la création de l'utilisateur.&quot;</span><span class="s2">}, </span><span class="s6">500</span>
+
+            <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;message&quot;</span><span class="s2">: </span><span class="s5">&quot;Utilisateur créé avec succès.&quot;</span><span class="s2">}, </span><span class="s6">201</span>
+
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">exc</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">&quot;[AuthService.register_user]&quot;</span><span class="s2">, </span><span class="s1">exc</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Erreur serveur.&quot;</span><span class="s2">}, </span><span class="s6">500</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">login_user</span><span class="s2">(</span><span class="s1">email</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">password</span><span class="s2">: </span><span class="s1">str</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Connexion utilisateur avec vérification du mot de passe&quot;&quot;&quot;</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">user </span><span class="s2">= </span><span class="s1">UserModel</span><span class="s2">.</span><span class="s1">get_by_email</span><span class="s2">(</span><span class="s1">email</span><span class="s2">)</span>
+            <span class="s0">if not </span><span class="s1">user</span><span class="s2">:</span>
+                <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Email ou mot de passe incorrect.&quot;</span><span class="s2">}, </span><span class="s6">401</span>
+
+            <span class="s0">if not </span><span class="s1">check_password_hash</span><span class="s2">(</span><span class="s1">user</span><span class="s2">.</span><span class="s1">password_hash</span><span class="s2">, </span><span class="s1">password</span><span class="s2">):</span>
+                <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Email ou mot de passe incorrect.&quot;</span><span class="s2">}, </span><span class="s6">401</span>
+
+            <span class="s0">return </span><span class="s1">user</span><span class="s2">, </span><span class="s6">200  </span><span class="s4"># retourne objet user si succès</span>
+
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">exc</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s5">&quot;[AuthService.login_user]&quot;</span><span class="s2">, </span><span class="s1">exc</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s2">{</span><span class="s5">&quot;error&quot;</span><span class="s2">: </span><span class="s5">&quot;Erreur serveur.&quot;</span><span class="s2">}, </span><span class="s6">500</span>
+</pre>
+</body>
+</html>

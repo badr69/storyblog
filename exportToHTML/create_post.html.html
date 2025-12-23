@@ -1,0 +1,87 @@
+<html>
+<head>
+<title>create_post.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #bababa;}
+.s7 { color: #6aab73;}
+.s8 { color: #cf8e6d;}
+.s9 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+create_post.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %}</span><span class="s4">Create Animal</span><span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+     <span class="s5">&lt;div&gt;</span>
+        <span class="s0">{% </span><span class="s2">if </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">is_authenticated %}</span>
+            <span class="s0">{% </span><span class="s2">if </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">role_name </span><span class="s1">== </span><span class="s3">'admin' </span><span class="s0">%}</span>
+                <span class="s5">&lt;p&gt;</span><span class="s4">Welcome </span><span class="s1">{{ </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">username </span><span class="s1">}} </span><span class="s4">👑</span><span class="s5">&lt;/p&gt;</span>
+                <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'admin.admin_dash'</span><span class="s1">) }}</span><span class="s7">&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-dark mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Admin Dash</span><span class="s5">&lt;/a&gt;</span>
+            <span class="s0">{% </span><span class="s2">elif </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">role_name </span><span class="s1">== </span><span class="s3">'user' </span><span class="s0">%}</span>
+                <span class="s5">&lt;p&gt;</span><span class="s4">Welcome </span><span class="s1">{{ </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">username </span><span class="s1">}} </span><span class="s4">🩺</span><span class="s5">&lt;/p&gt;</span>
+                <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'dash.user_dash'</span><span class="s1">) }}</span><span class="s7">&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-info mb-3&quot; </span><span class="s6">user Dash</span><span class="s5">&lt;/a&gt;</span>
+            <span class="s0">{% </span><span class="s2">else </span><span class="s0">%}</span>
+                <span class="s5">&lt;p&gt;</span><span class="s4">Welcome </span><span class="s1">{{ </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">username </span><span class="s1">}}</span><span class="s5">&lt;/p&gt;</span>
+            <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+            <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'auth.logout'</span><span class="s1">) }}</span><span class="s7">&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-danger mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Logout</span><span class="s5">&lt;/a&gt;</span>
+        <span class="s0">{% </span><span class="s2">else </span><span class="s0">%}</span>
+            <span class="s5">&lt;p&gt;</span><span class="s4">You are not cennected.</span><span class="s5">&lt;/p&gt;</span>
+            <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'auth.login'</span><span class="s1">) }}</span><span class="s7">&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-success mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Login</span><span class="s5">&lt;/a&gt;</span>
+        <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+         <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'user.user_all_posts'</span><span class="s1">) }}</span><span class="s7">&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-primary mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">All Postss</span><span class="s5">&lt;/a&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+
+  <span class="s5">&lt;h2 </span><span class="s6">class</span><span class="s7">=&quot;text-center mb-4&quot;</span><span class="s5">&gt;</span><span class="s4">Create Animals</span><span class="s5">&lt;/h2&gt;</span>
+
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;container mt-5&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;form </span><span class="s6">method</span><span class="s7">=&quot;POST&quot; </span><span class="s6">enctype</span><span class="s7">=&quot;multipart/form-data&quot;</span><span class="s5">&gt;</span>
+            <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">hidden_tag</span><span class="s1">() }}</span>
+
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">name</span><span class="s1">.</span><span class="s0">label </span><span class="s1">}} {{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">name</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">for </span><span class="s0">error </span><span class="s8">in </span><span class="s0">form</span><span class="s1">.</span><span class="s0">name</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger&quot;</span><span class="s5">&gt;</span><span class="s1">{{ </span><span class="s0">error </span><span class="s1">}}</span><span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endfor </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">race</span><span class="s1">.</span><span class="s0">label </span><span class="s1">}} {{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">race</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">for </span><span class="s0">error </span><span class="s8">in </span><span class="s0">form</span><span class="s1">.</span><span class="s0">race</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger&quot;</span><span class="s5">&gt;</span><span class="s1">{{ </span><span class="s0">error </span><span class="s1">}}</span><span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endfor </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">url_image</span><span class="s1">.</span><span class="s0">label </span><span class="s1">}} {{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">url_image</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">multiple</span><span class="s1">=</span><span class="s0">True</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">for </span><span class="s0">error </span><span class="s8">in </span><span class="s0">form</span><span class="s1">.</span><span class="s0">url_image</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger&quot;</span><span class="s5">&gt;</span><span class="s1">{{ </span><span class="s0">error </span><span class="s1">}}</span><span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endfor </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">.</span><span class="s0">label </span><span class="s1">}} {{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">rows</span><span class="s1">=</span><span class="s9">4</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">for </span><span class="s0">error </span><span class="s8">in </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger&quot;</span><span class="s5">&gt;</span><span class="s1">{{ </span><span class="s0">error </span><span class="s1">}}</span><span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endfor </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+            <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">submit</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;btn btn-primary&quot;</span><span class="s1">) }}</span>
+        <span class="s5">&lt;/form&gt;</span>
+    <span class="s5">&lt;/div&gt;</span>
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+</pre>
+</body>
+</html>

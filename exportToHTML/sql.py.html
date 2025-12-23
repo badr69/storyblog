@@ -1,0 +1,478 @@
+<html>
+<head>
+<title>sql.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #5f826b; font-style: italic;}
+.s1 { color: #bcbec4;}
+.s2 { color: #7a7e85;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+sql.py</font>
+</center></td></tr></table>
+<pre><span class="s0">&quot;&quot;&quot;SQL composition utility module 
+&quot;&quot;&quot;</span>
+
+<span class="s2"># psycopg/sql.py - SQL composition utility module</span>
+<span class="s2">#</span>
+<span class="s2"># Copyright (C) 2016-2019 Daniele Varrazzo  &lt;daniele.varrazzo@gmail.com&gt;</span>
+<span class="s2"># Copyright (C) 2020-2021 The Psycopg Team</span>
+<span class="s2">#</span>
+<span class="s2"># psycopg2 is free software: you can redistribute it and/or modify it</span>
+<span class="s2"># under the terms of the GNU Lesser General Public License as published</span>
+<span class="s2"># by the Free Software Foundation, either version 3 of the License, or</span>
+<span class="s2"># (at your option) any later version.</span>
+<span class="s2">#</span>
+<span class="s2"># In addition, as a special exception, the copyright holders give</span>
+<span class="s2"># permission to link this program with the OpenSSL library (or with</span>
+<span class="s2"># modified versions of OpenSSL that use the same license as OpenSSL),</span>
+<span class="s2"># and distribute linked combinations including the two.</span>
+<span class="s2">#</span>
+<span class="s2"># You must obey the GNU Lesser General Public License in all respects for</span>
+<span class="s2"># all of the code used other than OpenSSL.</span>
+<span class="s2">#</span>
+<span class="s2"># psycopg2 is distributed in the hope that it will be useful, but WITHOUT</span>
+<span class="s2"># ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or</span>
+<span class="s2"># FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public</span>
+<span class="s2"># License for more details.</span>
+
+<span class="s3">import </span><span class="s1">string</span>
+
+<span class="s3">from </span><span class="s1">psycopg2 </span><span class="s3">import </span><span class="s1">extensions </span><span class="s3">as </span><span class="s1">ext</span>
+
+
+<span class="s1">_formatter </span><span class="s4">= </span><span class="s1">string</span><span class="s4">.</span><span class="s1">Formatter</span><span class="s4">()</span>
+
+
+<span class="s3">class </span><span class="s1">Composable</span><span class="s4">:</span>
+    <span class="s0">&quot;&quot;&quot; 
+    Abstract base class for objects that can be used to compose an SQL string. 
+ 
+    `!Composable` objects can be passed directly to `~cursor.execute()`, 
+    `~cursor.executemany()`, `~cursor.copy_expert()` in place of the query 
+    string. 
+ 
+    `!Composable` objects can be joined using the ``+`` operator: the result 
+    will be a `Composed` instance containing the objects joined. The operator 
+    ``*`` is also supported with an integer argument: the result is a 
+    `!Composed` instance containing the left argument repeated as many times as 
+    requested. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">wrapped</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped </span><span class="s4">= </span><span class="s1">wrapped</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">f&quot;</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s3">}</span><span class="s5">(</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s3">!r}</span><span class="s5">)&quot;</span>
+
+    <span class="s3">def </span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">context</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot; 
+        Return the string value of the object. 
+ 
+        :param context: the context to evaluate the string into. 
+        :type context: `connection` or `cursor` 
+ 
+        The method is automatically invoked by `~cursor.execute()`, 
+        `~cursor.executemany()`, `~cursor.copy_expert()` if a `!Composable` is 
+        passed instead of the query string. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError</span>
+
+    <span class="s3">def </span><span class="s1">__add__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Composed</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">Composed</span><span class="s4">([</span><span class="s1">self</span><span class="s4">]) + </span><span class="s1">other</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Composable</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">Composed</span><span class="s4">([</span><span class="s1">self</span><span class="s4">]) + </span><span class="s1">Composed</span><span class="s4">([</span><span class="s1">other</span><span class="s4">])</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__mul__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">n</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">Composed</span><span class="s4">([</span><span class="s1">self</span><span class="s4">] * </span><span class="s1">n</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s3">is </span><span class="s1">type</span><span class="s4">(</span><span class="s1">other</span><span class="s4">) </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_wrapped</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">other</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">Composed</span><span class="s4">(</span><span class="s1">Composable</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot; 
+    A `Composable` object made of a sequence of `!Composable`. 
+ 
+    The object is usually created using `!Composable` operators and methods. 
+    However it is possible to create a `!Composed` directly specifying a 
+    sequence of `!Composable` as arguments. 
+ 
+    Example:: 
+ 
+        &gt;&gt;&gt; comp = sql.Composed( 
+        ...     [sql.SQL(&quot;insert into &quot;), sql.Identifier(&quot;table&quot;)]) 
+        &gt;&gt;&gt; print(comp.as_string(conn)) 
+        insert into &quot;table&quot; 
+ 
+    `!Composed` objects are iterable (so they can be used in `SQL.join` for 
+    instance). 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">seq</span><span class="s4">):</span>
+        <span class="s1">wrapped </span><span class="s4">= []</span>
+        <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">seq</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">i</span><span class="s4">, </span><span class="s1">Composable</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                    <span class="s5">f&quot;Composed elements must be Composable, got </span><span class="s3">{</span><span class="s1">i</span><span class="s3">!r} </span><span class="s5">instead&quot;</span><span class="s4">)</span>
+            <span class="s1">wrapped</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">wrapped</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">seq</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;The list of the content of the `!Composed`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">context</span><span class="s4">):</span>
+        <span class="s1">rv </span><span class="s4">= []</span>
+        <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">:</span>
+            <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">i</span><span class="s4">.</span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">context</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s5">''</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">rv</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">iter</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__add__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Composed</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">Composed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped </span><span class="s4">+ </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Composable</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">Composed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped </span><span class="s4">+ [</span><span class="s1">other</span><span class="s4">])</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">join</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">joiner</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot; 
+        Return a new `!Composed` interposing the *joiner* with the `!Composed` items. 
+ 
+        The *joiner* must be a `SQL` or a string which will be interpreted as 
+        an `SQL`. 
+ 
+        Example:: 
+ 
+            &gt;&gt;&gt; fields = sql.Identifier('foo') + sql.Identifier('bar')  # a Composed 
+            &gt;&gt;&gt; print(fields.join(', ').as_string(conn)) 
+            &quot;foo&quot;, &quot;bar&quot; 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">joiner</span><span class="s4">, </span><span class="s1">str</span><span class="s4">):</span>
+            <span class="s1">joiner </span><span class="s4">= </span><span class="s1">SQL</span><span class="s4">(</span><span class="s1">joiner</span><span class="s4">)</span>
+        <span class="s3">elif not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">joiner</span><span class="s4">, </span><span class="s1">SQL</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                <span class="s5">&quot;Composed.join() argument must be a string or an SQL&quot;</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">joiner</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">SQL</span><span class="s4">(</span><span class="s1">Composable</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot; 
+    A `Composable` representing a snippet of SQL statement. 
+ 
+    `!SQL` exposes `join()` and `format()` methods useful to create a template 
+    where to merge variable parts of a query (for instance field or table 
+    names). 
+ 
+    The *string* doesn't undergo any form of escaping, so it is not suitable to 
+    represent variable identifiers or values: you should only use it to pass 
+    constant strings representing templates or snippets of SQL statements; use 
+    other objects such as `Identifier` or `Literal` to represent variable 
+    parts. 
+ 
+    Example:: 
+ 
+        &gt;&gt;&gt; query = sql.SQL(&quot;select {0} from {1}&quot;).format( 
+        ...    sql.SQL(', ').join([sql.Identifier('foo'), sql.Identifier('bar')]), 
+        ...    sql.Identifier('table')) 
+        &gt;&gt;&gt; print(query.as_string(conn)) 
+        select &quot;foo&quot;, &quot;bar&quot; from &quot;table&quot; 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">string</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">string</span><span class="s4">, </span><span class="s1">str</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;SQL values must be strings&quot;</span><span class="s4">)</span>
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">string</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;The string wrapped by the `!SQL` object.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span>
+
+    <span class="s3">def </span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">context</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span>
+
+    <span class="s3">def </span><span class="s1">format</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot; 
+        Merge `Composable` objects into a template. 
+ 
+        :param `Composable` args: parameters to replace to numbered 
+            (``{0}``, ``{1}``) or auto-numbered (``{}``) placeholders 
+        :param `Composable` kwargs: parameters to replace to named (``{name}``) 
+            placeholders 
+        :return: the union of the `!SQL` string with placeholders replaced 
+        :rtype: `Composed` 
+ 
+        The method is similar to the Python `str.format()` method: the string 
+        template supports auto-numbered (``{}``), numbered (``{0}``, 
+        ``{1}``...), and named placeholders (``{name}``), with positional 
+        arguments replacing the numbered placeholders and keywords replacing 
+        the named ones. However placeholder modifiers (``{0!r}``, ``{0:&lt;10}``) 
+        are not supported. Only `!Composable` objects can be passed to the 
+        template. 
+ 
+        Example:: 
+ 
+            &gt;&gt;&gt; print(sql.SQL(&quot;select * from {} where {} = %s&quot;) 
+            ...     .format(sql.Identifier('people'), sql.Identifier('id')) 
+            ...     .as_string(conn)) 
+            select * from &quot;people&quot; where &quot;id&quot; = %s 
+ 
+            &gt;&gt;&gt; print(sql.SQL(&quot;select * from {tbl} where {pkey} = %s&quot;) 
+            ...     .format(tbl=sql.Identifier('people'), pkey=sql.Identifier('id')) 
+            ...     .as_string(conn)) 
+            select * from &quot;people&quot; where &quot;id&quot; = %s 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">rv </span><span class="s4">= []</span>
+        <span class="s1">autonum </span><span class="s4">= </span><span class="s6">0</span>
+        <span class="s3">for </span><span class="s1">pre</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s1">conv </span><span class="s3">in </span><span class="s1">_formatter</span><span class="s4">.</span><span class="s1">parse</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">):</span>
+            <span class="s3">if </span><span class="s1">spec</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;no format specification supported by SQL&quot;</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">conv</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">&quot;no format conversion supported by SQL&quot;</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">pre</span><span class="s4">:</span>
+                <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">SQL</span><span class="s4">(</span><span class="s1">pre</span><span class="s4">))</span>
+
+            <span class="s3">if </span><span class="s1">name </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s3">continue</span>
+
+            <span class="s3">if </span><span class="s1">name</span><span class="s4">.</span><span class="s1">isdigit</span><span class="s4">():</span>
+                <span class="s3">if </span><span class="s1">autonum</span><span class="s4">:</span>
+                    <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span>
+                        <span class="s5">&quot;cannot switch from automatic field numbering to manual&quot;</span><span class="s4">)</span>
+                <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">args</span><span class="s4">[</span><span class="s1">int</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)])</span>
+                <span class="s1">autonum </span><span class="s4">= </span><span class="s3">None</span>
+
+            <span class="s3">elif not </span><span class="s1">name</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">autonum </span><span class="s3">is None</span><span class="s4">:</span>
+                    <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span>
+                        <span class="s5">&quot;cannot switch from manual field numbering to automatic&quot;</span><span class="s4">)</span>
+                <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">args</span><span class="s4">[</span><span class="s1">autonum</span><span class="s4">])</span>
+                <span class="s1">autonum </span><span class="s4">+= </span><span class="s6">1</span>
+
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">[</span><span class="s1">name</span><span class="s4">])</span>
+
+        <span class="s3">return </span><span class="s1">Composed</span><span class="s4">(</span><span class="s1">rv</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">join</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">seq</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot; 
+        Join a sequence of `Composable`. 
+ 
+        :param seq: the elements to join. 
+        :type seq: iterable of `!Composable` 
+ 
+        Use the `!SQL` object's *string* to separate the elements in *seq*. 
+        Note that `Composed` objects are iterable too, so they can be used as 
+        argument for this method. 
+ 
+        Example:: 
+ 
+            &gt;&gt;&gt; snip = sql.SQL(', ').join( 
+            ...     sql.Identifier(n) for n in ['foo', 'bar', 'baz']) 
+            &gt;&gt;&gt; print(snip.as_string(conn)) 
+            &quot;foo&quot;, &quot;bar&quot;, &quot;baz&quot; 
+        &quot;&quot;&quot;</span>
+        <span class="s1">rv </span><span class="s4">= []</span>
+        <span class="s1">it </span><span class="s4">= </span><span class="s1">iter</span><span class="s4">(</span><span class="s1">seq</span><span class="s4">)</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">next</span><span class="s4">(</span><span class="s1">it</span><span class="s4">))</span>
+        <span class="s3">except </span><span class="s1">StopIteration</span><span class="s4">:</span>
+            <span class="s3">pass</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">it</span><span class="s4">:</span>
+                <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+                <span class="s1">rv</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">Composed</span><span class="s4">(</span><span class="s1">rv</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">Identifier</span><span class="s4">(</span><span class="s1">Composable</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot; 
+    A `Composable` representing an SQL identifier or a dot-separated sequence. 
+ 
+    Identifiers usually represent names of database objects, such as tables or 
+    fields. PostgreSQL identifiers follow `different rules`__ than SQL string 
+    literals for escaping (e.g. they use double quotes instead of single). 
+ 
+    .. __: https://www.postgresql.org/docs/current/static/sql-syntax-lexical.html# \ 
+        SQL-SYNTAX-IDENTIFIERS 
+ 
+    Example:: 
+ 
+        &gt;&gt;&gt; t1 = sql.Identifier(&quot;foo&quot;) 
+        &gt;&gt;&gt; t2 = sql.Identifier(&quot;ba'r&quot;) 
+        &gt;&gt;&gt; t3 = sql.Identifier('ba&quot;z') 
+        &gt;&gt;&gt; print(sql.SQL(', ').join([t1, t2, t3]).as_string(conn)) 
+        &quot;foo&quot;, &quot;ba'r&quot;, &quot;ba&quot;&quot;z&quot; 
+ 
+    Multiple strings can be passed to the object to represent a qualified name, 
+    i.e. a dot-separated sequence of identifiers. 
+ 
+    Example:: 
+ 
+        &gt;&gt;&gt; query = sql.SQL(&quot;select {} from {}&quot;).format( 
+        ...     sql.Identifier(&quot;table&quot;, &quot;field&quot;), 
+        ...     sql.Identifier(&quot;schema&quot;, &quot;table&quot;)) 
+        &gt;&gt;&gt; print(query.as_string(conn)) 
+        select &quot;table&quot;.&quot;field&quot; from &quot;schema&quot;.&quot;table&quot; 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, *</span><span class="s1">strings</span><span class="s4">):</span>
+        <span class="s3">if not </span><span class="s1">strings</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;Identifier cannot be empty&quot;</span><span class="s4">)</span>
+
+        <span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">strings</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">s</span><span class="s4">, </span><span class="s1">str</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;SQL identifier parts must be strings&quot;</span><span class="s4">)</span>
+
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">strings</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">strings</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;A tuple with the strings wrapped by the `Identifier`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;The string wrapped by the `Identifier`. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">) == </span><span class="s6">1</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">[</span><span class="s6">0</span><span class="s4">]</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span>
+                <span class="s5">&quot;the Identifier wraps more than one than one string&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">f&quot;</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s3">}</span><span class="s5">(</span><span class="s3">{</span><span class="s5">', '</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">map</span><span class="s4">(</span><span class="s1">repr</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">))</span><span class="s3">}</span><span class="s5">)&quot;</span>
+
+    <span class="s3">def </span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">context</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">'.'</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">ext</span><span class="s4">.</span><span class="s1">quote_ident</span><span class="s4">(</span><span class="s1">s</span><span class="s4">, </span><span class="s1">context</span><span class="s4">) </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">Literal</span><span class="s4">(</span><span class="s1">Composable</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot; 
+    A `Composable` representing an SQL value to include in a query. 
+ 
+    Usually you will want to include placeholders in the query and pass values 
+    as `~cursor.execute()` arguments. If however you really really need to 
+    include a literal value in the query you can use this object. 
+ 
+    The string returned by `!as_string()` follows the normal :ref:`adaptation 
+    rules &lt;python-types-adaptation&gt;` for Python objects. 
+ 
+    Example:: 
+ 
+        &gt;&gt;&gt; s1 = sql.Literal(&quot;foo&quot;) 
+        &gt;&gt;&gt; s2 = sql.Literal(&quot;ba'r&quot;) 
+        &gt;&gt;&gt; s3 = sql.Literal(42) 
+        &gt;&gt;&gt; print(sql.SQL(', ').join([s1, s2, s3]).as_string(conn)) 
+        'foo', 'ba''r', 42 
+ 
+    &quot;&quot;&quot;</span>
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">wrapped</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;The object wrapped by the `!Literal`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span>
+
+    <span class="s3">def </span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">context</span><span class="s4">):</span>
+        <span class="s2"># is it a connection or cursor?</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">context</span><span class="s4">, </span><span class="s1">ext</span><span class="s4">.</span><span class="s1">connection</span><span class="s4">):</span>
+            <span class="s1">conn </span><span class="s4">= </span><span class="s1">context</span>
+        <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">context</span><span class="s4">, </span><span class="s1">ext</span><span class="s4">.</span><span class="s1">cursor</span><span class="s4">):</span>
+            <span class="s1">conn </span><span class="s4">= </span><span class="s1">context</span><span class="s4">.</span><span class="s1">connection</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;context must be a connection or a cursor&quot;</span><span class="s4">)</span>
+
+        <span class="s1">a </span><span class="s4">= </span><span class="s1">ext</span><span class="s4">.</span><span class="s1">adapt</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">hasattr</span><span class="s4">(</span><span class="s1">a</span><span class="s4">, </span><span class="s5">'prepare'</span><span class="s4">):</span>
+            <span class="s1">a</span><span class="s4">.</span><span class="s1">prepare</span><span class="s4">(</span><span class="s1">conn</span><span class="s4">)</span>
+
+        <span class="s1">rv </span><span class="s4">= </span><span class="s1">a</span><span class="s4">.</span><span class="s1">getquoted</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">rv</span><span class="s4">, </span><span class="s1">bytes</span><span class="s4">):</span>
+            <span class="s1">rv </span><span class="s4">= </span><span class="s1">rv</span><span class="s4">.</span><span class="s1">decode</span><span class="s4">(</span><span class="s1">ext</span><span class="s4">.</span><span class="s1">encodings</span><span class="s4">[</span><span class="s1">conn</span><span class="s4">.</span><span class="s1">encoding</span><span class="s4">])</span>
+
+        <span class="s3">return </span><span class="s1">rv</span>
+
+
+<span class="s3">class </span><span class="s1">Placeholder</span><span class="s4">(</span><span class="s1">Composable</span><span class="s4">):</span>
+    <span class="s0">&quot;&quot;&quot;A `Composable` representing a placeholder for query parameters. 
+ 
+    If the name is specified, generate a named placeholder (e.g. ``%(name)s``), 
+    otherwise generate a positional placeholder (e.g. ``%s``). 
+ 
+    The object is useful to generate SQL queries with a variable number of 
+    arguments. 
+ 
+    Examples:: 
+ 
+        &gt;&gt;&gt; names = ['foo', 'bar', 'baz'] 
+ 
+        &gt;&gt;&gt; q1 = sql.SQL(&quot;insert into table ({}) values ({})&quot;).format( 
+        ...     sql.SQL(', ').join(map(sql.Identifier, names)), 
+        ...     sql.SQL(', ').join(sql.Placeholder() * len(names))) 
+        &gt;&gt;&gt; print(q1.as_string(conn)) 
+        insert into table (&quot;foo&quot;, &quot;bar&quot;, &quot;baz&quot;) values (%s, %s, %s) 
+ 
+        &gt;&gt;&gt; q2 = sql.SQL(&quot;insert into table ({}) values ({})&quot;).format( 
+        ...     sql.SQL(', ').join(map(sql.Identifier, names)), 
+        ...     sql.SQL(', ').join(map(sql.Placeholder, names))) 
+        &gt;&gt;&gt; print(q2.as_string(conn)) 
+        insert into table (&quot;foo&quot;, &quot;bar&quot;, &quot;baz&quot;) values (%(foo)s, %(bar)s, %(baz)s) 
+ 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">str</span><span class="s4">):</span>
+            <span class="s3">if </span><span class="s5">')' </span><span class="s3">in </span><span class="s1">name</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s5">f&quot;invalid name: </span><span class="s3">{</span><span class="s1">name</span><span class="s3">!r}</span><span class="s5">&quot;</span><span class="s4">)</span>
+
+        <span class="s3">elif </span><span class="s1">name </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">f&quot;expected string or None as name, got </span><span class="s3">{</span><span class="s1">name</span><span class="s3">!r}</span><span class="s5">&quot;</span><span class="s4">)</span>
+
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0">&quot;&quot;&quot;The name of the `!Placeholder`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s5">f&quot;</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s3">}</span><span class="s5">()&quot;</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s5">f&quot;</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s3">}</span><span class="s5">(</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s3">!r}</span><span class="s5">)&quot;</span>
+
+    <span class="s3">def </span><span class="s1">as_string</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">context</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s5">f&quot;%(</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_wrapped</span><span class="s3">}</span><span class="s5">)s&quot;</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s5">&quot;%s&quot;</span>
+
+
+<span class="s2"># Literals</span>
+<span class="s1">NULL </span><span class="s4">= </span><span class="s1">SQL</span><span class="s4">(</span><span class="s5">&quot;NULL&quot;</span><span class="s4">)</span>
+<span class="s1">DEFAULT </span><span class="s4">= </span><span class="s1">SQL</span><span class="s4">(</span><span class="s5">&quot;DEFAULT&quot;</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

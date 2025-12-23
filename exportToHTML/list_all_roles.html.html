@@ -1,0 +1,81 @@
+<html>
+<head>
+<title>list_all_roles.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #cf8e6d;}
+.s7 { color: #bababa;}
+.s8 { color: #6aab73;}
+.s9 { color: #cf8e6d;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+list_all_roles.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+<span class="s5">&lt;div&gt;</span>
+    <span class="s0">{% </span><span class="s2">if </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">is_authenticated </span><span class="s6">and </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">role_name </span><span class="s1">== </span><span class="s3">&quot;admin&quot; </span><span class="s0">%}</span>
+        <span class="s5">&lt;p&gt;</span><span class="s4">Welcome </span><span class="s1">{{ </span><span class="s0">current_user</span><span class="s1">.</span><span class="s0">username </span><span class="s1">}} </span><span class="s4">👌 </span><span class="s5">&lt;/p&gt;</span>
+    <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+    <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'admin.admin_dash'</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-dark mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Admin Dash</span><span class="s5">&lt;/a&gt;</span>
+    <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'auth.logout'</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-danger mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Logout</span><span class="s5">&lt;/a&gt;</span>
+<span class="s5">&lt;/div&gt;</span>
+
+<span class="s5">&lt;h2 </span><span class="s7">class</span><span class="s8">=&quot;text-center mb-4&quot;</span><span class="s5">&gt;</span><span class="s4">List All Roles</span><span class="s5">&lt;/h2&gt;</span>
+<span class="s5">&lt;div&gt;</span>
+    <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'role.create_role'</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-primary mb-3&quot;</span><span class="s5">&gt;</span><span class="s4">Create Role</span><span class="s5">&lt;/a&gt;</span>
+<span class="s5">&lt;/div&gt;</span>
+
+<span class="s5">&lt;div </span><span class="s7">class</span><span class="s8">=&quot;container-fluid mt-4&quot;</span><span class="s5">&gt;</span>
+    <span class="s5">&lt;table </span><span class="s7">class</span><span class="s8">=&quot;table table-striped table-bordered&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;thead </span><span class="s7">class</span><span class="s8">=&quot;table-dark&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;tr&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Id</span><span class="s5">&lt;/th&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Name</span><span class="s5">&lt;/th&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Created At</span><span class="s5">&lt;/th&gt;</span>
+                <span class="s5">&lt;th&gt;</span><span class="s4">Actions</span><span class="s5">&lt;/th&gt;</span>
+            <span class="s5">&lt;/tr&gt;</span>
+        <span class="s5">&lt;/thead&gt;</span>
+        <span class="s5">&lt;tbody&gt;</span>
+        <span class="s0">{% </span><span class="s2">for </span><span class="s0">role </span><span class="s6">in </span><span class="s0">roles %}</span>
+            <span class="s5">&lt;tr&gt;</span>
+                <span class="s5">&lt;td&gt;</span><span class="s1">{{ </span><span class="s0">role</span><span class="s1">.</span><span class="s0">id </span><span class="s1">}}</span><span class="s5">&lt;/td&gt;</span>
+                <span class="s5">&lt;td&gt;</span><span class="s1">{{ </span><span class="s0">role</span><span class="s1">.</span><span class="s0">name </span><span class="s1">}}</span><span class="s5">&lt;/td&gt;</span>
+                <span class="s5">&lt;td&gt;</span><span class="s1">{{ </span><span class="s0">role</span><span class="s1">.</span><span class="s0">created_at</span><span class="s1">.</span><span class="s0">strftime</span><span class="s1">(</span><span class="s3">'%d/%m/%Y %H:%M'</span><span class="s1">) </span><span class="s0">if role</span><span class="s1">.</span><span class="s0">created_at </span><span class="s1">}}</span><span class="s5">&lt;/td&gt;</span>
+                <span class="s5">&lt;td&gt;</span>
+                    <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'role.update_role'</span><span class="s1">, </span><span class="s0">role_id</span><span class="s1">=</span><span class="s0">role</span><span class="s1">.</span><span class="s0">id</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-warning btn-sm&quot;</span><span class="s5">&gt;</span><span class="s4">Update</span><span class="s5">&lt;/a&gt;</span>
+                    <span class="s5">&lt;a </span><span class="s7">href</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'role.get_role_by_id'</span><span class="s1">, </span><span class="s0">role_id</span><span class="s1">=</span><span class="s0">role</span><span class="s1">.</span><span class="s0">id</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-warning btn-sm&quot;</span><span class="s5">&gt;</span><span class="s4">Details</span><span class="s5">&lt;/a&gt;</span>
+
+                    <span class="s5">&lt;form </span><span class="s7">action</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">url_for</span><span class="s1">(</span><span class="s3">'role.delete_role'</span><span class="s1">, </span><span class="s0">role_id</span><span class="s1">=</span><span class="s0">role</span><span class="s1">.</span><span class="s0">id</span><span class="s1">) }}</span><span class="s8">&quot; </span><span class="s7">method</span><span class="s8">=&quot;POST&quot; </span><span class="s7">style</span><span class="s8">=&quot;</span><span class="s7">display</span><span class="s4">:</span><span class="s8">inline</span><span class="s4">;</span><span class="s8">&quot;</span><span class="s5">&gt;</span>
+                        <span class="s5">&lt;input </span><span class="s7">type</span><span class="s8">=&quot;hidden&quot; </span><span class="s7">name</span><span class="s8">=&quot;csrf_token&quot; </span><span class="s7">value</span><span class="s8">=&quot;</span><span class="s1">{{ </span><span class="s0">csrf_token</span><span class="s1">() }}</span><span class="s8">&quot;</span><span class="s5">&gt;</span>
+                        <span class="s5">&lt;button </span><span class="s7">type</span><span class="s8">=&quot;submit&quot; </span><span class="s7">class</span><span class="s8">=&quot;btn btn-danger btn-sm&quot;</span>
+                                <span class="s7">onclick</span><span class="s8">=&quot;</span><span class="s9">return </span><span class="s4">confirm(</span><span class="s8">'Êtes-vous sûr de vouloir supprimer cet utilisateur ?'</span><span class="s4">);</span><span class="s8">&quot;</span><span class="s5">&gt;</span>
+                            <span class="s4">Delete</span>
+                        <span class="s5">&lt;/button&gt;</span>
+                    <span class="s5">&lt;/form&gt;</span>
+                <span class="s5">&lt;/td&gt;</span>
+            <span class="s5">&lt;/tr&gt;</span>
+        <span class="s0">{% </span><span class="s2">else </span><span class="s0">%}</span>
+            <span class="s5">&lt;tr&gt;</span>
+                <span class="s5">&lt;td </span><span class="s7">colspan</span><span class="s8">=&quot;5&quot; </span><span class="s7">class</span><span class="s8">=&quot;text-center&quot;</span><span class="s5">&gt;</span><span class="s4">No role found</span><span class="s5">&lt;/td&gt;</span>
+            <span class="s5">&lt;/tr&gt;</span>
+        <span class="s0">{% </span><span class="s2">endfor </span><span class="s0">%}</span>
+        <span class="s5">&lt;/tbody&gt;</span>
+    <span class="s5">&lt;/table&gt;</span>
+<span class="s5">&lt;/div&gt;</span>
+
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+</pre>
+</body>
+</html>

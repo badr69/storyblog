@@ -1,0 +1,390 @@
+<html>
+<head>
+<title>btreezone.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #2aacb8;}
+.s5 { color: #6aab73;}
+.s6 { color: #5f826b; font-style: italic;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+btreezone.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright (C) Dnspython Contributors, see LICENSE for text of ISC license</span>
+
+<span class="s0"># A derivative of a dnspython VersionedZone and related classes, using a BTreeDict and</span>
+<span class="s0"># a separate per-version delegation index.  These additions let us</span>
+<span class="s0">#</span>
+<span class="s0"># 1) Do efficient CoW versioning (useful for future online updates).</span>
+<span class="s0"># 2) Maintain sort order</span>
+<span class="s0"># 3) Allow delegations to be found easily</span>
+<span class="s0"># 4) Handle glue</span>
+<span class="s0"># 5) Add Node flags ORIGIN, DELEGATION, and GLUE whenever relevant.  The ORIGIN</span>
+<span class="s0">#    flag is set at the origin node, the DELEGATION FLAG is set at delegation</span>
+<span class="s0">#    points, and the GLUE flag is set on nodes beneath delegation points.</span>
+
+<span class="s2">import </span><span class="s1">enum</span>
+<span class="s2">from </span><span class="s1">dataclasses </span><span class="s2">import </span><span class="s1">dataclass</span>
+<span class="s2">from </span><span class="s1">typing </span><span class="s2">import </span><span class="s1">Callable</span><span class="s3">, </span><span class="s1">MutableMapping</span><span class="s3">, </span><span class="s1">Tuple</span><span class="s3">, </span><span class="s1">cast</span>
+
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">btree</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">immutable</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataclass</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataset</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">versioned</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span>
+
+
+<span class="s2">class </span><span class="s1">NodeFlags</span><span class="s3">(</span><span class="s1">enum</span><span class="s3">.</span><span class="s1">IntFlag</span><span class="s3">):</span>
+    <span class="s1">ORIGIN </span><span class="s3">= </span><span class="s4">0x01</span>
+    <span class="s1">DELEGATION </span><span class="s3">= </span><span class="s4">0x02</span>
+    <span class="s1">GLUE </span><span class="s3">= </span><span class="s4">0x04</span>
+
+
+<span class="s2">class </span><span class="s1">Node</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= [</span><span class="s5">&quot;flags&quot;</span><span class="s3">, </span><span class="s5">&quot;id&quot;</span><span class="s3">]</span>
+
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">flags</span><span class="s3">: </span><span class="s1">NodeFlags </span><span class="s3">| </span><span class="s2">None </span><span class="s3">= </span><span class="s2">None</span><span class="s3">):</span>
+        <span class="s1">super</span><span class="s3">().</span><span class="s1">__init__</span><span class="s3">()</span>
+        <span class="s2">if </span><span class="s1">flags </span><span class="s2">is None</span><span class="s3">:</span>
+            <span class="s0"># We allow optional flags rather than a default</span>
+            <span class="s0"># as pyright doesn't like assigning a literal 0</span>
+            <span class="s0"># to flags.</span>
+            <span class="s1">flags </span><span class="s3">= </span><span class="s1">NodeFlags</span><span class="s3">(</span><span class="s4">0</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">= </span><span class="s1">flags</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">id </span><span class="s3">= </span><span class="s4">0</span>
+
+    <span class="s2">def </span><span class="s1">is_delegation</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">&amp; </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">DELEGATION</span><span class="s3">) != </span><span class="s4">0</span>
+
+    <span class="s2">def </span><span class="s1">is_glue</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">&amp; </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">GLUE</span><span class="s3">) != </span><span class="s4">0</span>
+
+    <span class="s2">def </span><span class="s1">is_origin</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">&amp; </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">ORIGIN</span><span class="s3">) != </span><span class="s4">0</span>
+
+    <span class="s2">def </span><span class="s1">is_origin_or_glue</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">&amp; (</span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">ORIGIN </span><span class="s3">| </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">GLUE</span><span class="s3">)) != </span><span class="s4">0</span>
+
+
+<span class="s3">@</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">immutable</span><span class="s3">.</span><span class="s1">immutable</span>
+<span class="s2">class </span><span class="s1">ImmutableNode</span><span class="s3">(</span><span class="s1">Node</span><span class="s3">):</span>
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">node</span><span class="s3">: </span><span class="s1">Node</span><span class="s3">):</span>
+        <span class="s1">super</span><span class="s3">().</span><span class="s1">__init__</span><span class="s3">()</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">id </span><span class="s3">= </span><span class="s1">node</span><span class="s3">.</span><span class="s1">id</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">rdatasets </span><span class="s3">= </span><span class="s1">tuple</span><span class="s3">(  </span><span class="s0"># type: ignore</span>
+            <span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataset</span><span class="s3">.</span><span class="s1">ImmutableRdataset</span><span class="s3">(</span><span class="s1">rds</span><span class="s3">) </span><span class="s2">for </span><span class="s1">rds </span><span class="s2">in </span><span class="s1">node</span><span class="s3">.</span><span class="s1">rdatasets</span><span class="s3">]</span>
+        <span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">= </span><span class="s1">node</span><span class="s3">.</span><span class="s1">flags</span>
+
+    <span class="s2">def </span><span class="s1">find_rdataset</span><span class="s3">(</span>
+        <span class="s1">self</span><span class="s3">,</span>
+        <span class="s1">rdclass</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataclass</span><span class="s3">.</span><span class="s1">RdataClass</span><span class="s3">,</span>
+        <span class="s1">rdtype</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType</span><span class="s3">,</span>
+        <span class="s1">covers</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType </span><span class="s3">= </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">NONE</span><span class="s3">,</span>
+        <span class="s1">create</span><span class="s3">: </span><span class="s1">bool </span><span class="s3">= </span><span class="s2">False</span><span class="s3">,</span>
+    <span class="s3">) </span><span class="s1">-&gt; dns</span><span class="s3">.</span><span class="s1">rdataset</span><span class="s3">.</span><span class="s1">Rdataset</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">create</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s5">&quot;immutable&quot;</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">super</span><span class="s3">().</span><span class="s1">find_rdataset</span><span class="s3">(</span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">covers</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">get_rdataset</span><span class="s3">(</span>
+        <span class="s1">self</span><span class="s3">,</span>
+        <span class="s1">rdclass</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataclass</span><span class="s3">.</span><span class="s1">RdataClass</span><span class="s3">,</span>
+        <span class="s1">rdtype</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType</span><span class="s3">,</span>
+        <span class="s1">covers</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType </span><span class="s3">= </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">NONE</span><span class="s3">,</span>
+        <span class="s1">create</span><span class="s3">: </span><span class="s1">bool </span><span class="s3">= </span><span class="s2">False</span><span class="s3">,</span>
+    <span class="s3">) </span><span class="s1">-&gt; dns</span><span class="s3">.</span><span class="s1">rdataset</span><span class="s3">.</span><span class="s1">Rdataset </span><span class="s3">| </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">create</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s5">&quot;immutable&quot;</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">super</span><span class="s3">().</span><span class="s1">get_rdataset</span><span class="s3">(</span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">covers</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">delete_rdataset</span><span class="s3">(</span>
+        <span class="s1">self</span><span class="s3">,</span>
+        <span class="s1">rdclass</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataclass</span><span class="s3">.</span><span class="s1">RdataClass</span><span class="s3">,</span>
+        <span class="s1">rdtype</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType</span><span class="s3">,</span>
+        <span class="s1">covers</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType </span><span class="s3">= </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">NONE</span><span class="s3">,</span>
+    <span class="s3">) </span><span class="s1">-&gt; </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s5">&quot;immutable&quot;</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">replace_rdataset</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">replacement</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataset</span><span class="s3">.</span><span class="s1">Rdataset</span><span class="s3">) </span><span class="s1">-&gt; </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s5">&quot;immutable&quot;</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">is_immutable</span><span class="s3">(</span><span class="s1">self</span><span class="s3">) </span><span class="s1">-&gt; bool</span><span class="s3">:</span>
+        <span class="s2">return True</span>
+
+
+<span class="s2">class </span><span class="s1">Delegations</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">btree</span><span class="s3">.</span><span class="s1">BTreeSet</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">]):</span>
+    <span class="s2">def </span><span class="s1">get_delegation</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">) </span><span class="s1">-&gt; Tuple</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name </span><span class="s3">| </span><span class="s2">None</span><span class="s3">, </span><span class="s1">bool</span><span class="s3">]:</span>
+        <span class="s6">&quot;&quot;&quot;Get the delegation applicable to *name*, if it exists. 
+ 
+        If there delegation, then return a tuple consisting of the name of 
+        the delegation point, and a boolean which is `True` if the name is a proper 
+        subdomain of the delegation point, and `False` if it is equal to the delegation 
+        point. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">cursor </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">cursor</span><span class="s3">()</span>
+        <span class="s1">cursor</span><span class="s3">.</span><span class="s1">seek</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s1">before</span><span class="s3">=</span><span class="s2">False</span><span class="s3">)</span>
+        <span class="s1">prev </span><span class="s3">= </span><span class="s1">cursor</span><span class="s3">.</span><span class="s1">prev</span><span class="s3">()</span>
+        <span class="s2">if </span><span class="s1">prev </span><span class="s2">is None</span><span class="s3">:</span>
+            <span class="s2">return None</span><span class="s3">, </span><span class="s2">False</span>
+        <span class="s1">cut </span><span class="s3">= </span><span class="s1">prev</span><span class="s3">.</span><span class="s1">key</span><span class="s3">()</span>
+        <span class="s1">reln</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">_ </span><span class="s3">= </span><span class="s1">name</span><span class="s3">.</span><span class="s1">fullcompare</span><span class="s3">(</span><span class="s1">cut</span><span class="s3">)</span>
+        <span class="s1">is_subdomain </span><span class="s3">= </span><span class="s1">reln </span><span class="s3">== </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">NameRelation</span><span class="s3">.</span><span class="s1">SUBDOMAIN</span>
+        <span class="s2">if </span><span class="s1">is_subdomain </span><span class="s2">or </span><span class="s1">reln </span><span class="s3">== </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">NameRelation</span><span class="s3">.</span><span class="s1">EQUAL</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">cut</span><span class="s3">, </span><span class="s1">is_subdomain</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s2">return None</span><span class="s3">, </span><span class="s2">False</span>
+
+    <span class="s2">def </span><span class="s1">is_glue</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">) </span><span class="s1">-&gt; bool</span><span class="s3">:</span>
+        <span class="s6">&quot;&quot;&quot;Is *name* glue, i.e. is it beneath a delegation?&quot;&quot;&quot;</span>
+        <span class="s1">cursor </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">cursor</span><span class="s3">()</span>
+        <span class="s1">cursor</span><span class="s3">.</span><span class="s1">seek</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s1">before</span><span class="s3">=</span><span class="s2">False</span><span class="s3">)</span>
+        <span class="s1">cut</span><span class="s3">, </span><span class="s1">is_subdomain </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">get_delegation</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">cut </span><span class="s2">is None</span><span class="s3">:</span>
+            <span class="s2">return False</span>
+        <span class="s2">return </span><span class="s1">is_subdomain</span>
+
+
+<span class="s2">class </span><span class="s1">WritableVersion</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">WritableVersion</span><span class="s3">):</span>
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">zone</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Zone</span><span class="s3">, </span><span class="s1">replacement</span><span class="s3">: </span><span class="s1">bool </span><span class="s3">= </span><span class="s2">False</span><span class="s3">):</span>
+        <span class="s1">super</span><span class="s3">().</span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">zone</span><span class="s3">, </span><span class="s2">True</span><span class="s3">)</span>
+        <span class="s2">if not </span><span class="s1">replacement</span><span class="s3">:</span>
+            <span class="s2">assert </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">zone</span><span class="s3">, </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">versioned</span><span class="s3">.</span><span class="s1">Zone</span><span class="s3">)</span>
+            <span class="s1">version </span><span class="s3">= </span><span class="s1">zone</span><span class="s3">.</span><span class="s1">_versions</span><span class="s3">[-</span><span class="s4">1</span><span class="s3">]</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">btree</span><span class="s3">.</span><span class="s1">BTreeDict</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">Node</span><span class="s3">] = </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">btree</span><span class="s3">.</span><span class="s1">BTreeDict</span><span class="s3">(</span>
+                <span class="s1">original</span><span class="s3">=</span><span class="s1">version</span><span class="s3">.</span><span class="s1">nodes  </span><span class="s0"># type: ignore</span>
+            <span class="s3">)</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations </span><span class="s3">= </span><span class="s1">Delegations</span><span class="s3">(</span><span class="s1">original</span><span class="s3">=</span><span class="s1">version</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">)  </span><span class="s0"># type: ignore</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations </span><span class="s3">= </span><span class="s1">Delegations</span><span class="s3">()</span>
+
+    <span class="s2">def </span><span class="s1">_is_origin</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">) </span><span class="s1">-&gt; bool</span><span class="s3">:</span>
+        <span class="s0"># Assumes name has already been validated (and thus adjusted to the right</span>
+        <span class="s0"># relativity too)</span>
+        <span class="s2">if </span><span class="s1">self</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">relativize</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">name </span><span class="s3">== </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">empty</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">name </span><span class="s3">== </span><span class="s1">self</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">origin</span>
+
+    <span class="s2">def </span><span class="s1">_maybe_cow_with_name</span><span class="s3">(</span>
+        <span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span>
+    <span class="s3">) </span><span class="s1">-&gt; Tuple</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">, </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">]:</span>
+        <span class="s3">(</span><span class="s1">node</span><span class="s3">, </span><span class="s1">name</span><span class="s3">) = </span><span class="s1">super</span><span class="s3">().</span><span class="s1">_maybe_cow_with_name</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s1">node </span><span class="s3">= </span><span class="s1">cast</span><span class="s3">(</span><span class="s1">Node</span><span class="s3">, </span><span class="s1">node</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_is_origin</span><span class="s3">(</span><span class="s1">name</span><span class="s3">):</span>
+            <span class="s1">node</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">|= </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">ORIGIN</span>
+        <span class="s2">elif </span><span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">.</span><span class="s1">is_glue</span><span class="s3">(</span><span class="s1">name</span><span class="s3">):</span>
+            <span class="s1">node</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">|= </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">GLUE</span>
+        <span class="s2">return </span><span class="s3">(</span><span class="s1">node</span><span class="s3">, </span><span class="s1">name</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">update_glue_flag</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">is_glue</span><span class="s3">: </span><span class="s1">bool</span><span class="s3">) </span><span class="s1">-&gt; </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s1">cursor </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">.</span><span class="s1">cursor</span><span class="s3">()  </span><span class="s0"># type: ignore</span>
+        <span class="s1">cursor</span><span class="s3">.</span><span class="s1">seek</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+        <span class="s1">updates </span><span class="s3">= []</span>
+        <span class="s2">while True</span><span class="s3">:</span>
+            <span class="s1">elt </span><span class="s3">= </span><span class="s1">cursor</span><span class="s3">.</span><span class="s1">next</span><span class="s3">()</span>
+            <span class="s2">if </span><span class="s1">elt </span><span class="s2">is None</span><span class="s3">:</span>
+                <span class="s2">break</span>
+            <span class="s1">ename </span><span class="s3">= </span><span class="s1">elt</span><span class="s3">.</span><span class="s1">key</span><span class="s3">()</span>
+            <span class="s2">if not </span><span class="s1">ename</span><span class="s3">.</span><span class="s1">is_subdomain</span><span class="s3">(</span><span class="s1">name</span><span class="s3">):</span>
+                <span class="s2">break</span>
+            <span class="s1">node </span><span class="s3">= </span><span class="s1">cast</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">, </span><span class="s1">elt</span><span class="s3">.</span><span class="s1">value</span><span class="s3">())</span>
+            <span class="s2">if </span><span class="s1">ename </span><span class="s2">not in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">changed</span><span class="s3">:</span>
+                <span class="s1">new_node </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">node_factory</span><span class="s3">()</span>
+                <span class="s1">new_node</span><span class="s3">.</span><span class="s1">id </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">id  </span><span class="s0"># type: ignore</span>
+                <span class="s1">new_node</span><span class="s3">.</span><span class="s1">rdatasets</span><span class="s3">.</span><span class="s1">extend</span><span class="s3">(</span><span class="s1">node</span><span class="s3">.</span><span class="s1">rdatasets</span><span class="s3">)</span>
+                <span class="s1">self</span><span class="s3">.</span><span class="s1">changed</span><span class="s3">.</span><span class="s1">add</span><span class="s3">(</span><span class="s1">ename</span><span class="s3">)</span>
+                <span class="s1">node </span><span class="s3">= </span><span class="s1">new_node</span>
+            <span class="s2">assert </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">node</span><span class="s3">, </span><span class="s1">Node</span><span class="s3">)</span>
+            <span class="s2">if </span><span class="s1">is_glue</span><span class="s3">:</span>
+                <span class="s1">node</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">|= </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">GLUE</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s1">node</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">&amp;= ~</span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">GLUE</span>
+            <span class="s0"># We don't update node here as any insertion could disturb the</span>
+            <span class="s0"># btree and invalidate our cursor.  We could use the cursor in a</span>
+            <span class="s0"># with block and avoid this, but it would do a lot of parking and</span>
+            <span class="s0"># unparking so the deferred update mode may still be better.</span>
+            <span class="s1">updates</span><span class="s3">.</span><span class="s1">append</span><span class="s3">((</span><span class="s1">ename</span><span class="s3">, </span><span class="s1">node</span><span class="s3">))</span>
+        <span class="s2">for </span><span class="s1">ename</span><span class="s3">, </span><span class="s1">node </span><span class="s2">in </span><span class="s1">updates</span><span class="s3">:</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">[</span><span class="s1">ename</span><span class="s3">] = </span><span class="s1">node</span>
+
+    <span class="s2">def </span><span class="s1">delete_node</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">) </span><span class="s1">-&gt; </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s1">name </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_validate_name</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s1">node </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">.</span><span class="s1">get</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">node </span><span class="s2">is not None</span><span class="s3">:</span>
+            <span class="s2">if </span><span class="s1">node</span><span class="s3">.</span><span class="s1">is_delegation</span><span class="s3">():  </span><span class="s0"># type: ignore</span>
+                <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">.</span><span class="s1">discard</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+                <span class="s1">self</span><span class="s3">.</span><span class="s1">update_glue_flag</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+            <span class="s2">del </span><span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">[</span><span class="s1">name</span><span class="s3">]</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">changed</span><span class="s3">.</span><span class="s1">add</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">put_rdataset</span><span class="s3">(</span>
+        <span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">rdataset</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdataset</span><span class="s3">.</span><span class="s1">Rdataset</span>
+    <span class="s3">) </span><span class="s1">-&gt; </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s3">(</span><span class="s1">node</span><span class="s3">, </span><span class="s1">name</span><span class="s3">) = </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_maybe_cow_with_name</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s3">(</span>
+            <span class="s1">rdataset</span><span class="s3">.</span><span class="s1">rdtype </span><span class="s3">== </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">NS </span><span class="s2">and not </span><span class="s1">node</span><span class="s3">.</span><span class="s1">is_origin_or_glue</span><span class="s3">()  </span><span class="s0"># type: ignore</span>
+        <span class="s3">):</span>
+            <span class="s1">node</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">|= </span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">DELEGATION  </span><span class="s0"># type: ignore</span>
+            <span class="s2">if </span><span class="s1">name </span><span class="s2">not in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">:</span>
+                <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">.</span><span class="s1">add</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+                <span class="s1">self</span><span class="s3">.</span><span class="s1">update_glue_flag</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s2">True</span><span class="s3">)</span>
+        <span class="s1">node</span><span class="s3">.</span><span class="s1">replace_rdataset</span><span class="s3">(</span><span class="s1">rdataset</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">delete_rdataset</span><span class="s3">(</span>
+        <span class="s1">self</span><span class="s3">,</span>
+        <span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">,</span>
+        <span class="s1">rdtype</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType</span><span class="s3">,</span>
+        <span class="s1">covers</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">RdataType</span><span class="s3">,</span>
+    <span class="s3">) </span><span class="s1">-&gt; </span><span class="s2">None</span><span class="s3">:</span>
+        <span class="s3">(</span><span class="s1">node</span><span class="s3">, </span><span class="s1">name</span><span class="s3">) = </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_maybe_cow_with_name</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">rdtype </span><span class="s3">== </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">NS </span><span class="s2">and </span><span class="s1">name </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">:  </span><span class="s0"># type: ignore</span>
+            <span class="s1">node</span><span class="s3">.</span><span class="s1">flags </span><span class="s3">&amp;= ~</span><span class="s1">NodeFlags</span><span class="s3">.</span><span class="s1">DELEGATION  </span><span class="s0"># type: ignore</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">.</span><span class="s1">discard</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)  </span><span class="s0"># type: ignore</span>
+            <span class="s1">self</span><span class="s3">.</span><span class="s1">update_glue_flag</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+        <span class="s1">node</span><span class="s3">.</span><span class="s1">delete_rdataset</span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">covers</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">len</span><span class="s3">(</span><span class="s1">node</span><span class="s3">) == </span><span class="s4">0</span><span class="s3">:</span>
+            <span class="s2">del </span><span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">[</span><span class="s1">name</span><span class="s3">]</span>
+
+
+<span class="s3">@</span><span class="s1">dataclass</span><span class="s3">(</span><span class="s1">frozen</span><span class="s3">=</span><span class="s2">True</span><span class="s3">)</span>
+<span class="s2">class </span><span class="s1">Bounds</span><span class="s3">:</span>
+    <span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span>
+    <span class="s1">left</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span>
+    <span class="s1">right</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name </span><span class="s3">| </span><span class="s2">None</span>
+    <span class="s1">closest_encloser</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span>
+    <span class="s1">is_equal</span><span class="s3">: </span><span class="s1">bool</span>
+    <span class="s1">is_delegation</span><span class="s3">: </span><span class="s1">bool</span>
+
+    <span class="s2">def </span><span class="s1">__str__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">if </span><span class="s1">self</span><span class="s3">.</span><span class="s1">is_equal</span><span class="s3">:</span>
+            <span class="s1">op </span><span class="s3">= </span><span class="s5">&quot;=&quot;</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">op </span><span class="s3">= </span><span class="s5">&quot;&lt;&quot;</span>
+        <span class="s2">if </span><span class="s1">self</span><span class="s3">.</span><span class="s1">is_delegation</span><span class="s3">:</span>
+            <span class="s1">zonecut </span><span class="s3">= </span><span class="s5">&quot; zonecut&quot;</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">zonecut </span><span class="s3">= </span><span class="s5">&quot;&quot;</span>
+        <span class="s2">return </span><span class="s3">(</span>
+            <span class="s5">f&quot;</span><span class="s2">{</span><span class="s1">self</span><span class="s3">.</span><span class="s1">left</span><span class="s2">} {</span><span class="s1">op</span><span class="s2">} {</span><span class="s1">self</span><span class="s3">.</span><span class="s1">name</span><span class="s2">} </span><span class="s5">&lt; </span><span class="s2">{</span><span class="s1">self</span><span class="s3">.</span><span class="s1">right</span><span class="s2">}{</span><span class="s1">zonecut</span><span class="s2">}</span><span class="s5">; &quot;</span>
+            <span class="s5">f&quot;</span><span class="s2">{</span><span class="s1">self</span><span class="s3">.</span><span class="s1">closest_encloser</span><span class="s2">}</span><span class="s5">&quot;</span>
+        <span class="s3">)</span>
+
+
+<span class="s3">@</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">immutable</span><span class="s3">.</span><span class="s1">immutable</span>
+<span class="s2">class </span><span class="s1">ImmutableVersion</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Version</span><span class="s3">):</span>
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">version</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Version</span><span class="s3">):</span>
+        <span class="s2">if not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">version</span><span class="s3">, </span><span class="s1">WritableVersion</span><span class="s3">):</span>
+            <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span>
+                <span class="s5">&quot;a dns.btreezone.ImmutableVersion requires a &quot;</span>
+                <span class="s5">&quot;dns.btreezone.WritableVersion&quot;</span>
+            <span class="s3">)</span>
+        <span class="s1">super</span><span class="s3">().</span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">version</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">, </span><span class="s2">True</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">id </span><span class="s3">= </span><span class="s1">version</span><span class="s3">.</span><span class="s1">id</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">origin </span><span class="s3">= </span><span class="s1">version</span><span class="s3">.</span><span class="s1">origin</span>
+        <span class="s2">for </span><span class="s1">name </span><span class="s2">in </span><span class="s1">version</span><span class="s3">.</span><span class="s1">changed</span><span class="s3">:</span>
+            <span class="s1">node </span><span class="s3">= </span><span class="s1">version</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">.</span><span class="s1">get</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+            <span class="s2">if </span><span class="s1">node</span><span class="s3">:</span>
+                <span class="s1">version</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">[</span><span class="s1">name</span><span class="s3">] = </span><span class="s1">ImmutableNode</span><span class="s3">(</span><span class="s1">node</span><span class="s3">)</span>
+        <span class="s0"># the cast below is for mypy</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">nodes </span><span class="s3">= </span><span class="s1">cast</span><span class="s3">(</span><span class="s1">MutableMapping</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">], </span><span class="s1">version</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">.</span><span class="s1">make_immutable</span><span class="s3">()  </span><span class="s0"># type: ignore</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations </span><span class="s3">= </span><span class="s1">version</span><span class="s3">.</span><span class="s1">delegations</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">.</span><span class="s1">make_immutable</span><span class="s3">()</span>
+
+    <span class="s2">def </span><span class="s1">bounds</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">name</span><span class="s3">: </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name </span><span class="s3">| </span><span class="s1">str</span><span class="s3">) </span><span class="s1">-&gt; Bounds</span><span class="s3">:</span>
+        <span class="s6">&quot;&quot;&quot;Return the 'bounds' of *name* in its zone. 
+ 
+        The bounds information is useful when making an authoritative response, as 
+        it can be used to determine whether the query name is at or beneath a delegation 
+        point.  The other data in the ``Bounds`` object is useful for making on-the-fly 
+        DNSSEC signatures. 
+ 
+        The left bound of *name* is *name* itself if it is in the zone, or the greatest 
+        predecessor which is in the zone. 
+ 
+        The right bound of *name* is the least successor of *name*, or ``None`` if 
+        no name in the zone is greater than *name*. 
+ 
+        The closest encloser of *name* is *name* itself, if *name* is in the zone; 
+        otherwise it is the name with the largest number of labels in common with 
+        *name* that is in the zone, either explicitly or by the implied existence 
+        of empty non-terminals. 
+ 
+        The bounds *is_equal* field is ``True`` if and only if *name* is equal to 
+        its left bound. 
+ 
+        The bounds *is_delegation* field is ``True`` if and only if the left bound is a 
+        delegation point. 
+        &quot;&quot;&quot;</span>
+        <span class="s2">assert </span><span class="s1">self</span><span class="s3">.</span><span class="s1">origin </span><span class="s2">is not None</span>
+        <span class="s0"># validate the origin because we may need to relativize</span>
+        <span class="s1">origin </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">_validate_name</span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">origin</span><span class="s3">)</span>
+        <span class="s1">name </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">_validate_name</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s1">cut</span><span class="s3">, </span><span class="s1">_ </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">delegations</span><span class="s3">.</span><span class="s1">get_delegation</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">cut </span><span class="s2">is not None</span><span class="s3">:</span>
+            <span class="s1">target </span><span class="s3">= </span><span class="s1">cut</span>
+            <span class="s1">is_delegation </span><span class="s3">= </span><span class="s2">True</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">target </span><span class="s3">= </span><span class="s1">name</span>
+            <span class="s1">is_delegation </span><span class="s3">= </span><span class="s2">False</span>
+        <span class="s1">c </span><span class="s3">= </span><span class="s1">cast</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">btree</span><span class="s3">.</span><span class="s1">BTreeDict</span><span class="s3">, </span><span class="s1">self</span><span class="s3">.</span><span class="s1">nodes</span><span class="s3">).</span><span class="s1">cursor</span><span class="s3">()</span>
+        <span class="s1">c</span><span class="s3">.</span><span class="s1">seek</span><span class="s3">(</span><span class="s1">target</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+        <span class="s1">left </span><span class="s3">= </span><span class="s1">c</span><span class="s3">.</span><span class="s1">prev</span><span class="s3">()</span>
+        <span class="s2">assert </span><span class="s1">left </span><span class="s2">is not None</span>
+        <span class="s1">c</span><span class="s3">.</span><span class="s1">next</span><span class="s3">()  </span><span class="s0"># skip over left</span>
+        <span class="s2">while True</span><span class="s3">:</span>
+            <span class="s1">right </span><span class="s3">= </span><span class="s1">c</span><span class="s3">.</span><span class="s1">next</span><span class="s3">()</span>
+            <span class="s2">if </span><span class="s1">right </span><span class="s2">is None or not </span><span class="s1">right</span><span class="s3">.</span><span class="s1">value</span><span class="s3">().</span><span class="s1">is_glue</span><span class="s3">():</span>
+                <span class="s2">break</span>
+        <span class="s1">left_comparison </span><span class="s3">= </span><span class="s1">left</span><span class="s3">.</span><span class="s1">key</span><span class="s3">().</span><span class="s1">fullcompare</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">right </span><span class="s2">is not None</span><span class="s3">:</span>
+            <span class="s1">right_key </span><span class="s3">= </span><span class="s1">right</span><span class="s3">.</span><span class="s1">key</span><span class="s3">()</span>
+            <span class="s1">right_comparison </span><span class="s3">= </span><span class="s1">right_key</span><span class="s3">.</span><span class="s1">fullcompare</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">right_comparison </span><span class="s3">= (</span>
+                <span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">NAMERELN_COMMONANCESTOR</span><span class="s3">,</span>
+                <span class="s3">-</span><span class="s4">1</span><span class="s3">,</span>
+                <span class="s1">len</span><span class="s3">(</span><span class="s1">origin</span><span class="s3">),</span>
+            <span class="s3">)</span>
+            <span class="s1">right_key </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s1">closest_encloser </span><span class="s3">= </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">(</span>
+            <span class="s1">name</span><span class="s3">[-</span><span class="s1">max</span><span class="s3">(</span><span class="s1">left_comparison</span><span class="s3">[</span><span class="s4">2</span><span class="s3">], </span><span class="s1">right_comparison</span><span class="s3">[</span><span class="s4">2</span><span class="s3">]) :]</span>
+        <span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">Bounds</span><span class="s3">(</span>
+            <span class="s1">name</span><span class="s3">,</span>
+            <span class="s1">left</span><span class="s3">.</span><span class="s1">key</span><span class="s3">(),</span>
+            <span class="s1">right_key</span><span class="s3">,</span>
+            <span class="s1">closest_encloser</span><span class="s3">,</span>
+            <span class="s1">left_comparison</span><span class="s3">[</span><span class="s4">0</span><span class="s3">] == </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">NameRelation</span><span class="s3">.</span><span class="s1">EQUAL</span><span class="s3">,</span>
+            <span class="s1">is_delegation</span><span class="s3">,</span>
+        <span class="s3">)</span>
+
+
+<span class="s2">class </span><span class="s1">Zone</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">versioned</span><span class="s3">.</span><span class="s1">Zone</span><span class="s3">):</span>
+    <span class="s1">node_factory</span><span class="s3">: </span><span class="s1">Callable</span><span class="s3">[[], </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">] = </span><span class="s1">Node</span>
+    <span class="s1">map_factory</span><span class="s3">: </span><span class="s1">Callable</span><span class="s3">[[], </span><span class="s1">MutableMapping</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">]] = </span><span class="s1">cast</span><span class="s3">(</span>
+        <span class="s1">Callable</span><span class="s3">[[], </span><span class="s1">MutableMapping</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">node</span><span class="s3">.</span><span class="s1">Node</span><span class="s3">]],</span>
+        <span class="s1">dns</span><span class="s3">.</span><span class="s1">btree</span><span class="s3">.</span><span class="s1">BTreeDict</span><span class="s3">[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">name</span><span class="s3">.</span><span class="s1">Name</span><span class="s3">, </span><span class="s1">Node</span><span class="s3">],</span>
+    <span class="s3">)</span>
+    <span class="s1">writable_version_factory</span><span class="s3">: (</span>
+        <span class="s1">Callable</span><span class="s3">[[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Zone</span><span class="s3">, </span><span class="s1">bool</span><span class="s3">], </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Version</span><span class="s3">] | </span><span class="s2">None</span>
+    <span class="s3">) = </span><span class="s1">WritableVersion</span>
+    <span class="s1">immutable_version_factory</span><span class="s3">: </span><span class="s1">Callable</span><span class="s3">[[</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Version</span><span class="s3">], </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">zone</span><span class="s3">.</span><span class="s1">Version</span><span class="s3">] | </span><span class="s2">None </span><span class="s3">= (</span>
+        <span class="s1">ImmutableVersion</span>
+    <span class="s3">)</span>
+</pre>
+</body>
+</html>

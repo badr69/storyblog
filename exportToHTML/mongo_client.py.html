@@ -1,0 +1,1719 @@
+<html>
+<head>
+<title>mongo_client.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+mongo_client.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for connecting to MongoDB. 
+ 
+.. seealso:: :doc:`/examples/high_availability` for examples of connecting 
+   to replica sets or sets of mongos servers. 
+ 
+To get a :class:`~pymongo.database.Database` instance from a 
+:class:`MongoClient` use either dictionary-style or attribute-style 
+access: 
+ 
+.. doctest:: 
+ 
+  &gt;&gt;&gt; from pymongo import MongoClient 
+  &gt;&gt;&gt; c = MongoClient() 
+  &gt;&gt;&gt; c.test_database 
+  Database(MongoClient(host=['localhost:27017'], document_class=dict, tz_aware=False, connect=True), u'test_database') 
+  &gt;&gt;&gt; c['test-database'] 
+  Database(MongoClient(host=['localhost:27017'], document_class=dict, tz_aware=False, connect=True), u'test-database') 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">contextlib</span>
+<span class="s3">import </span><span class="s1">datetime</span>
+<span class="s3">import </span><span class="s1">threading</span>
+<span class="s3">import </span><span class="s1">warnings</span>
+<span class="s3">import </span><span class="s1">weakref</span>
+
+<span class="s3">from </span><span class="s1">collections </span><span class="s3">import </span><span class="s1">defaultdict</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s3">import </span><span class="s1">DEFAULT_CODEC_OPTIONS</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s4">(</span><span class="s1">integer_types</span><span class="s4">,</span>
+                            <span class="s1">string_type</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+<span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s4">(</span><span class="s1">common</span><span class="s4">,</span>
+                     <span class="s1">database</span><span class="s4">,</span>
+                     <span class="s1">helpers</span><span class="s4">,</span>
+                     <span class="s1">message</span><span class="s4">,</span>
+                     <span class="s1">periodic_executor</span><span class="s4">,</span>
+                     <span class="s1">uri_parser</span><span class="s4">,</span>
+                     <span class="s1">client_session</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">client_options </span><span class="s3">import </span><span class="s1">ClientOptions</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">command_cursor </span><span class="s3">import </span><span class="s1">CommandCursor</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">cursor_manager </span><span class="s3">import </span><span class="s1">CursorManager</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">AutoReconnect</span><span class="s4">,</span>
+                            <span class="s1">ConfigurationError</span><span class="s4">,</span>
+                            <span class="s1">ConnectionFailure</span><span class="s4">,</span>
+                            <span class="s1">InvalidOperation</span><span class="s4">,</span>
+                            <span class="s1">NetworkTimeout</span><span class="s4">,</span>
+                            <span class="s1">NotMasterError</span><span class="s4">,</span>
+                            <span class="s1">OperationFailure</span><span class="s4">,</span>
+                            <span class="s1">PyMongoError</span><span class="s4">,</span>
+                            <span class="s1">ServerSelectionTimeoutError</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s1">ReadPreference</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_selectors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">writable_preferred_server_selector</span><span class="s4">,</span>
+                                      <span class="s1">writable_server_selector</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_type </span><span class="s3">import </span><span class="s1">SERVER_TYPE</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">topology </span><span class="s3">import </span><span class="s1">Topology</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">topology_description </span><span class="s3">import </span><span class="s1">TOPOLOGY_TYPE</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">settings </span><span class="s3">import </span><span class="s1">TopologySettings</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">write_concern </span><span class="s3">import </span><span class="s1">WriteConcern</span>
+
+
+<span class="s3">class </span><span class="s1">MongoClient</span><span class="s4">(</span><span class="s1">common</span><span class="s4">.</span><span class="s1">BaseObject</span><span class="s4">):</span>
+    <span class="s1">HOST </span><span class="s4">= </span><span class="s5">&quot;localhost&quot;</span>
+    <span class="s1">PORT </span><span class="s4">= </span><span class="s6">27017</span>
+    <span class="s0"># Define order to retrieve options from ClientOptions for __repr__.</span>
+    <span class="s0"># No host/port; these are retrieved from TopologySettings.</span>
+    <span class="s1">_constructor_args </span><span class="s4">= (</span><span class="s5">'document_class'</span><span class="s4">, </span><span class="s5">'tz_aware'</span><span class="s4">, </span><span class="s5">'connect'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">,</span>
+            <span class="s1">host</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+            <span class="s1">port</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+            <span class="s1">document_class</span><span class="s4">=</span><span class="s1">dict</span><span class="s4">,</span>
+            <span class="s1">tz_aware</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+            <span class="s1">connect</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+            <span class="s4">**</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Client for a MongoDB instance, a replica set, or a set of mongoses. 
+ 
+        The client object is thread-safe and has connection-pooling built in. 
+        If an operation fails because of a network error, 
+        :class:`~pymongo.errors.ConnectionFailure` is raised and the client 
+        reconnects in the background. Application code should handle this 
+        exception (recognizing that the operation failed) and then continue to 
+        execute. 
+ 
+        The `host` parameter can be a full `mongodb URI 
+        &lt;http://dochub.mongodb.org/core/connections&gt;`_, in addition to 
+        a simple hostname. It can also be a list of hostnames or 
+        URIs. Any port specified in the host string(s) will override 
+        the `port` parameter. If multiple mongodb URIs containing 
+        database or auth information are passed, the last database, 
+        username, and password present will be used.  For username and 
+        passwords reserved characters like ':', '/', '+' and '@' must be 
+        percent encoded following RFC 2396:: 
+ 
+            try: 
+                # Python 3.x 
+                from urllib.parse import quote_plus 
+            except ImportError: 
+                # Python 2.x 
+                from urllib import quote_plus 
+ 
+            uri = &quot;mongodb://%s:%s@%s&quot; % ( 
+                quote_plus(user), quote_plus(password), host) 
+            client = MongoClient(uri) 
+ 
+        Unix domain sockets are also supported. The socket path must be percent 
+        encoded in the URI:: 
+ 
+            uri = &quot;mongodb://%s:%s@%s&quot; % ( 
+                quote_plus(user), quote_plus(password), quote_plus(socket_path)) 
+            client = MongoClient(uri) 
+ 
+        But not when passed as a simple hostname:: 
+ 
+            client = MongoClient('/tmp/mongodb-27017.sock') 
+ 
+        Starting with version 3.6, PyMongo supports mongodb+srv:// URIs. The 
+        URI must include one, and only one, hostname. The hostname will be 
+        resolved to one or more DNS `SRV records 
+        &lt;https://en.wikipedia.org/wiki/SRV_record&gt;`_ which will be used 
+        as the seed list for connecting to the MongoDB deployment. When using 
+        SRV URIs, the `authSource` and `replicaSet` configuration options can 
+        be specified using `TXT records 
+        &lt;https://en.wikipedia.org/wiki/TXT_record&gt;`_. See the 
+        `Initial DNS Seedlist Discovery spec 
+        &lt;https://github.com/mongodb/specifications/blob/master/source/ 
+        initial-dns-seedlist-discovery/initial-dns-seedlist-discovery.rst&gt;`_ 
+        for more details. Note that the use of SRV URIs implicitly enables 
+        TLS support. Pass ssl=false in the URI to override. 
+ 
+        .. note:: MongoClient creation will block waiting for answers from 
+          DNS when mongodb+srv:// URIs are used. 
+ 
+        .. note:: Starting with version 3.0 the :class:`MongoClient` 
+          constructor no longer blocks while connecting to the server or 
+          servers, and it no longer raises 
+          :class:`~pymongo.errors.ConnectionFailure` if they are 
+          unavailable, nor :class:`~pymongo.errors.ConfigurationError` 
+          if the user's credentials are wrong. Instead, the constructor 
+          returns immediately and launches the connection process on 
+          background threads. You can check if the server is available 
+          like this:: 
+ 
+            from pymongo.errors import ConnectionFailure 
+            client = MongoClient() 
+            try: 
+                # The ismaster command is cheap and does not require auth. 
+                client.admin.command('ismaster') 
+            except ConnectionFailure: 
+                print(&quot;Server not available&quot;) 
+ 
+        .. warning:: When using PyMongo in a multiprocessing context, please 
+          read :ref:`multiprocessing` first. 
+ 
+        :Parameters: 
+          - `host` (optional): hostname or IP address or Unix domain socket 
+            path of a single mongod or mongos instance to connect to, or a 
+            mongodb URI, or a list of hostnames / mongodb URIs. If `host` is 
+            an IPv6 literal it must be enclosed in '[' and ']' characters 
+            following the RFC2732 URL syntax (e.g. '[::1]' for localhost). 
+            Multihomed and round robin DNS addresses are **not** supported. 
+          - `port` (optional): port number on which to connect 
+          - `document_class` (optional): default class to use for 
+            documents returned from queries on this client 
+          - `tz_aware` (optional): if ``True``, 
+            :class:`~datetime.datetime` instances returned as values 
+            in a document by this :class:`MongoClient` will be timezone 
+            aware (otherwise they will be naive) 
+          - `connect` (optional): if ``True`` (the default), immediately 
+            begin connecting to MongoDB in the background. Otherwise connect 
+            on the first operation. 
+ 
+          | **Other optional parameters can be passed as keyword arguments:** 
+ 
+          - `maxPoolSize` (optional): The maximum allowable number of 
+            concurrent connections to each connected server. Requests to a 
+            server will block if there are `maxPoolSize` outstanding 
+            connections to the requested server. Defaults to 100. Cannot be 0. 
+          - `minPoolSize` (optional): The minimum required number of concurrent 
+            connections that the pool will maintain to each connected server. 
+            Default is 0. 
+          - `maxIdleTimeMS` (optional): The maximum number of milliseconds that 
+            a connection can remain idle in the pool before being removed and 
+            replaced. Defaults to `None` (no limit). 
+          - `socketTimeoutMS`: (integer or None) Controls how long (in 
+            milliseconds) the driver will wait for a response after sending an 
+            ordinary (non-monitoring) database operation before concluding that 
+            a network error has occurred. Defaults to ``None`` (no timeout). 
+          - `connectTimeoutMS`: (integer or None) Controls how long (in 
+            milliseconds) the driver will wait during server monitoring when 
+            connecting a new socket to a server before concluding the server 
+            is unavailable. Defaults to ``20000`` (20 seconds). 
+          - `serverSelectionTimeoutMS`: (integer) Controls how long (in 
+            milliseconds) the driver will wait to find an available, 
+            appropriate server to carry out a database operation; while it is 
+            waiting, multiple server monitoring operations may be carried out, 
+            each controlled by `connectTimeoutMS`. Defaults to ``30000`` (30 
+            seconds). 
+          - `waitQueueTimeoutMS`: (integer or None) How long (in milliseconds) 
+            a thread will wait for a socket from the pool if the pool has no 
+            free sockets. Defaults to ``None`` (no timeout). 
+          - `waitQueueMultiple`: (integer or None) Multiplied by maxPoolSize 
+            to give the number of threads allowed to wait for a socket at one 
+            time. Defaults to ``None`` (no limit). 
+          - `heartbeatFrequencyMS`: (optional) The number of milliseconds 
+            between periodic server checks, or None to accept the default 
+            frequency of 10 seconds. 
+          - `appname`: (string or None) The name of the application that 
+            created this MongoClient instance. MongoDB 3.4 and newer will 
+            print this value in the server log upon establishing each 
+            connection. It is also recorded in the slow query log and 
+            profile collections. 
+          - `event_listeners`: a list or tuple of event listeners. See 
+            :mod:`~pymongo.monitoring` for details. 
+          - `retryWrites`: (boolean) Whether supported write operations 
+            executed within this MongoClient will be retried once after a 
+            network error on MongoDB 3.6+. Defaults to ``False``. 
+            The supported write operations are: 
+ 
+              - :meth:`~pymongo.collection.Collection.bulk_write`, as long as 
+                :class:`~pymongo.operations.UpdateMany` or 
+                :class:`~pymongo.operations.DeleteMany` are not included. 
+              - :meth:`~pymongo.collection.Collection.delete_one` 
+              - :meth:`~pymongo.collection.Collection.insert_one` 
+              - :meth:`~pymongo.collection.Collection.insert_many` 
+              - :meth:`~pymongo.collection.Collection.replace_one` 
+              - :meth:`~pymongo.collection.Collection.update_one` 
+              - :meth:`~pymongo.collection.Collection.find_one_and_delete` 
+              - :meth:`~pymongo.collection.Collection.find_one_and_replace` 
+              - :meth:`~pymongo.collection.Collection.find_one_and_update` 
+ 
+            Unsupported write operations include, but are not limited to, 
+            :meth:`~pymongo.collection.Collection.aggregate` using the ``$out`` 
+            pipeline operator and any operation with an unacknowledged write 
+            concern (e.g. {w: 0})). See 
+            https://github.com/mongodb/specifications/blob/master/source/retryable-writes/retryable-writes.rst 
+          - `socketKeepAlive`: (boolean) **DEPRECATED** Whether to send 
+            periodic keep-alive packets on connected sockets. Defaults to 
+            ``True``. Disabling it is not recommended, see 
+            https://docs.mongodb.com/manual/faq/diagnostics/#does-tcp-keepalive-time-affect-mongodb-deployments&quot;, 
+ 
+          | **Write Concern options:** 
+          | (Only set if passed. No default values.) 
+ 
+          - `w`: (integer or string) If this is a replica set, write operations 
+            will block until they have been replicated to the specified number 
+            or tagged set of servers. `w=&lt;int&gt;` always includes the replica set 
+            primary (e.g. w=3 means write to the primary and wait until 
+            replicated to **two** secondaries). Passing w=0 **disables write 
+            acknowledgement** and all other write concern options. 
+          - `wtimeout`: (integer) Used in conjunction with `w`. Specify a value 
+            in milliseconds to control how long to wait for write propagation 
+            to complete. If replication does not complete in the given 
+            timeframe, a timeout exception is raised. 
+          - `j`: If ``True`` block until write operations have been committed 
+            to the journal. Cannot be used in combination with `fsync`. Prior 
+            to MongoDB 2.6 this option was ignored if the server was running 
+            without journaling. Starting with MongoDB 2.6 write operations will 
+            fail with an exception if this option is used when the server is 
+            running without journaling. 
+          - `fsync`: If ``True`` and the server is running without journaling, 
+            blocks until the server has synced all data files to disk. If the 
+            server is running with journaling, this acts the same as the `j` 
+            option, blocking until write operations have been committed to the 
+            journal. Cannot be used in combination with `j`. 
+ 
+          | **Replica set keyword arguments for connecting with a replica set 
+            - either directly or via a mongos:** 
+ 
+          - `replicaSet`: (string or None) The name of the replica set to 
+            connect to. The driver will verify that all servers it connects to 
+            match this name. Implies that the hosts specified are a seed list 
+            and the driver should attempt to find all members of the set. 
+            Defaults to ``None``. 
+ 
+          | **Read Preference:** 
+ 
+          - `readPreference`: The replica set read preference for this client. 
+            One of ``primary``, ``primaryPreferred``, ``secondary``, 
+            ``secondaryPreferred``, or ``nearest``. Defaults to ``primary``. 
+          - `readPreferenceTags`: Specifies a tag set as a comma-separated list 
+            of colon-separated key-value pairs. For example ``dc:ny,rack:1``. 
+            Defaults to ``None``. 
+          - `maxStalenessSeconds`: (integer) The maximum estimated 
+            length of time a replica set secondary can fall behind the primary 
+            in replication before it will no longer be selected for operations. 
+            Defaults to ``-1``, meaning no maximum. If maxStalenessSeconds 
+            is set, it must be a positive integer greater than or equal to 
+            90 seconds. 
+ 
+          | **Authentication:** 
+ 
+          - `username`: A string. 
+          - `password`: A string. 
+ 
+            Although username and password must be percent-escaped in a MongoDB 
+            URI, they must not be percent-escaped when passed as parameters. In 
+            this example, both the space and slash special characters are passed 
+            as-is:: 
+ 
+              MongoClient(username=&quot;user name&quot;, password=&quot;pass/word&quot;) 
+ 
+          - `authSource`: The database to authenticate on. Defaults to the 
+            database specified in the URI, if provided, or to &quot;admin&quot;. 
+          - `authMechanism`: See :data:`~pymongo.auth.MECHANISMS` for options. 
+            By default, use SCRAM-SHA-1 with MongoDB 3.0 and later, MONGODB-CR 
+            (MongoDB Challenge Response protocol) for older servers. 
+          - `authMechanismProperties`: Used to specify authentication mechanism 
+            specific options. To specify the service name for GSSAPI 
+            authentication pass authMechanismProperties='SERVICE_NAME:&lt;service 
+            name&gt;' 
+ 
+          .. seealso:: :doc:`/examples/authentication` 
+ 
+          | **SSL configuration:** 
+ 
+          - `ssl`: If ``True``, create the connection to the server using SSL. 
+            Defaults to ``False``. 
+          - `ssl_certfile`: The certificate file used to identify the local 
+            connection against mongod. Implies ``ssl=True``. Defaults to 
+            ``None``. 
+          - `ssl_keyfile`: The private keyfile used to identify the local 
+            connection against mongod.  If included with the ``certfile`` then 
+            only the ``ssl_certfile`` is needed.  Implies ``ssl=True``. 
+            Defaults to ``None``. 
+          - `ssl_pem_passphrase`: The password or passphrase for decrypting 
+            the private key in ``ssl_certfile`` or ``ssl_keyfile``. Only 
+            necessary if the private key is encrypted. Only supported by python 
+            2.7.9+ (pypy 2.5.1+) and 3.3+. Defaults to ``None``. 
+          - `ssl_cert_reqs`: Specifies whether a certificate is required from 
+            the other side of the connection, and whether it will be validated 
+            if provided. It must be one of the three values ``ssl.CERT_NONE`` 
+            (certificates ignored), ``ssl.CERT_REQUIRED`` (certificates 
+            required and validated), or ``ssl.CERT_OPTIONAL`` (the same as 
+            CERT_REQUIRED, unless the server was configured to use anonymous 
+            ciphers). If the value of this parameter is not ``ssl.CERT_NONE`` 
+            and a value is not provided for ``ssl_ca_certs`` PyMongo will 
+            attempt to load system provided CA certificates. If the python 
+            version in use does not support loading system CA certificates 
+            then the ``ssl_ca_certs`` parameter must point to a file of CA 
+            certificates. Implies ``ssl=True``. Defaults to 
+            ``ssl.CERT_REQUIRED`` if not provided and ``ssl=True``. 
+          - `ssl_ca_certs`: The ca_certs file contains a set of concatenated 
+            &quot;certification authority&quot; certificates, which are used to validate 
+            certificates passed from the other end of the connection. 
+            Implies ``ssl=True``. Defaults to ``None``. 
+          - `ssl_crlfile`: The path to a PEM or DER formatted certificate 
+            revocation list. Only supported by python 2.7.9+ (pypy 2.5.1+) 
+            and 3.4+. Defaults to ``None``. 
+          - `ssl_match_hostname`: If ``True`` (the default), and 
+            `ssl_cert_reqs` is not ``ssl.CERT_NONE``, enables hostname 
+            verification using the :func:`~ssl.match_hostname` function from 
+            python's :mod:`~ssl` module. Think very carefully before setting 
+            this to ``False`` as that could make your application vulnerable to 
+            man-in-the-middle attacks. 
+ 
+          | **Read Concern options:** 
+          | (If not set explicitly, this will use the server default) 
+ 
+          - `readConcernLevel`: (string) The read concern level specifies the 
+            level of isolation for read operations.  For example, a read 
+            operation using a read concern level of ``majority`` will only 
+            return data that has been written to a majority of nodes. If the 
+            level is left unspecified, the server default will be used. 
+ 
+        .. mongodoc:: connections 
+ 
+        .. versionchanged:: 3.6 
+           Added support for mongodb+srv:// URIs. 
+           Added the ``retryWrites`` keyword argument and URI option. 
+ 
+        .. versionchanged:: 3.5 
+           Add ``username`` and ``password`` options. Document the 
+           ``authSource``, ``authMechanism``, and ``authMechanismProperties `` 
+           options. 
+           Deprecated the `socketKeepAlive` keyword argument and URI option. 
+           `socketKeepAlive` now defaults to ``True``. 
+ 
+        .. versionchanged:: 3.0 
+           :class:`~pymongo.mongo_client.MongoClient` is now the one and only 
+           client class for a standalone server, mongos, or replica set. 
+           It includes the functionality that had been split into 
+           :class:`~pymongo.mongo_client.MongoReplicaSetClient`: it can connect 
+           to a replica set, discover all its members, and monitor the set for 
+           stepdowns, elections, and reconfigs. 
+ 
+           The :class:`~pymongo.mongo_client.MongoClient` constructor no 
+           longer blocks while connecting to the server or servers, and it no 
+           longer raises :class:`~pymongo.errors.ConnectionFailure` if they 
+           are unavailable, nor :class:`~pymongo.errors.ConfigurationError` 
+           if the user's credentials are wrong. Instead, the constructor 
+           returns immediately and launches the connection process on 
+           background threads. 
+ 
+           Therefore the ``alive`` method is removed since it no longer 
+           provides meaningful information; even if the client is disconnected, 
+           it may discover a server in time to fulfill the next operation. 
+ 
+           In PyMongo 2.x, :class:`~pymongo.MongoClient` accepted a list of 
+           standalone MongoDB servers and used the first it could connect to:: 
+ 
+               MongoClient(['host1.com:27017', 'host2.com:27017']) 
+ 
+           A list of multiple standalones is no longer supported; if multiple 
+           servers are listed they must be members of the same replica set, or 
+           mongoses in the same sharded cluster. 
+ 
+           The behavior for a list of mongoses is changed from &quot;high 
+           availability&quot; to &quot;load balancing&quot;. Before, the client connected to 
+           the lowest-latency mongos in the list, and used it until a network 
+           error prompted it to re-evaluate all mongoses' latencies and 
+           reconnect to one of them. In PyMongo 3, the client monitors its 
+           network latency to all the mongoses continuously, and distributes 
+           operations evenly among those with the lowest latency. See 
+           :ref:`mongos-load-balancing` for more information. 
+ 
+           The ``connect`` option is added. 
+ 
+           The ``start_request``, ``in_request``, and ``end_request`` methods 
+           are removed, as well as the ``auto_start_request`` option. 
+ 
+           The ``copy_database`` method is removed, see the 
+           :doc:`copy_database examples &lt;/examples/copydb&gt;` for alternatives. 
+ 
+           The :meth:`MongoClient.disconnect` method is removed; it was a 
+           synonym for :meth:`~pymongo.MongoClient.close`. 
+ 
+           :class:`~pymongo.mongo_client.MongoClient` no longer returns an 
+           instance of :class:`~pymongo.database.Database` for attribute names 
+           with leading underscores. You must use dict-style lookups instead:: 
+ 
+               client['__my_database__'] 
+ 
+           Not:: 
+ 
+               client.__my_database__ 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">host </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">host </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">HOST</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">host</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s1">host </span><span class="s4">= [</span><span class="s1">host</span><span class="s4">]</span>
+        <span class="s3">if </span><span class="s1">port </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">port </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">PORT</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">port</span><span class="s4">, </span><span class="s1">int</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;port must be an instance of int&quot;</span><span class="s4">)</span>
+
+        <span class="s1">seeds </span><span class="s4">= </span><span class="s1">set</span><span class="s4">()</span>
+        <span class="s1">username </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">password </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">dbase </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">opts </span><span class="s4">= {}</span>
+        <span class="s3">for </span><span class="s1">entity </span><span class="s3">in </span><span class="s1">host</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s5">&quot;://&quot; </span><span class="s3">in </span><span class="s1">entity</span><span class="s4">:</span>
+                <span class="s1">res </span><span class="s4">= </span><span class="s1">uri_parser</span><span class="s4">.</span><span class="s1">parse_uri</span><span class="s4">(</span><span class="s1">entity</span><span class="s4">, </span><span class="s1">port</span><span class="s4">, </span><span class="s1">warn</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)</span>
+                <span class="s1">seeds</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;nodelist&quot;</span><span class="s4">])</span>
+                <span class="s1">username </span><span class="s4">= </span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;username&quot;</span><span class="s4">] </span><span class="s3">or </span><span class="s1">username</span>
+                <span class="s1">password </span><span class="s4">= </span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;password&quot;</span><span class="s4">] </span><span class="s3">or </span><span class="s1">password</span>
+                <span class="s1">dbase </span><span class="s4">= </span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;database&quot;</span><span class="s4">] </span><span class="s3">or </span><span class="s1">dbase</span>
+                <span class="s1">opts </span><span class="s4">= </span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;options&quot;</span><span class="s4">]</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">seeds</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">uri_parser</span><span class="s4">.</span><span class="s1">split_hosts</span><span class="s4">(</span><span class="s1">entity</span><span class="s4">, </span><span class="s1">port</span><span class="s4">))</span>
+        <span class="s3">if not </span><span class="s1">seeds</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">&quot;need to specify at least one host&quot;</span><span class="s4">)</span>
+
+        <span class="s0"># _pool_class, _monitor_class, and _condition_class are for deep</span>
+        <span class="s0"># customization of PyMongo, e.g. Motor.</span>
+        <span class="s1">pool_class </span><span class="s4">= </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s5">'_pool_class'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+        <span class="s1">monitor_class </span><span class="s4">= </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s5">'_monitor_class'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+        <span class="s1">condition_class </span><span class="s4">= </span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s5">'_condition_class'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+        <span class="s1">keyword_opts </span><span class="s4">= </span><span class="s1">kwargs</span>
+        <span class="s1">keyword_opts</span><span class="s4">[</span><span class="s5">'document_class'</span><span class="s4">] = </span><span class="s1">document_class</span>
+        <span class="s3">if </span><span class="s1">tz_aware </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">tz_aware </span><span class="s4">= </span><span class="s1">opts</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'tz_aware'</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">connect </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s1">connect </span><span class="s4">= </span><span class="s1">opts</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'connect'</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+        <span class="s1">keyword_opts</span><span class="s4">[</span><span class="s5">'tz_aware'</span><span class="s4">] = </span><span class="s1">tz_aware</span>
+        <span class="s1">keyword_opts</span><span class="s4">[</span><span class="s5">'connect'</span><span class="s4">] = </span><span class="s1">connect</span>
+        <span class="s0"># Validate all keyword options.</span>
+        <span class="s1">keyword_opts </span><span class="s4">= </span><span class="s1">dict</span><span class="s4">(</span><span class="s1">common</span><span class="s4">.</span><span class="s1">validate</span><span class="s4">(</span><span class="s1">k</span><span class="s4">, </span><span class="s1">v</span><span class="s4">)</span>
+                            <span class="s3">for </span><span class="s1">k</span><span class="s4">, </span><span class="s1">v </span><span class="s3">in </span><span class="s1">keyword_opts</span><span class="s4">.</span><span class="s1">items</span><span class="s4">())</span>
+        <span class="s1">opts</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">keyword_opts</span><span class="s4">)</span>
+        <span class="s0"># Username and password passed as kwargs override user info in URI.</span>
+        <span class="s1">username </span><span class="s4">= </span><span class="s1">opts</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;username&quot;</span><span class="s4">, </span><span class="s1">username</span><span class="s4">)</span>
+        <span class="s1">password </span><span class="s4">= </span><span class="s1">opts</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;password&quot;</span><span class="s4">, </span><span class="s1">password</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s5">'socketkeepalive' </span><span class="s3">in </span><span class="s1">opts</span><span class="s4">:</span>
+            <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span>
+                <span class="s5">&quot;The socketKeepAlive option is deprecated. It now&quot;</span>
+                <span class="s5">&quot;defaults to true and disabling it is not recommended, see &quot;</span>
+                <span class="s5">&quot;https://docs.mongodb.com/manual/faq/diagnostics/&quot;</span>
+                <span class="s5">&quot;#does-tcp-keepalive-time-affect-mongodb-deployments&quot;</span><span class="s4">,</span>
+                <span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__options </span><span class="s4">= </span><span class="s1">options </span><span class="s4">= </span><span class="s1">ClientOptions</span><span class="s4">(</span>
+            <span class="s1">username</span><span class="s4">, </span><span class="s1">password</span><span class="s4">, </span><span class="s1">dbase</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__default_database_name </span><span class="s4">= </span><span class="s1">dbase</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__lock </span><span class="s4">= </span><span class="s1">threading</span><span class="s4">.</span><span class="s1">Lock</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__cursor_manager </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__kill_cursors_queue </span><span class="s4">= []</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_event_listeners </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">pool_options</span><span class="s4">.</span><span class="s1">event_listeners</span>
+
+        <span class="s0"># Cache of existing indexes used by ensure_index ops.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache </span><span class="s4">= {}</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache_lock </span><span class="s4">= </span><span class="s1">threading</span><span class="s4">.</span><span class="s1">Lock</span><span class="s4">()</span>
+
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">MongoClient</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">options</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">,</span>
+                                          <span class="s1">options</span><span class="s4">.</span><span class="s1">read_preference</span><span class="s4">,</span>
+                                          <span class="s1">options</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">,</span>
+                                          <span class="s1">options</span><span class="s4">.</span><span class="s1">read_concern</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials </span><span class="s4">= {}</span>
+        <span class="s1">creds </span><span class="s4">= </span><span class="s1">options</span><span class="s4">.</span><span class="s1">credentials</span>
+        <span class="s3">if </span><span class="s1">creds</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_cache_credentials</span><span class="s4">(</span><span class="s1">creds</span><span class="s4">.</span><span class="s1">source</span><span class="s4">, </span><span class="s1">creds</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings </span><span class="s4">= </span><span class="s1">TopologySettings</span><span class="s4">(</span>
+            <span class="s1">seeds</span><span class="s4">=</span><span class="s1">seeds</span><span class="s4">,</span>
+            <span class="s1">replica_set_name</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">replica_set_name</span><span class="s4">,</span>
+            <span class="s1">pool_class</span><span class="s4">=</span><span class="s1">pool_class</span><span class="s4">,</span>
+            <span class="s1">pool_options</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">pool_options</span><span class="s4">,</span>
+            <span class="s1">monitor_class</span><span class="s4">=</span><span class="s1">monitor_class</span><span class="s4">,</span>
+            <span class="s1">condition_class</span><span class="s4">=</span><span class="s1">condition_class</span><span class="s4">,</span>
+            <span class="s1">local_threshold_ms</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">local_threshold_ms</span><span class="s4">,</span>
+            <span class="s1">server_selection_timeout</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">server_selection_timeout</span><span class="s4">,</span>
+            <span class="s1">heartbeat_frequency</span><span class="s4">=</span><span class="s1">options</span><span class="s4">.</span><span class="s1">heartbeat_frequency</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology </span><span class="s4">= </span><span class="s1">Topology</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">connect</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">open</span><span class="s4">()</span>
+
+        <span class="s3">def </span><span class="s1">target</span><span class="s4">():</span>
+            <span class="s1">client </span><span class="s4">= </span><span class="s1">self_ref</span><span class="s4">()</span>
+            <span class="s3">if </span><span class="s1">client </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s3">return False  </span><span class="s0"># Stop the executor.</span>
+            <span class="s1">MongoClient</span><span class="s4">.</span><span class="s1">_process_periodic_tasks</span><span class="s4">(</span><span class="s1">client</span><span class="s4">)</span>
+            <span class="s3">return True</span>
+
+        <span class="s1">executor </span><span class="s4">= </span><span class="s1">periodic_executor</span><span class="s4">.</span><span class="s1">PeriodicExecutor</span><span class="s4">(</span>
+            <span class="s1">interval</span><span class="s4">=</span><span class="s1">common</span><span class="s4">.</span><span class="s1">KILL_CURSOR_FREQUENCY</span><span class="s4">,</span>
+            <span class="s1">min_interval</span><span class="s4">=</span><span class="s6">0.5</span><span class="s4">,</span>
+            <span class="s1">target</span><span class="s4">=</span><span class="s1">target</span><span class="s4">,</span>
+            <span class="s1">name</span><span class="s4">=</span><span class="s5">&quot;pymongo_kill_cursors_thread&quot;</span><span class="s4">)</span>
+
+        <span class="s0"># We strongly reference the executor and it weakly references us via</span>
+        <span class="s0"># this closure. When the client is freed, stop the executor soon.</span>
+        <span class="s1">self_ref </span><span class="s4">= </span><span class="s1">weakref</span><span class="s4">.</span><span class="s1">ref</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">executor</span><span class="s4">.</span><span class="s1">close</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_kill_cursors_executor </span><span class="s4">= </span><span class="s1">executor</span>
+        <span class="s1">executor</span><span class="s4">.</span><span class="s1">open</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">_cache_credentials</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">source</span><span class="s4">, </span><span class="s1">credentials</span><span class="s4">, </span><span class="s1">connect</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Save a set of authentication credentials. 
+ 
+        The credentials are used to login a socket whenever one is created. 
+        If `connect` is True, verify the credentials on the server first. 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># Don't let other threads affect this call's data.</span>
+        <span class="s1">all_credentials </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+
+        <span class="s3">if </span><span class="s1">source </span><span class="s3">in </span><span class="s1">all_credentials</span><span class="s4">:</span>
+            <span class="s0"># Nothing to do if we already have these credentials.</span>
+            <span class="s3">if </span><span class="s1">credentials </span><span class="s4">== </span><span class="s1">all_credentials</span><span class="s4">[</span><span class="s1">source</span><span class="s4">]:</span>
+                <span class="s3">return</span>
+            <span class="s3">raise </span><span class="s1">OperationFailure</span><span class="s4">(</span><span class="s5">'Another user is already authenticated '</span>
+                                   <span class="s5">'to this database. You must logout first.'</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">connect</span><span class="s4">:</span>
+            <span class="s1">server </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">().</span><span class="s1">select_server</span><span class="s4">(</span>
+                <span class="s1">writable_preferred_server_selector</span><span class="s4">)</span>
+
+            <span class="s0"># get_socket() logs out of the database if logged in with old</span>
+            <span class="s0"># credentials, and logs in with new ones.</span>
+            <span class="s3">with </span><span class="s1">server</span><span class="s4">.</span><span class="s1">get_socket</span><span class="s4">(</span><span class="s1">all_credentials</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+                <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">authenticate</span><span class="s4">(</span><span class="s1">credentials</span><span class="s4">)</span>
+
+        <span class="s0"># If several threads run _cache_credentials at once, last one wins.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">[</span><span class="s1">source</span><span class="s4">] = </span><span class="s1">credentials</span>
+
+    <span class="s3">def </span><span class="s1">_purge_credentials</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">source</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Purge credentials from the authentication cache.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">source</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_cached</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dbname</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">, </span><span class="s1">index</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Test if `index` is cached.&quot;&quot;&quot;</span>
+        <span class="s1">cache </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span>
+        <span class="s1">now </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">utcnow</span><span class="s4">()</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache_lock</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s1">dbname </span><span class="s3">in </span><span class="s1">cache </span><span class="s3">and</span>
+                    <span class="s1">coll </span><span class="s3">in </span><span class="s1">cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">] </span><span class="s3">and</span>
+                    <span class="s1">index </span><span class="s3">in </span><span class="s1">cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">coll</span><span class="s4">] </span><span class="s3">and</span>
+                    <span class="s1">now </span><span class="s4">&lt; </span><span class="s1">cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">coll</span><span class="s4">][</span><span class="s1">index</span><span class="s4">])</span>
+
+    <span class="s3">def </span><span class="s1">_cache_index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dbname</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">index</span><span class="s4">, </span><span class="s1">cache_for</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add an index to the index cache for ensure_index operations.&quot;&quot;&quot;</span>
+        <span class="s1">now </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">utcnow</span><span class="s4">()</span>
+        <span class="s1">expire </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">timedelta</span><span class="s4">(</span><span class="s1">seconds</span><span class="s4">=</span><span class="s1">cache_for</span><span class="s4">) + </span><span class="s1">now</span>
+
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache_lock</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">database </span><span class="s3">not in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">] = {}</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">collection</span><span class="s4">] = {}</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">collection</span><span class="s4">][</span><span class="s1">index</span><span class="s4">] = </span><span class="s1">expire</span>
+
+            <span class="s3">elif </span><span class="s1">collection </span><span class="s3">not in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">]:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">collection</span><span class="s4">] = {}</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">collection</span><span class="s4">][</span><span class="s1">index</span><span class="s4">] = </span><span class="s1">expire</span>
+
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">dbname</span><span class="s4">][</span><span class="s1">collection</span><span class="s4">][</span><span class="s1">index</span><span class="s4">] = </span><span class="s1">expire</span>
+
+    <span class="s3">def </span><span class="s1">_purge_index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">database_name</span><span class="s4">,</span>
+                     <span class="s1">collection_name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">index_name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Purge an index from the index cache. 
+ 
+        If `index_name` is None purge an entire collection. 
+ 
+        If `collection_name` is None purge an entire database. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache_lock</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">database_name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">:</span>
+                <span class="s3">return</span>
+
+            <span class="s3">if </span><span class="s1">collection_name </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s3">del </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">database_name</span><span class="s4">]</span>
+                <span class="s3">return</span>
+
+            <span class="s3">if not </span><span class="s1">collection_name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">database_name</span><span class="s4">]:</span>
+                <span class="s3">return</span>
+
+            <span class="s3">if </span><span class="s1">index_name </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s3">del </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">database_name</span><span class="s4">][</span><span class="s1">collection_name</span><span class="s4">]</span>
+                <span class="s3">return</span>
+
+            <span class="s3">if </span><span class="s1">index_name </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">database_name</span><span class="s4">][</span><span class="s1">collection_name</span><span class="s4">]:</span>
+                <span class="s3">del </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__index_cache</span><span class="s4">[</span><span class="s1">database_name</span><span class="s4">][</span><span class="s1">collection_name</span><span class="s4">][</span><span class="s1">index_name</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">_server_property</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">attr_name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;An attribute of the current server's description. 
+ 
+        If the client is not connected, this will block until a connection is 
+        established or raise ServerSelectionTimeoutError if no server is 
+        available. 
+ 
+        Not threadsafe if used multiple times in a single method, since 
+        the server may change. In such cases, store a local reference to a 
+        ServerDescription first, then use its properties. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">server </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">select_server</span><span class="s4">(</span>
+            <span class="s1">writable_server_selector</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">getattr</span><span class="s4">(</span><span class="s1">server</span><span class="s4">.</span><span class="s1">description</span><span class="s4">, </span><span class="s1">attr_name</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">event_listeners</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The event listeners registered for this client. 
+ 
+        See :mod:`~pymongo.monitoring` for details. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_event_listeners</span><span class="s4">.</span><span class="s1">event_listeners</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">address</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;(host, port) of the current standalone, primary, or mongos, or None. 
+ 
+        Accessing :attr:`address` raises :exc:`~.errors.InvalidOperation` if 
+        the client is load-balancing among mongoses, since there is no single 
+        address. Use :attr:`nodes` instead. 
+ 
+        If the client is not connected, this will block until a connection is 
+        established or raise ServerSelectionTimeoutError if no server is 
+        available. 
+ 
+        .. versionadded:: 3.0 
+        &quot;&quot;&quot;</span>
+        <span class="s1">topology_type </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">_description</span><span class="s4">.</span><span class="s1">topology_type</span>
+        <span class="s3">if </span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Sharded</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span>
+                <span class="s5">'Cannot use &quot;address&quot; property when load balancing among'</span>
+                <span class="s5">' mongoses, use &quot;nodes&quot; instead.'</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">topology_type </span><span class="s3">not in </span><span class="s4">(</span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetWithPrimary</span><span class="s4">,</span>
+                                 <span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span><span class="s4">):</span>
+            <span class="s3">return None</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_property</span><span class="s4">(</span><span class="s5">'address'</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">primary</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The (host, port) of the current primary of the replica set. 
+ 
+        Returns ``None`` if this client is not connected to a replica set, 
+        there is no primary, or this client was created without the 
+        `replicaSet` option. 
+ 
+        .. versionadded:: 3.0 
+           MongoClient gained this property in version 3.0 when 
+           MongoReplicaSetClient's functionality was merged in. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">get_primary</span><span class="s4">()</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">secondaries</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The secondary members known to this client. 
+ 
+        A sequence of (host, port) pairs. Empty if this client is not 
+        connected to a replica set, there are no visible secondaries, or this 
+        client was created without the `replicaSet` option. 
+ 
+        .. versionadded:: 3.0 
+           MongoClient gained this property in version 3.0 when 
+           MongoReplicaSetClient's functionality was merged in. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">get_secondaries</span><span class="s4">()</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">arbiters</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Arbiters in the replica set. 
+ 
+        A sequence of (host, port) pairs. Empty if this client is not 
+        connected to a replica set, there are no arbiters, or this client was 
+        created without the `replicaSet` option. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">get_arbiters</span><span class="s4">()</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">is_primary</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If this client is connected to a server that can accept writes. 
+ 
+        True if the current server is a standalone, mongos, or the primary of 
+        a replica set. If the client is not connected, this will block until a 
+        connection is established or raise ServerSelectionTimeoutError if no 
+        server is available. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_property</span><span class="s4">(</span><span class="s5">'is_writable'</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">is_mongos</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If this client is connected to mongos. If the client is not 
+        connected, this will block until a connection is established or raise 
+        ServerSelectionTimeoutError if no server is available.. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_property</span><span class="s4">(</span><span class="s5">'server_type'</span><span class="s4">) == </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_pool_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The maximum allowable number of concurrent connections to each 
+        connected server. Requests to a server will block if there are 
+        `maxPoolSize` outstanding connections to the requested server. 
+        Defaults to 100. Cannot be 0. 
+ 
+        When a server's pool has reached `max_pool_size`, operations for that 
+        server block waiting for a socket to be returned to the pool. If 
+        ``waitQueueTimeoutMS`` is set, a blocked operation will raise 
+        :exc:`~pymongo.errors.ConnectionFailure` after a timeout. 
+        By default ``waitQueueTimeoutMS`` is not set. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">pool_options</span><span class="s4">.</span><span class="s1">max_pool_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">min_pool_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The minimum required number of concurrent connections that the pool 
+        will maintain to each connected server. Default is 0. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">pool_options</span><span class="s4">.</span><span class="s1">min_pool_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_idle_time_ms</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The maximum number of milliseconds that a connection can remain 
+        idle in the pool before being removed and replaced. Defaults to 
+        `None` (no limit). 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">pool_options</span><span class="s4">.</span><span class="s1">max_idle_time_ms</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">nodes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Set of all currently connected servers. 
+ 
+        .. warning:: When connected to a replica set the value of :attr:`nodes` 
+          can change over time as :class:`MongoClient`'s view of the replica 
+          set changes. :attr:`nodes` can also be an empty set when 
+          :class:`MongoClient` is first instantiated and hasn't yet connected 
+          to any servers, or a network partition causes it to lose connection 
+          to all servers. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">description </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">description</span>
+        <span class="s3">return </span><span class="s1">frozenset</span><span class="s4">(</span><span class="s1">s</span><span class="s4">.</span><span class="s1">address </span><span class="s3">for </span><span class="s1">s </span><span class="s3">in </span><span class="s1">description</span><span class="s4">.</span><span class="s1">known_servers</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_bson_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The largest BSON object the connected server accepts in bytes. 
+ 
+        If the client is not connected, this will block until a connection is 
+        established or raise ServerSelectionTimeoutError if no server is 
+        available. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_property</span><span class="s4">(</span><span class="s5">'max_bson_size'</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_message_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The largest message the connected server accepts in bytes. 
+ 
+        If the client is not connected, this will block until a connection is 
+        established or raise ServerSelectionTimeoutError if no server is 
+        available. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_property</span><span class="s4">(</span><span class="s5">'max_message_size'</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_write_batch_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The maxWriteBatchSize reported by the server. 
+ 
+        If the client is not connected, this will block until a connection is 
+        established or raise ServerSelectionTimeoutError if no server is 
+        available. 
+ 
+        Returns a default value when connected to server versions prior to 
+        MongoDB 2.6. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_property</span><span class="s4">(</span><span class="s5">'max_write_batch_size'</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">local_threshold_ms</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The local threshold for this instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">local_threshold_ms</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">server_selection_timeout</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The server selection timeout for this instance in seconds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">server_selection_timeout</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">retry_writes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If this instance should retry supported write operations.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">retry_writes</span>
+
+    <span class="s3">def </span><span class="s1">_is_writable</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Attempt to connect to a writable server, or return False. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">topology </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">()  </span><span class="s0"># Starts monitors if necessary.</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">svr </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">select_server</span><span class="s4">(</span><span class="s1">writable_server_selector</span><span class="s4">)</span>
+
+            <span class="s0"># When directly connected to a secondary, arbiter, etc.,</span>
+            <span class="s0"># select_server returns it, whatever the selector. Check</span>
+            <span class="s0"># again if the server is writable.</span>
+            <span class="s3">return </span><span class="s1">svr</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">is_writable</span>
+        <span class="s3">except </span><span class="s1">ConnectionFailure</span><span class="s4">:</span>
+            <span class="s3">return False</span>
+
+    <span class="s3">def </span><span class="s1">_end_sessions</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session_ids</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Send endSessions command(s) with the given session ids.&quot;&quot;&quot;</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s0"># Use SocketInfo.command directly to avoid implicitly creating</span>
+            <span class="s0"># another session.</span>
+            <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_socket_for_reads</span><span class="s4">(</span>
+                    <span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY_PREFERRED</span><span class="s4">) </span><span class="s3">as </span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">):</span>
+                <span class="s3">if not </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">supports_sessions</span><span class="s4">:</span>
+                    <span class="s3">return</span>
+
+                <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">range</span><span class="s4">(</span><span class="s6">0</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">session_ids</span><span class="s4">), </span><span class="s1">common</span><span class="s4">.</span><span class="s1">_MAX_END_SESSIONS</span><span class="s4">):</span>
+                    <span class="s1">spec </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">'endSessions'</span><span class="s4">,</span>
+                                 <span class="s1">session_ids</span><span class="s4">[</span><span class="s1">i</span><span class="s4">:</span><span class="s1">i </span><span class="s4">+ </span><span class="s1">common</span><span class="s4">.</span><span class="s1">_MAX_END_SESSIONS</span><span class="s4">])])</span>
+                    <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span>
+                        <span class="s5">'admin'</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">=</span><span class="s1">slave_ok</span><span class="s4">, </span><span class="s1">client</span><span class="s4">=</span><span class="s1">self</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">PyMongoError</span><span class="s4">:</span>
+            <span class="s0"># Drivers MUST ignore any errors returned by the endSessions</span>
+            <span class="s0"># command.</span>
+            <span class="s3">pass</span>
+
+    <span class="s3">def </span><span class="s1">close</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Cleanup client resources and disconnect from MongoDB. 
+ 
+        On MongoDB &gt;= 3.6, end all server sessions created by this client by 
+        sending one or more endSessions commands. 
+ 
+        Close all sockets in the connection pools and stop the monitor threads. 
+        If this instance is used again it will be automatically re-opened and 
+        the threads restarted. 
+ 
+        .. versionchanged:: 3.6 
+           End all server sessions created by this client. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">session_ids </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">pop_all_sessions</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">session_ids</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_end_sessions</span><span class="s4">(</span><span class="s1">session_ids</span><span class="s4">)</span>
+        <span class="s0"># Run _process_periodic_tasks to send pending killCursor requests</span>
+        <span class="s0"># before closing the topology.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_process_periodic_tasks</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">set_cursor_manager</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">manager_class</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;DEPRECATED - Set this client's cursor manager. 
+ 
+        Raises :class:`TypeError` if `manager_class` is not a subclass of 
+        :class:`~pymongo.cursor_manager.CursorManager`. A cursor manager 
+        handles closing cursors. Different managers can implement different 
+        policies in terms of when to actually kill a cursor that has 
+        been closed. 
+ 
+        :Parameters: 
+          - `manager_class`: cursor manager to use 
+ 
+        .. versionchanged:: 3.3 
+           Deprecated, for real this time. 
+ 
+        .. versionchanged:: 3.0 
+           Undeprecated. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span>
+            <span class="s5">&quot;set_cursor_manager is Deprecated&quot;</span><span class="s4">,</span>
+            <span class="s1">DeprecationWarning</span><span class="s4">,</span>
+            <span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+        <span class="s1">manager </span><span class="s4">= </span><span class="s1">manager_class</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">manager</span><span class="s4">, </span><span class="s1">CursorManager</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;manager_class must be a subclass of &quot;</span>
+                            <span class="s5">&quot;CursorManager&quot;</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__cursor_manager </span><span class="s4">= </span><span class="s1">manager</span>
+
+    <span class="s3">def </span><span class="s1">_get_topology</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get the internal :class:`~pymongo.topology.Topology` object. 
+ 
+        If this client was created with &quot;connect=False&quot;, calling _get_topology 
+        launches the connection process in the background. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">open</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span>
+
+    <span class="s4">@</span><span class="s1">contextlib</span><span class="s4">.</span><span class="s1">contextmanager</span>
+    <span class="s3">def </span><span class="s1">_get_socket</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server</span><span class="s4">):</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s3">with </span><span class="s1">server</span><span class="s4">.</span><span class="s1">get_socket</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+                <span class="s3">yield </span><span class="s1">sock_info</span>
+        <span class="s3">except </span><span class="s1">NetworkTimeout</span><span class="s4">:</span>
+            <span class="s0"># The socket has been closed. Don't reset the server.</span>
+            <span class="s0"># Server Discovery And Monitoring Spec: &quot;When an application</span>
+            <span class="s0"># operation fails because of any network error besides a socket</span>
+            <span class="s0"># timeout....&quot;</span>
+            <span class="s3">raise</span>
+        <span class="s3">except </span><span class="s1">NotMasterError</span><span class="s4">:</span>
+            <span class="s0"># &quot;When the client sees a &quot;not master&quot; error it MUST replace the</span>
+            <span class="s0"># server's description with type Unknown. It MUST request an</span>
+            <span class="s0"># immediate check of the server.&quot;</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_reset_server_and_request_check</span><span class="s4">(</span><span class="s1">server</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s3">raise</span>
+        <span class="s3">except </span><span class="s1">ConnectionFailure</span><span class="s4">:</span>
+            <span class="s0"># &quot;Client MUST replace the server's description with type Unknown</span>
+            <span class="s0"># ... MUST NOT request an immediate check of the server.&quot;</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__reset_server</span><span class="s4">(</span><span class="s1">server</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s3">raise</span>
+
+    <span class="s3">def </span><span class="s1">_socket_for_writes</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">server </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">().</span><span class="s1">select_server</span><span class="s4">(</span><span class="s1">writable_server_selector</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_socket</span><span class="s4">(</span><span class="s1">server</span><span class="s4">)</span>
+
+    <span class="s4">@</span><span class="s1">contextlib</span><span class="s4">.</span><span class="s1">contextmanager</span>
+    <span class="s3">def </span><span class="s1">_socket_for_reads</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">):</span>
+        <span class="s1">preference </span><span class="s4">= </span><span class="s1">read_preference </span><span class="s3">or </span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span>
+        <span class="s0"># Get a socket for a server matching the read preference, and yield</span>
+        <span class="s0"># sock_info, slave_ok. Server Selection Spec: &quot;slaveOK must be sent to</span>
+        <span class="s0"># mongods with topology type Single. If the server type is Mongos,</span>
+        <span class="s0"># follow the rules for passing read preference to mongos, even for</span>
+        <span class="s0"># topology type Single.&quot;</span>
+        <span class="s0"># Thread safe: if the type is single it cannot change.</span>
+        <span class="s1">topology </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">()</span>
+        <span class="s1">single </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span>
+        <span class="s1">server </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">select_server</span><span class="s4">(</span><span class="s1">read_preference</span><span class="s4">)</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_socket</span><span class="s4">(</span><span class="s1">server</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+            <span class="s1">slave_ok </span><span class="s4">= (</span><span class="s1">single </span><span class="s3">and not </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">is_mongos</span><span class="s4">) </span><span class="s3">or </span><span class="s4">(</span>
+                <span class="s1">preference </span><span class="s4">!= </span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">)</span>
+            <span class="s3">yield </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_ok</span>
+
+    <span class="s3">def </span><span class="s1">_send_message_with_response</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                                    <span class="s1">exhaust</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">address</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Send a message to MongoDB and return a Response. 
+ 
+        :Parameters: 
+          - `operation`: a _Query or _GetMore object. 
+          - `read_preference` (optional): A ReadPreference. 
+          - `exhaust` (optional): If True, the socket used stays checked out. 
+            It is returned along with its Pool in the Response. 
+          - `address` (optional): Optional address when sending a message 
+            to a specific server, used for getMore. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__lock</span><span class="s4">:</span>
+            <span class="s0"># If needed, restart kill-cursors thread after a fork.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_kill_cursors_executor</span><span class="s4">.</span><span class="s1">open</span><span class="s4">()</span>
+
+        <span class="s1">topology </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">address</span><span class="s4">:</span>
+            <span class="s1">server </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">select_server_by_address</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s3">if not </span><span class="s1">server</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">AutoReconnect</span><span class="s4">(</span><span class="s5">'server %s:%d no longer available'</span>
+                                    <span class="s4">% </span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">selector </span><span class="s4">= </span><span class="s1">read_preference </span><span class="s3">or </span><span class="s1">writable_server_selector</span>
+            <span class="s1">server </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">select_server</span><span class="s4">(</span><span class="s1">selector</span><span class="s4">)</span>
+
+        <span class="s0"># A _Query's slaveOk bit is already set for queries with non-primary</span>
+        <span class="s0"># read preference. If this is a direct connection to a mongod, override</span>
+        <span class="s0"># and *always* set the slaveOk bit. See bullet point 2 in</span>
+        <span class="s0"># server-selection.rst#topology-type-single.</span>
+        <span class="s1">set_slave_ok </span><span class="s4">= (</span>
+            <span class="s1">topology</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">topology_type </span><span class="s4">== </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span>
+            <span class="s3">and </span><span class="s1">server</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">server_type </span><span class="s4">!= </span><span class="s1">SERVER_TYPE</span><span class="s4">.</span><span class="s1">Mongos</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_reset_on_error</span><span class="s4">(</span>
+            <span class="s1">server</span><span class="s4">,</span>
+            <span class="s1">server</span><span class="s4">.</span><span class="s1">send_message_with_response</span><span class="s4">,</span>
+            <span class="s1">operation</span><span class="s4">,</span>
+            <span class="s1">set_slave_ok</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_event_listeners</span><span class="s4">,</span>
+            <span class="s1">exhaust</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_reset_on_error</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server</span><span class="s4">, </span><span class="s1">func</span><span class="s4">, *</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute an operation. Reset the server on network error. 
+ 
+        Returns fn()'s return value on success. On error, clears the server's 
+        pool and marks the server Unknown. 
+ 
+        Re-raises any exception thrown by fn(). 
+        &quot;&quot;&quot;</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">func</span><span class="s4">(*</span><span class="s1">args</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">NetworkTimeout</span><span class="s4">:</span>
+            <span class="s0"># The socket has been closed. Don't reset the server.</span>
+            <span class="s3">raise</span>
+        <span class="s3">except </span><span class="s1">ConnectionFailure</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__reset_server</span><span class="s4">(</span><span class="s1">server</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+            <span class="s3">raise</span>
+
+    <span class="s3">def </span><span class="s1">_retry_with_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">retryable</span><span class="s4">, </span><span class="s1">func</span><span class="s4">, </span><span class="s1">session</span><span class="s4">, </span><span class="s1">bulk</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute an operation with at most one consecutive retries 
+ 
+        Returns func()'s return value on success. On error retries the same 
+        command once. 
+ 
+        Re-raises any exception thrown by func(). 
+        &quot;&quot;&quot;</span>
+        <span class="s1">retryable </span><span class="s4">= </span><span class="s1">retryable </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">retry_writes</span>
+        <span class="s1">last_error </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">retrying </span><span class="s4">= </span><span class="s3">False</span>
+
+        <span class="s3">def </span><span class="s1">is_retrying</span><span class="s4">():</span>
+            <span class="s3">return </span><span class="s1">bulk</span><span class="s4">.</span><span class="s1">retrying </span><span class="s3">if </span><span class="s1">bulk </span><span class="s3">else </span><span class="s1">retrying</span>
+        <span class="s3">while True</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">server </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">().</span><span class="s1">select_server</span><span class="s4">(</span>
+                    <span class="s1">writable_server_selector</span><span class="s4">)</span>
+                <span class="s1">supports_session </span><span class="s4">= (</span>
+                    <span class="s1">session </span><span class="s3">is not None and</span>
+                    <span class="s1">server</span><span class="s4">.</span><span class="s1">description</span><span class="s4">.</span><span class="s1">retryable_writes_supported</span><span class="s4">)</span>
+                <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_socket</span><span class="s4">(</span><span class="s1">server</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+                    <span class="s3">if </span><span class="s1">retryable </span><span class="s3">and not </span><span class="s1">supports_session</span><span class="s4">:</span>
+                        <span class="s3">if </span><span class="s1">is_retrying</span><span class="s4">():</span>
+                            <span class="s0"># A retry is not possible because this server does</span>
+                            <span class="s0"># not support sessions raise the last error.</span>
+                            <span class="s3">raise </span><span class="s1">last_error</span>
+                        <span class="s1">retryable </span><span class="s4">= </span><span class="s3">False</span>
+                    <span class="s3">if </span><span class="s1">is_retrying</span><span class="s4">():</span>
+                        <span class="s0"># Reset the transaction id and retry the operation.</span>
+                        <span class="s1">session</span><span class="s4">.</span><span class="s1">_retry_transaction_id</span><span class="s4">()</span>
+                    <span class="s3">return </span><span class="s1">func</span><span class="s4">(</span><span class="s1">session</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">retryable</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">ServerSelectionTimeoutError</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">is_retrying</span><span class="s4">():</span>
+                    <span class="s0"># The application may think the write was never attempted</span>
+                    <span class="s0"># if we raise ServerSelectionTimeoutError on the retry</span>
+                    <span class="s0"># attempt. Raise the original exception instead.</span>
+                    <span class="s3">raise </span><span class="s1">last_error</span>
+                <span class="s0"># A ServerSelectionTimeoutError error indicates that there may</span>
+                <span class="s0"># be a persistent outage. Attempting to retry in this case will</span>
+                <span class="s0"># most likely be a waste of time.</span>
+                <span class="s3">raise</span>
+            <span class="s3">except </span><span class="s1">ConnectionFailure </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+                <span class="s3">if not </span><span class="s1">retryable </span><span class="s3">or </span><span class="s1">is_retrying</span><span class="s4">():</span>
+                    <span class="s3">raise</span>
+                <span class="s3">if </span><span class="s1">bulk</span><span class="s4">:</span>
+                    <span class="s1">bulk</span><span class="s4">.</span><span class="s1">retrying </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s1">retrying </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s1">last_error </span><span class="s4">= </span><span class="s1">exc</span>
+
+    <span class="s3">def </span><span class="s1">_retryable_write</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">retryable</span><span class="s4">, </span><span class="s1">func</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Internal retryable write helper.&quot;&quot;&quot;</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">) </span><span class="s3">as </span><span class="s1">s</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_retry_with_session</span><span class="s4">(</span><span class="s1">retryable</span><span class="s4">, </span><span class="s1">func</span><span class="s4">, </span><span class="s1">s</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__reset_server</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">address</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Clear our connection pool for a server and mark it Unknown.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">reset_server</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_reset_server_and_request_check</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">address</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Clear our pool for a server, mark it Unknown, and check it soon.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">reset_server_and_request_check</span><span class="s4">(</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">address </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">address</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+    <span class="s3">def </span><span class="s1">_repr_helper</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">def </span><span class="s1">option_repr</span><span class="s4">(</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+            <span class="s2">&quot;&quot;&quot;Fix options whose __repr__ isn't usable in a constructor.&quot;&quot;&quot;</span>
+            <span class="s3">if </span><span class="s1">option </span><span class="s4">== </span><span class="s5">'document_class'</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">value </span><span class="s3">is </span><span class="s1">dict</span><span class="s4">:</span>
+                    <span class="s3">return </span><span class="s5">'document_class=dict'</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s3">return </span><span class="s5">'document_class=%s.%s' </span><span class="s4">% (</span><span class="s1">value</span><span class="s4">.</span><span class="s1">__module__</span><span class="s4">,</span>
+                                                     <span class="s1">value</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">option </span><span class="s3">in </span><span class="s1">common</span><span class="s4">.</span><span class="s1">TIMEOUT_VALIDATORS </span><span class="s3">and </span><span class="s1">value </span><span class="s3">is not None</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s5">&quot;%s=%s&quot; </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">, </span><span class="s1">int</span><span class="s4">(</span><span class="s1">value </span><span class="s4">* </span><span class="s6">1000</span><span class="s4">))</span>
+
+            <span class="s3">return </span><span class="s5">'%s=%r' </span><span class="s4">% (</span><span class="s1">option</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+
+        <span class="s0"># Host first...</span>
+        <span class="s1">options </span><span class="s4">= [</span><span class="s5">'host=%r' </span><span class="s4">% [</span>
+            <span class="s5">'%s:%d' </span><span class="s4">% (</span><span class="s1">host</span><span class="s4">, </span><span class="s1">port</span><span class="s4">) </span><span class="s3">if </span><span class="s1">port </span><span class="s3">is not None else </span><span class="s1">host</span>
+            <span class="s3">for </span><span class="s1">host</span><span class="s4">, </span><span class="s1">port </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_settings</span><span class="s4">.</span><span class="s1">seeds</span><span class="s4">]]</span>
+        <span class="s0"># ... then everything in self._constructor_args...</span>
+        <span class="s1">options</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span>
+            <span class="s1">option_repr</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">_options</span><span class="s4">[</span><span class="s1">key</span><span class="s4">])</span>
+            <span class="s3">for </span><span class="s1">key </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_constructor_args</span><span class="s4">)</span>
+        <span class="s0"># ... then everything else.</span>
+        <span class="s1">options</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span>
+            <span class="s1">option_repr</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">_options</span><span class="s4">[</span><span class="s1">key</span><span class="s4">])</span>
+            <span class="s3">for </span><span class="s1">key </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__options</span><span class="s4">.</span><span class="s1">_options</span>
+            <span class="s3">if </span><span class="s1">key </span><span class="s3">not in </span><span class="s1">set</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_constructor_args</span><span class="s4">)</span>
+            <span class="s3">and </span><span class="s1">key </span><span class="s4">!= </span><span class="s5">'username' </span><span class="s3">and </span><span class="s1">key </span><span class="s4">!= </span><span class="s5">'password'</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s5">', '</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">options</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s5">&quot;MongoClient(%s)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_repr_helper</span><span class="s4">(),))</span>
+
+    <span class="s3">def </span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a database by name. 
+ 
+        Raises :class:`~pymongo.errors.InvalidName` if an invalid 
+        database name is used. 
+ 
+        :Parameters: 
+          - `name`: the name of the database to get 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">name</span><span class="s4">.</span><span class="s1">startswith</span><span class="s4">(</span><span class="s5">'_'</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span>
+                <span class="s5">&quot;MongoClient has no attribute %r. To access the %s&quot;</span>
+                <span class="s5">&quot; database, use client[%r].&quot; </span><span class="s4">% (</span><span class="s1">name</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">name</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__getitem__</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__getitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a database by name. 
+ 
+        Raises :class:`~pymongo.errors.InvalidName` if an invalid 
+        database name is used. 
+ 
+        :Parameters: 
+          - `name`: the name of the database to get 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">database</span><span class="s4">.</span><span class="s1">Database</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">close_cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">address</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Send a kill cursors message soon with the given id. 
+ 
+        Raises :class:`TypeError` if `cursor_id` is not an instance of 
+        ``(int, long)``. What closing the cursor actually means 
+        depends on this client's cursor manager. 
+ 
+        This method may be called from a :class:`~pymongo.cursor.Cursor` 
+        destructor during garbage collection, so it isn't safe to take a 
+        lock or do network I/O. Instead, we schedule the cursor to be closed 
+        soon on a background thread. 
+ 
+        :Parameters: 
+          - `cursor_id`: id of cursor to close 
+          - `address` (optional): (host, port) pair of the cursor's server. 
+            If it is not provided, the client attempts to close the cursor on 
+            the primary or standalone, or a mongos server. 
+ 
+        .. versionchanged:: 3.0 
+           Added ``address`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;cursor_id must be an instance of (int, long)&quot;</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__cursor_manager </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__cursor_manager</span><span class="s4">.</span><span class="s1">close</span><span class="s4">(</span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__kill_cursors_queue</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">address</span><span class="s4">, [</span><span class="s1">cursor_id</span><span class="s4">]))</span>
+
+    <span class="s3">def </span><span class="s1">_close_cursor_now</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">address</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Send a kill cursors message with the given id. 
+ 
+        What closing the cursor actually means depends on this client's 
+        cursor manager. If there is none, the cursor is closed synchronously 
+        on the current thread. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">integer_types</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;cursor_id must be an instance of (int, long)&quot;</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__cursor_manager </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__cursor_manager</span><span class="s4">.</span><span class="s1">close</span><span class="s4">(</span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_kill_cursors</span><span class="s4">(</span>
+                    <span class="s4">[</span><span class="s1">cursor_id</span><span class="s4">], </span><span class="s1">address</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">(), </span><span class="s1">session</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">PyMongoError</span><span class="s4">:</span>
+                <span class="s0"># Make another attempt to kill the cursor later.</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">__kill_cursors_queue</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">address</span><span class="s4">, [</span><span class="s1">cursor_id</span><span class="s4">]))</span>
+
+    <span class="s3">def </span><span class="s1">kill_cursors</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor_ids</span><span class="s4">, </span><span class="s1">address</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;DEPRECATED - Send a kill cursors message soon with the given ids. 
+ 
+        Raises :class:`TypeError` if `cursor_ids` is not an instance of 
+        ``list``. 
+ 
+        :Parameters: 
+          - `cursor_ids`: list of cursor ids to kill 
+          - `address` (optional): (host, port) pair of the cursor's server. 
+            If it is not provided, the client attempts to close the cursor on 
+            the primary or standalone, or a mongos server. 
+ 
+        .. versionchanged:: 3.3 
+           Deprecated. 
+ 
+        .. versionchanged:: 3.0 
+           Now accepts an `address` argument. Schedules the cursors to be 
+           closed on a background thread instead of sending the message 
+           immediately. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span>
+            <span class="s5">&quot;kill_cursors is deprecated.&quot;</span><span class="s4">,</span>
+            <span class="s1">DeprecationWarning</span><span class="s4">,</span>
+            <span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">cursor_ids</span><span class="s4">, </span><span class="s1">list</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;cursor_ids must be a list&quot;</span><span class="s4">)</span>
+
+        <span class="s0"># &quot;Atomic&quot;, needs no lock.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__kill_cursors_queue</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">address</span><span class="s4">, </span><span class="s1">cursor_ids</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">_kill_cursors</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor_ids</span><span class="s4">, </span><span class="s1">address</span><span class="s4">, </span><span class="s1">topology</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Send a kill cursors message with the given ids.&quot;&quot;&quot;</span>
+        <span class="s1">listeners </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_event_listeners</span>
+        <span class="s1">publish </span><span class="s4">= </span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">enabled_for_commands</span>
+        <span class="s3">if </span><span class="s1">address</span><span class="s4">:</span>
+            <span class="s0"># address could be a tuple or _CursorAddress, but</span>
+            <span class="s0"># select_server_by_address needs (host, port).</span>
+            <span class="s1">server </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">select_server_by_address</span><span class="s4">(</span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># Application called close_cursor() with no address.</span>
+            <span class="s1">server </span><span class="s4">= </span><span class="s1">topology</span><span class="s4">.</span><span class="s1">select_server</span><span class="s4">(</span><span class="s1">writable_server_selector</span><span class="s4">)</span>
+
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">namespace </span><span class="s4">= </span><span class="s1">address</span><span class="s4">.</span><span class="s1">namespace</span>
+            <span class="s1">db</span><span class="s4">, </span><span class="s1">coll </span><span class="s4">= </span><span class="s1">namespace</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s5">'.'</span><span class="s4">, </span><span class="s6">1</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">AttributeError</span><span class="s4">:</span>
+            <span class="s1">namespace </span><span class="s4">= </span><span class="s3">None</span>
+            <span class="s1">db </span><span class="s4">= </span><span class="s1">coll </span><span class="s4">= </span><span class="s5">&quot;OP_KILL_CURSORS&quot;</span>
+
+        <span class="s1">spec </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">'killCursors'</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">), (</span><span class="s5">'cursors'</span><span class="s4">, </span><span class="s1">cursor_ids</span><span class="s4">)])</span>
+        <span class="s3">with </span><span class="s1">server</span><span class="s4">.</span><span class="s1">get_socket</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">) </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s6">4 </span><span class="s3">and </span><span class="s1">namespace </span><span class="s3">is not None</span><span class="s4">:</span>
+                <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s1">db</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">, </span><span class="s1">client</span><span class="s4">=</span><span class="s1">self</span><span class="s4">)</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                    <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+                <span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg </span><span class="s4">= </span><span class="s1">message</span><span class="s4">.</span><span class="s1">kill_cursors</span><span class="s4">(</span><span class="s1">cursor_ids</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                    <span class="s1">duration </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span>
+                    <span class="s0"># Here and below, address could be a tuple or</span>
+                    <span class="s0"># _CursorAddress. We always want to publish a</span>
+                    <span class="s0"># tuple to match the rest of the monitoring</span>
+                    <span class="s0"># API.</span>
+                    <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_start</span><span class="s4">(</span>
+                        <span class="s1">spec</span><span class="s4">, </span><span class="s1">db</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+                    <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+
+                <span class="s3">try</span><span class="s4">:</span>
+                    <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">send_message</span><span class="s4">(</span><span class="s1">msg</span><span class="s4">, </span><span class="s6">0</span><span class="s4">)</span>
+                <span class="s3">except </span><span class="s1">Exception </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+                    <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                        <span class="s1">dur </span><span class="s4">= ((</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">duration</span><span class="s4">)</span>
+                        <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_failure</span><span class="s4">(</span>
+                            <span class="s1">dur</span><span class="s4">, </span><span class="s1">message</span><span class="s4">.</span><span class="s1">_convert_exception</span><span class="s4">(</span><span class="s1">exc</span><span class="s4">),</span>
+                            <span class="s5">'killCursors'</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">,</span>
+                            <span class="s1">tuple</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+                    <span class="s3">raise</span>
+
+                <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+                    <span class="s1">duration </span><span class="s4">= ((</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">duration</span><span class="s4">)</span>
+                    <span class="s0"># OP_KILL_CURSORS returns no reply, fake one.</span>
+                    <span class="s1">reply </span><span class="s4">= {</span><span class="s5">'cursorsUnknown'</span><span class="s4">: </span><span class="s1">cursor_ids</span><span class="s4">, </span><span class="s5">'ok'</span><span class="s4">: </span><span class="s6">1</span><span class="s4">}</span>
+                    <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_success</span><span class="s4">(</span>
+                        <span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s5">'killCursors'</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">,</span>
+                        <span class="s1">tuple</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+
+    <span class="s0"># This method is run periodically by a background thread.</span>
+    <span class="s3">def </span><span class="s1">_process_periodic_tasks</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Process any pending kill cursors requests and 
+        maintain connection pool parameters.&quot;&quot;&quot;</span>
+        <span class="s1">address_to_cursor_ids </span><span class="s4">= </span><span class="s1">defaultdict</span><span class="s4">(</span><span class="s1">list</span><span class="s4">)</span>
+
+        <span class="s0"># Other threads or the GC may append to the queue concurrently.</span>
+        <span class="s3">while True</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">address</span><span class="s4">, </span><span class="s1">cursor_ids </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kill_cursors_queue</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">()</span>
+            <span class="s3">except </span><span class="s1">IndexError</span><span class="s4">:</span>
+                <span class="s3">break</span>
+
+            <span class="s1">address_to_cursor_ids</span><span class="s4">[</span><span class="s1">address</span><span class="s4">].</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">cursor_ids</span><span class="s4">)</span>
+
+        <span class="s0"># Don't re-open topology if it's closed and there's no pending cursors.</span>
+        <span class="s3">if </span><span class="s1">address_to_cursor_ids</span><span class="s4">:</span>
+            <span class="s1">topology </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_topology</span><span class="s4">()</span>
+            <span class="s3">for </span><span class="s1">address</span><span class="s4">, </span><span class="s1">cursor_ids </span><span class="s3">in </span><span class="s1">address_to_cursor_ids</span><span class="s4">.</span><span class="s1">items</span><span class="s4">():</span>
+                <span class="s3">try</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">_kill_cursors</span><span class="s4">(</span>
+                        <span class="s1">cursor_ids</span><span class="s4">, </span><span class="s1">address</span><span class="s4">, </span><span class="s1">topology</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">)</span>
+                <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                    <span class="s1">helpers</span><span class="s4">.</span><span class="s1">_handle_exception</span><span class="s4">()</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">update_pool</span><span class="s4">()</span>
+        <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+            <span class="s1">helpers</span><span class="s4">.</span><span class="s1">_handle_exception</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">start_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">causal_consistency</span><span class="s4">=</span><span class="s3">True</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Start a logical session. 
+ 
+        This method takes the same parameters as 
+        :class:`~pymongo.client_session.SessionOptions`. See the 
+        :mod:`~pymongo.client_session` module for details and examples. 
+ 
+        Requires MongoDB 3.6. It is an error to call :meth:`start_session` 
+        if this client has been authenticated to multiple databases using the 
+        deprecated method :meth:`~pymongo.database.Database.authenticate`. 
+ 
+        A :class:`~pymongo.client_session.ClientSession` may only be used with 
+        the MongoClient that started it. 
+ 
+        :Returns: 
+          An instance of :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionadded:: 3.6 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># Driver Sessions Spec: &quot;If startSession is called when multiple users</span>
+        <span class="s0"># are authenticated drivers MUST raise an error with the error message</span>
+        <span class="s0"># 'Cannot call startSession when multiple users are authenticated.'&quot;</span>
+        <span class="s1">authset </span><span class="s4">= </span><span class="s1">set</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__all_credentials</span><span class="s4">.</span><span class="s1">values</span><span class="s4">())</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">authset</span><span class="s4">) &gt; </span><span class="s6">1</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s5">&quot;Cannot call start_session when&quot;</span>
+                                   <span class="s5">&quot; multiple users are authenticated&quot;</span><span class="s4">)</span>
+
+        <span class="s0"># Raises ConfigurationError if sessions are not supported.</span>
+        <span class="s1">server_session </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_server_session</span><span class="s4">()</span>
+        <span class="s1">opts </span><span class="s4">= </span><span class="s1">client_session</span><span class="s4">.</span><span class="s1">SessionOptions</span><span class="s4">(</span>
+            <span class="s1">causal_consistency</span><span class="s4">=</span><span class="s1">causal_consistency</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">client_session</span><span class="s4">.</span><span class="s1">ClientSession</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">, </span><span class="s1">server_session</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">, </span><span class="s1">authset</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_get_server_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Internal: start or resume a _ServerSession.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">get_server_session</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">_return_server_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">server_session</span><span class="s4">, </span><span class="s1">lock</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Internal: return a _ServerSession to the pool.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">return_server_session</span><span class="s4">(</span><span class="s1">server_session</span><span class="s4">, </span><span class="s1">lock</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_ensure_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If provided session is None, lend a temporary session.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">session</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">session</span>
+
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s0"># Don't make implied sessions causally consistent. Applications</span>
+            <span class="s0"># should always opt-in.</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">start_session</span><span class="s4">(</span><span class="s1">causal_consistency</span><span class="s4">=</span><span class="s3">False</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s4">(</span><span class="s1">ConfigurationError</span><span class="s4">, </span><span class="s1">InvalidOperation</span><span class="s4">):</span>
+            <span class="s0"># Sessions not supported, or multiple users authenticated.</span>
+            <span class="s3">return None</span>
+
+    <span class="s4">@</span><span class="s1">contextlib</span><span class="s4">.</span><span class="s1">contextmanager</span>
+    <span class="s3">def </span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">, </span><span class="s1">close</span><span class="s4">=</span><span class="s3">True</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;If provided session is None, lend a temporary session.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">session</span><span class="s4">:</span>
+            <span class="s0"># Don't call end_session.</span>
+            <span class="s3">yield </span><span class="s1">session</span>
+            <span class="s3">return</span>
+
+        <span class="s1">s </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_ensure_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">s </span><span class="s3">and </span><span class="s1">close</span><span class="s4">:</span>
+            <span class="s3">with </span><span class="s1">s</span><span class="s4">:</span>
+                <span class="s0"># Call end_session when we exit this scope.</span>
+                <span class="s3">yield </span><span class="s1">s</span>
+        <span class="s3">elif </span><span class="s1">s</span><span class="s4">:</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s0"># Only call end_session on error.</span>
+                <span class="s3">yield </span><span class="s1">s</span>
+            <span class="s3">except </span><span class="s1">Exception</span><span class="s4">:</span>
+                <span class="s1">s</span><span class="s4">.</span><span class="s1">end_session</span><span class="s4">()</span>
+                <span class="s3">raise</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">yield None</span>
+
+    <span class="s3">def </span><span class="s1">_send_cluster_time</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s1">topology_time </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">max_cluster_time</span><span class="s4">()</span>
+        <span class="s1">session_time </span><span class="s4">= </span><span class="s1">session</span><span class="s4">.</span><span class="s1">cluster_time </span><span class="s3">if </span><span class="s1">session </span><span class="s3">else None</span>
+        <span class="s3">if </span><span class="s1">topology_time </span><span class="s3">and </span><span class="s1">session_time</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">topology_time</span><span class="s4">[</span><span class="s5">'clusterTime'</span><span class="s4">] &gt; </span><span class="s1">session_time</span><span class="s4">[</span><span class="s5">'clusterTime'</span><span class="s4">]:</span>
+                <span class="s1">cluster_time </span><span class="s4">= </span><span class="s1">topology_time</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">cluster_time </span><span class="s4">= </span><span class="s1">session_time</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">cluster_time </span><span class="s4">= </span><span class="s1">topology_time </span><span class="s3">or </span><span class="s1">session_time</span>
+        <span class="s3">if </span><span class="s1">cluster_time</span><span class="s4">:</span>
+            <span class="s1">command</span><span class="s4">[</span><span class="s5">'$clusterTime'</span><span class="s4">] = </span><span class="s1">cluster_time</span>
+
+    <span class="s3">def </span><span class="s1">_receive_cluster_time</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s1">cluster_time </span><span class="s4">= </span><span class="s1">reply</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'$clusterTime'</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology</span><span class="s4">.</span><span class="s1">receive_cluster_time</span><span class="s4">(</span><span class="s1">cluster_time</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">session </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">session</span><span class="s4">.</span><span class="s1">_advance_cluster_time</span><span class="s4">(</span><span class="s1">cluster_time</span><span class="s4">)</span>
+            <span class="s1">session</span><span class="s4">.</span><span class="s1">_advance_operation_time</span><span class="s4">(</span><span class="s1">reply</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">&quot;operationTime&quot;</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">server_info</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get information about the MongoDB server we're connected to. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">admin</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;buildinfo&quot;</span><span class="s4">,</span>
+                                  <span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">,</span>
+                                  <span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">list_databases</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a cursor over the databases of the connected server. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+          - `**kwargs` (optional): Optional parameters of the 
+            `listDatabases command 
+            &lt;https://docs.mongodb.com/manual/reference/command/listDatabases/&gt;`_ 
+            can be passed as keyword arguments to this method. The supported 
+            options differ by server version. 
+ 
+        :Returns: 
+          An instance of :class:`~pymongo.command_cursor.CommandCursor`. 
+ 
+        .. versionadded:: 3.6 
+        &quot;&quot;&quot;</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">&quot;listDatabases&quot;</span><span class="s4">, </span><span class="s6">1</span><span class="s4">)])</span>
+        <span class="s1">cmd</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">)</span>
+        <span class="s1">res </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_database_default_options</span><span class="s4">(</span>
+            <span class="s5">&quot;admin&quot;</span><span class="s4">).</span><span class="s1">command</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+        <span class="s0"># listDatabases doesn't return a cursor (yet). Fake one.</span>
+        <span class="s1">cursor </span><span class="s4">= {</span>
+            <span class="s5">&quot;id&quot;</span><span class="s4">: </span><span class="s6">0</span><span class="s4">,</span>
+            <span class="s5">&quot;firstBatch&quot;</span><span class="s4">: </span><span class="s1">res</span><span class="s4">[</span><span class="s5">&quot;databases&quot;</span><span class="s4">],</span>
+            <span class="s5">&quot;ns&quot;</span><span class="s4">: </span><span class="s5">&quot;admin.$cmd&quot;</span><span class="s4">,</span>
+        <span class="s4">}</span>
+        <span class="s3">return </span><span class="s1">CommandCursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">admin</span><span class="s4">[</span><span class="s5">&quot;$cmd&quot;</span><span class="s4">], </span><span class="s1">cursor</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">list_database_names</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a list of the names of all databases on the connected server. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">doc</span><span class="s4">[</span><span class="s5">&quot;name&quot;</span><span class="s4">]</span>
+                <span class="s3">for </span><span class="s1">doc </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">list_databases</span><span class="s4">(</span><span class="s1">session</span><span class="s4">, </span><span class="s1">nameOnly</span><span class="s4">=</span><span class="s3">True</span><span class="s4">)]</span>
+
+    <span class="s1">database_names </span><span class="s4">= </span><span class="s1">list_database_names</span>
+
+    <span class="s3">def </span><span class="s1">drop_database</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name_or_database</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Drop a database. 
+ 
+        Raises :class:`TypeError` if `name_or_database` is not an instance of 
+        :class:`basestring` (:class:`str` in python 3) or 
+        :class:`~pymongo.database.Database`. 
+ 
+        :Parameters: 
+          - `name_or_database`: the name of a database to drop, or a 
+            :class:`~pymongo.database.Database` instance representing the 
+            database to drop 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. note:: The :attr:`~pymongo.mongo_client.MongoClient.write_concern` of 
+           this client is automatically applied to this operation when using 
+           MongoDB &gt;= 3.4. 
+ 
+        .. versionchanged:: 3.4 
+           Apply this client's write concern automatically to this operation 
+           when connected to MongoDB &gt;= 3.4. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">name </span><span class="s4">= </span><span class="s1">name_or_database</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">database</span><span class="s4">.</span><span class="s1">Database</span><span class="s4">):</span>
+            <span class="s1">name </span><span class="s4">= </span><span class="s1">name</span><span class="s4">.</span><span class="s1">name</span>
+
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">name</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;name_or_database must be an instance &quot;</span>
+                            <span class="s5">&quot;of %s or a Database&quot; </span><span class="s4">% (</span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">,))</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_purge_index</span><span class="s4">(</span><span class="s1">name</span><span class="s4">)</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_socket_for_reads</span><span class="s4">(</span>
+                <span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">) </span><span class="s3">as </span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">slave_ok</span><span class="s4">):</span>
+            <span class="s1">self</span><span class="s4">[</span><span class="s1">name</span><span class="s4">].</span><span class="s1">_command</span><span class="s4">(</span>
+                <span class="s1">sock_info</span><span class="s4">,</span>
+                <span class="s5">&quot;dropDatabase&quot;</span><span class="s4">,</span>
+                <span class="s1">slave_ok</span><span class="s4">=</span><span class="s1">slave_ok</span><span class="s4">,</span>
+                <span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">,</span>
+                <span class="s1">write_concern</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">,</span>
+                <span class="s1">parse_write_concern_error</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                <span class="s1">session</span><span class="s4">=</span><span class="s1">session</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">get_default_database</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;DEPRECATED - Get the database named in the MongoDB connection URI. 
+ 
+        &gt;&gt;&gt; uri = 'mongodb://host/my_database' 
+        &gt;&gt;&gt; client = MongoClient(uri) 
+        &gt;&gt;&gt; db = client.get_default_database() 
+        &gt;&gt;&gt; assert db.name == 'my_database' 
+        &gt;&gt;&gt; db = client.get_database() 
+        &gt;&gt;&gt; assert db.name == 'my_database' 
+ 
+        Useful in scripts where you want to choose which database to use 
+        based only on the URI in a configuration file. 
+ 
+        .. versionchanged:: 3.5 
+           Deprecated, use :meth:`get_database` instead. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">warnings</span><span class="s4">.</span><span class="s1">warn</span><span class="s4">(</span><span class="s5">&quot;get_default_database is deprecated. Use get_database &quot;</span>
+                      <span class="s5">&quot;instead.&quot;</span><span class="s4">, </span><span class="s1">DeprecationWarning</span><span class="s4">, </span><span class="s1">stacklevel</span><span class="s4">=</span><span class="s6">2</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__default_database_name </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">'No default database defined'</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__default_database_name</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">get_database</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                     <span class="s1">write_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">read_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a :class:`~pymongo.database.Database` with the given name and 
+        options. 
+ 
+        Useful for creating a :class:`~pymongo.database.Database` with 
+        different codec options, read preference, and/or write concern from 
+        this :class:`MongoClient`. 
+ 
+          &gt;&gt;&gt; client.read_preference 
+          Primary() 
+          &gt;&gt;&gt; db1 = client.test 
+          &gt;&gt;&gt; db1.read_preference 
+          Primary() 
+          &gt;&gt;&gt; from pymongo import ReadPreference 
+          &gt;&gt;&gt; db2 = client.get_database( 
+          ...     'test', read_preference=ReadPreference.SECONDARY) 
+          &gt;&gt;&gt; db2.read_preference 
+          Secondary(tag_sets=None) 
+ 
+        :Parameters: 
+          - `name` (optional): The name of the database - a string. If ``None`` 
+            (the default) the database named in the MongoDB connection URI is 
+            returned. 
+          - `codec_options` (optional): An instance of 
+            :class:`~bson.codec_options.CodecOptions`. If ``None`` (the 
+            default) the :attr:`codec_options` of this :class:`MongoClient` is 
+            used. 
+          - `read_preference` (optional): The read preference to use. If 
+            ``None`` (the default) the :attr:`read_preference` of this 
+            :class:`MongoClient` is used. See :mod:`~pymongo.read_preferences` 
+            for options. 
+          - `write_concern` (optional): An instance of 
+            :class:`~pymongo.write_concern.WriteConcern`. If ``None`` (the 
+            default) the :attr:`write_concern` of this :class:`MongoClient` is 
+            used. 
+          - `read_concern` (optional): An instance of 
+            :class:`~pymongo.read_concern.ReadConcern`. If ``None`` (the 
+            default) the :attr:`read_concern` of this :class:`MongoClient` is 
+            used. 
+ 
+        .. versionchanged:: 3.5 
+           The `name` parameter is now optional, defaulting to the database 
+           named in the MongoDB connection URI. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">name </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__default_database_name </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span><span class="s5">'No default database defined'</span><span class="s4">)</span>
+            <span class="s1">name </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__default_database_name</span>
+
+        <span class="s3">return </span><span class="s1">database</span><span class="s4">.</span><span class="s1">Database</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">,</span>
+            <span class="s1">write_concern</span><span class="s4">, </span><span class="s1">read_concern</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_database_default_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">name</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a Database instance with the default settings.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">get_database</span><span class="s4">(</span>
+            <span class="s1">name</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">=</span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">,</span>
+            <span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">,</span>
+            <span class="s1">write_concern</span><span class="s4">=</span><span class="s1">WriteConcern</span><span class="s4">())</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">is_locked</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Is this server locked? While locked, all write operations 
+        are blocked, although read operations may still be allowed. 
+        Use :meth:`unlock` to unlock. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">ops </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_database_default_options</span><span class="s4">(</span><span class="s5">'admin'</span><span class="s4">).</span><span class="s1">current_op</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">bool</span><span class="s4">(</span><span class="s1">ops</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s5">'fsyncLock'</span><span class="s4">, </span><span class="s6">0</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">fsync</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Flush all pending writes to datafiles. 
+ 
+        Optional parameters can be passed as keyword arguments: 
+          - `lock`: If True lock the server to disallow writes. 
+          - `async`: If True don't block while synchronizing. 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+ 
+        .. warning:: `async` and `lock` can not be used together. 
+ 
+        .. warning:: MongoDB does not support the `async` option 
+                     on Windows and will raise an exception on that 
+                     platform. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">admin</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span><span class="s5">&quot;fsync&quot;</span><span class="s4">,</span>
+                           <span class="s1">read_preference</span><span class="s4">=</span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">unlock</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Unlock a previously locked server. 
+ 
+        :Parameters: 
+          - `session` (optional): a 
+            :class:`~pymongo.client_session.ClientSession`. 
+ 
+        .. versionchanged:: 3.6 
+           Added ``session`` parameter. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s5">&quot;fsyncUnlock&quot;</span><span class="s4">, </span><span class="s6">1</span><span class="s4">)])</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_socket_for_writes</span><span class="s4">() </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s6">4</span><span class="s4">:</span>
+                <span class="s3">try</span><span class="s4">:</span>
+                    <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">) </span><span class="s3">as </span><span class="s1">s</span><span class="s4">:</span>
+                        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">command</span><span class="s4">(</span>
+                            <span class="s5">&quot;admin&quot;</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s1">s</span><span class="s4">, </span><span class="s1">client</span><span class="s4">=</span><span class="s1">self</span><span class="s4">)</span>
+                <span class="s3">except </span><span class="s1">OperationFailure </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+                    <span class="s0"># Ignore &quot;DB not locked&quot; to replicate old behavior</span>
+                    <span class="s3">if </span><span class="s1">exc</span><span class="s4">.</span><span class="s1">code </span><span class="s4">!= </span><span class="s6">125</span><span class="s4">:</span>
+                        <span class="s3">raise</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">message</span><span class="s4">.</span><span class="s1">_first_batch</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s5">&quot;admin&quot;</span><span class="s4">, </span><span class="s5">&quot;$cmd.sys.unlock&quot;</span><span class="s4">,</span>
+                                     <span class="s4">{}, -</span><span class="s6">1</span><span class="s4">, </span><span class="s3">True</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">,</span>
+                                     <span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">PRIMARY</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">,</span>
+                                     <span class="s1">self</span><span class="s4">.</span><span class="s1">_event_listeners</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__enter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__exit__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">exc_type</span><span class="s4">, </span><span class="s1">exc_val</span><span class="s4">, </span><span class="s1">exc_tb</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">close</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__next__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s5">&quot;'MongoClient' object is not iterable&quot;</span><span class="s4">)</span>
+
+    <span class="s1">next </span><span class="s4">= </span><span class="s1">__next__</span>
+</pre>
+</body>
+</html>

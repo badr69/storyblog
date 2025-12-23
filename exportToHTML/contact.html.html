@@ -1,0 +1,123 @@
+<html>
+<head>
+<title>contact.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #bababa;}
+.s7 { color: #6aab73;}
+.s8 { color: #2aacb8;}
+.s9 { color: #7a7e85;}
+.s10 { color: #2aacb8;}
+.s11 { color: #cf8e6d;}
+.s12 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+contact.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %}</span><span class="s4">Contact</span><span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+<span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;container mt-5 mb-5&quot; </span><span class="s6">style</span><span class="s7">=&quot;</span><span class="s6">max-width</span><span class="s4">: </span><span class="s8">500</span><span class="s7">px</span><span class="s4">;</span><span class="s7">&quot;</span><span class="s5">&gt;</span>
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card shadow-lg border-0 p-4 rounded-4&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;h2 </span><span class="s6">class</span><span class="s7">=&quot;text-center mb-4 text-dark fw-bold&quot;</span><span class="s5">&gt;</span><span class="s4">Contact</span><span class="s5">&lt;/h2&gt;</span>
+
+        <span class="s5">&lt;form </span><span class="s6">method</span><span class="s7">=&quot;POST&quot;</span><span class="s5">&gt;</span>
+            <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">hidden_tag</span><span class="s1">() }}</span>
+
+            <span class="s9">&lt;!-- Email --&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">.</span><span class="s0">label</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-label fw-semibold&quot;</span><span class="s1">) }}</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">, </span><span class="s0">placeholder</span><span class="s1">=</span><span class="s3">&quot;Entrez votre adresse email&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">if </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger small mt-1&quot;</span><span class="s5">&gt;</span>
+                        <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">email</span><span class="s1">.</span><span class="s0">errors</span><span class="s1">[</span><span class="s10">0</span><span class="s1">] }}</span>
+                    <span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endif </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+             <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;mb-3&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">.</span><span class="s0">label</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-label fw-semibold&quot;</span><span class="s1">)  }}</span>
+                 <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;form-control&quot;</span><span class="s1">) }}</span>
+                <span class="s0">{% </span><span class="s2">for </span><span class="s0">error </span><span class="s11">in </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">.</span><span class="s0">errors %}</span>
+                    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;text-danger small mt-1&quot;</span><span class="s5">&gt;</span>
+                        <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">description</span><span class="s1">.</span><span class="s0">errors</span><span class="s1">[</span><span class="s10">0</span><span class="s1">] }}</span>
+                    <span class="s5">&lt;/div&gt;</span>
+                <span class="s0">{% </span><span class="s2">endfor </span><span class="s0">%}</span>
+            <span class="s5">&lt;/div&gt;</span>
+
+            <span class="s9">&lt;!-- Bouton --&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;d-grid&quot;</span><span class="s5">&gt;</span>
+                <span class="s1">{{ </span><span class="s0">form</span><span class="s1">.</span><span class="s0">submit</span><span class="s1">(</span><span class="s0">class</span><span class="s1">=</span><span class="s3">&quot;btn btn-dark btn-lg rounded-pill fw-bold&quot;</span><span class="s1">) }}</span>
+            <span class="s5">&lt;/div&gt;</span>
+        <span class="s5">&lt;/form&gt;</span>
+
+
+    <span class="s5">&lt;/div&gt;</span>
+<span class="s5">&lt;/div&gt;</span>
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+
+
+
+
+
+
+
+
+
+
+<span class="s12">{#{% extends &quot;base.html&quot; %}#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#{% block title %}Contact{% endblock %}#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#{% block content %}#}</span>
+<span class="s12">{#    &lt;div&gt;#}</span>
+<span class="s12">{#        &lt;h1 class=&quot;my-4 text-center&quot;&gt;Contact&lt;/h1&gt;#}</span>
+<span class="s12">{#    &lt;/div&gt;#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#    &lt;div class=&quot;container mt-5&quot;&gt;#}</span>
+<span class="s12">{#        &lt;form method=&quot;POST&quot;&gt;#}</span>
+<span class="s12">{#            {{ form.hidden_tag() }}#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#            &lt;div class=&quot;mb-3&quot;&gt;#}</span>
+<span class="s12">{#                {{ form.title.label }} {{ form.title(class=&quot;form-control&quot;) }}#}</span>
+<span class="s12">{#                {% for error in form.title.errors %}#}</span>
+<span class="s12">{#                    &lt;div class=&quot;text-danger&quot;&gt;{{ error }}&lt;/div&gt;#}</span>
+<span class="s12">{#                {% endfor %}#}</span>
+<span class="s12">{#            &lt;/div&gt;#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#            &lt;div class=&quot;mb-3&quot;&gt;#}</span>
+<span class="s12">{#                {{ form.email.label }} {{ form.email(class=&quot;form-control&quot;) }}#}</span>
+<span class="s12">{#                {% for error in form.email.errors %}#}</span>
+<span class="s12">{#                    &lt;div class=&quot;text-danger&quot;&gt;{{ error }}&lt;/div&gt;#}</span>
+<span class="s12">{#                {% endfor %}#}</span>
+<span class="s12">{#            &lt;/div&gt;#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#            &lt;div class=&quot;mb-3&quot;&gt;#}</span>
+<span class="s12">{#                {{ form.description.label }} {{ form.description(class=&quot;form-control&quot;) }}#}</span>
+<span class="s12">{#                {% for error in form.description.errors %}#}</span>
+<span class="s12">{#                    &lt;div class=&quot;text-danger&quot;&gt;{{ error }}&lt;/div&gt;#}</span>
+<span class="s12">{#                {% endfor %}#}</span>
+<span class="s12">{#            &lt;/div&gt;#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#            {{ form.submit(class=&quot;btn btn-primary&quot;) }}#}</span>
+<span class="s12">{#        &lt;/form&gt;#}</span>
+<span class="s12">{#    &lt;/div&gt;#}</span>
+<span class="s12">{##}</span>
+<span class="s12">{#{% endblock %}#}</span>
+</pre>
+</body>
+</html>

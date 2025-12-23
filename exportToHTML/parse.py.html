@@ -1,0 +1,1102 @@
+<html>
+<head>
+<title>parse.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #5f826b; font-style: italic;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #7a7e85;}
+.s6 { color: #2aacb8;}
+.s7 { color: #a5c261;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+parse.py</font>
+</center></td></tr></table>
+<pre><span class="s0">&quot;&quot;&quot;Parse (absolute and relative) URLs. 
+ 
+urlparse module is based upon the following RFC specifications. 
+ 
+RFC 3986 (STD66): &quot;Uniform Resource Identifiers&quot; by T. Berners-Lee, R. Fielding 
+and L.  Masinter, January 2005. 
+ 
+RFC 2732 : &quot;Format for Literal IPv6 Addresses in URL's by R.Hinden, B.Carpenter 
+and L.Masinter, December 1999. 
+ 
+RFC 2396:  &quot;Uniform Resource Identifiers (URI)&quot;: Generic Syntax by T. 
+Berners-Lee, R. Fielding, and L. Masinter, August 1998. 
+ 
+RFC 2368: &quot;The mailto URL scheme&quot;, by P.Hoffman , L Masinter, J. Zawinski, July 1998. 
+ 
+RFC 1808: &quot;Relative Uniform Resource Locators&quot;, by R. Fielding, UC Irvine, June 
+1995. 
+ 
+RFC 1738: &quot;Uniform Resource Locators (URL)&quot; by T. Berners-Lee, L. Masinter, M. 
+McCahill, December 1994 
+ 
+RFC 3986 is considered the current standard and any future changes to 
+urlparse module should conform with it.  The urlparse module is 
+currently not entirely compliant with this RFC due to defacto 
+scenarios for parsing, and for backward compatibility purposes, some 
+parsing quirks from older RFCs are retained. The testcases in 
+test_urlparse.py provides a good indicator of parsing behavior. 
+&quot;&quot;&quot;</span>
+
+<span class="s2">import </span><span class="s1">re</span>
+<span class="s2">import </span><span class="s1">sys</span>
+<span class="s2">import </span><span class="s1">collections</span>
+
+<span class="s1">__all__ </span><span class="s3">= [</span><span class="s4">&quot;urlparse&quot;</span><span class="s3">, </span><span class="s4">&quot;urlunparse&quot;</span><span class="s3">, </span><span class="s4">&quot;urljoin&quot;</span><span class="s3">, </span><span class="s4">&quot;urldefrag&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;urlsplit&quot;</span><span class="s3">, </span><span class="s4">&quot;urlunsplit&quot;</span><span class="s3">, </span><span class="s4">&quot;urlencode&quot;</span><span class="s3">, </span><span class="s4">&quot;parse_qs&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;parse_qsl&quot;</span><span class="s3">, </span><span class="s4">&quot;quote&quot;</span><span class="s3">, </span><span class="s4">&quot;quote_plus&quot;</span><span class="s3">, </span><span class="s4">&quot;quote_from_bytes&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;unquote&quot;</span><span class="s3">, </span><span class="s4">&quot;unquote_plus&quot;</span><span class="s3">, </span><span class="s4">&quot;unquote_to_bytes&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;DefragResult&quot;</span><span class="s3">, </span><span class="s4">&quot;ParseResult&quot;</span><span class="s3">, </span><span class="s4">&quot;SplitResult&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;DefragResultBytes&quot;</span><span class="s3">, </span><span class="s4">&quot;ParseResultBytes&quot;</span><span class="s3">, </span><span class="s4">&quot;SplitResultBytes&quot;</span><span class="s3">]</span>
+
+<span class="s5"># A classification of schemes.</span>
+<span class="s5"># The empty string classifies URLs with no scheme specified,</span>
+<span class="s5"># being the default value returned by “urlsplit” and “urlparse”.</span>
+
+<span class="s1">uses_relative </span><span class="s3">= [</span><span class="s4">''</span><span class="s3">, </span><span class="s4">'ftp'</span><span class="s3">, </span><span class="s4">'http'</span><span class="s3">, </span><span class="s4">'gopher'</span><span class="s3">, </span><span class="s4">'nntp'</span><span class="s3">, </span><span class="s4">'imap'</span><span class="s3">,</span>
+                 <span class="s4">'wais'</span><span class="s3">, </span><span class="s4">'file'</span><span class="s3">, </span><span class="s4">'https'</span><span class="s3">, </span><span class="s4">'shttp'</span><span class="s3">, </span><span class="s4">'mms'</span><span class="s3">,</span>
+                 <span class="s4">'prospero'</span><span class="s3">, </span><span class="s4">'rtsp'</span><span class="s3">, </span><span class="s4">'rtspu'</span><span class="s3">, </span><span class="s4">'sftp'</span><span class="s3">,</span>
+                 <span class="s4">'svn'</span><span class="s3">, </span><span class="s4">'svn+ssh'</span><span class="s3">, </span><span class="s4">'ws'</span><span class="s3">, </span><span class="s4">'wss'</span><span class="s3">]</span>
+
+<span class="s1">uses_netloc </span><span class="s3">= [</span><span class="s4">''</span><span class="s3">, </span><span class="s4">'ftp'</span><span class="s3">, </span><span class="s4">'http'</span><span class="s3">, </span><span class="s4">'gopher'</span><span class="s3">, </span><span class="s4">'nntp'</span><span class="s3">, </span><span class="s4">'telnet'</span><span class="s3">,</span>
+               <span class="s4">'imap'</span><span class="s3">, </span><span class="s4">'wais'</span><span class="s3">, </span><span class="s4">'file'</span><span class="s3">, </span><span class="s4">'mms'</span><span class="s3">, </span><span class="s4">'https'</span><span class="s3">, </span><span class="s4">'shttp'</span><span class="s3">,</span>
+               <span class="s4">'snews'</span><span class="s3">, </span><span class="s4">'prospero'</span><span class="s3">, </span><span class="s4">'rtsp'</span><span class="s3">, </span><span class="s4">'rtspu'</span><span class="s3">, </span><span class="s4">'rsync'</span><span class="s3">,</span>
+               <span class="s4">'svn'</span><span class="s3">, </span><span class="s4">'svn+ssh'</span><span class="s3">, </span><span class="s4">'sftp'</span><span class="s3">, </span><span class="s4">'nfs'</span><span class="s3">, </span><span class="s4">'git'</span><span class="s3">, </span><span class="s4">'git+ssh'</span><span class="s3">,</span>
+               <span class="s4">'ws'</span><span class="s3">, </span><span class="s4">'wss'</span><span class="s3">]</span>
+
+<span class="s1">uses_params </span><span class="s3">= [</span><span class="s4">''</span><span class="s3">, </span><span class="s4">'ftp'</span><span class="s3">, </span><span class="s4">'hdl'</span><span class="s3">, </span><span class="s4">'prospero'</span><span class="s3">, </span><span class="s4">'http'</span><span class="s3">, </span><span class="s4">'imap'</span><span class="s3">,</span>
+               <span class="s4">'https'</span><span class="s3">, </span><span class="s4">'shttp'</span><span class="s3">, </span><span class="s4">'rtsp'</span><span class="s3">, </span><span class="s4">'rtspu'</span><span class="s3">, </span><span class="s4">'sip'</span><span class="s3">, </span><span class="s4">'sips'</span><span class="s3">,</span>
+               <span class="s4">'mms'</span><span class="s3">, </span><span class="s4">'sftp'</span><span class="s3">, </span><span class="s4">'tel'</span><span class="s3">]</span>
+
+<span class="s5"># These are not actually used anymore, but should stay for backwards</span>
+<span class="s5"># compatibility.  (They are undocumented, but have a public-looking name.)</span>
+
+<span class="s1">non_hierarchical </span><span class="s3">= [</span><span class="s4">'gopher'</span><span class="s3">, </span><span class="s4">'hdl'</span><span class="s3">, </span><span class="s4">'mailto'</span><span class="s3">, </span><span class="s4">'news'</span><span class="s3">,</span>
+                    <span class="s4">'telnet'</span><span class="s3">, </span><span class="s4">'wais'</span><span class="s3">, </span><span class="s4">'imap'</span><span class="s3">, </span><span class="s4">'snews'</span><span class="s3">, </span><span class="s4">'sip'</span><span class="s3">, </span><span class="s4">'sips'</span><span class="s3">]</span>
+
+<span class="s1">uses_query </span><span class="s3">= [</span><span class="s4">''</span><span class="s3">, </span><span class="s4">'http'</span><span class="s3">, </span><span class="s4">'wais'</span><span class="s3">, </span><span class="s4">'imap'</span><span class="s3">, </span><span class="s4">'https'</span><span class="s3">, </span><span class="s4">'shttp'</span><span class="s3">, </span><span class="s4">'mms'</span><span class="s3">,</span>
+              <span class="s4">'gopher'</span><span class="s3">, </span><span class="s4">'rtsp'</span><span class="s3">, </span><span class="s4">'rtspu'</span><span class="s3">, </span><span class="s4">'sip'</span><span class="s3">, </span><span class="s4">'sips'</span><span class="s3">]</span>
+
+<span class="s1">uses_fragment </span><span class="s3">= [</span><span class="s4">''</span><span class="s3">, </span><span class="s4">'ftp'</span><span class="s3">, </span><span class="s4">'hdl'</span><span class="s3">, </span><span class="s4">'http'</span><span class="s3">, </span><span class="s4">'gopher'</span><span class="s3">, </span><span class="s4">'news'</span><span class="s3">,</span>
+                 <span class="s4">'nntp'</span><span class="s3">, </span><span class="s4">'wais'</span><span class="s3">, </span><span class="s4">'https'</span><span class="s3">, </span><span class="s4">'shttp'</span><span class="s3">, </span><span class="s4">'snews'</span><span class="s3">,</span>
+                 <span class="s4">'file'</span><span class="s3">, </span><span class="s4">'prospero'</span><span class="s3">]</span>
+
+<span class="s5"># Characters valid in scheme names</span>
+<span class="s1">scheme_chars </span><span class="s3">= (</span><span class="s4">'abcdefghijklmnopqrstuvwxyz'</span>
+                <span class="s4">'ABCDEFGHIJKLMNOPQRSTUVWXYZ'</span>
+                <span class="s4">'0123456789'</span>
+                <span class="s4">'+-.'</span><span class="s3">)</span>
+
+<span class="s5"># Unsafe bytes to be removed per WHATWG spec</span>
+<span class="s1">_UNSAFE_URL_BYTES_TO_REMOVE </span><span class="s3">= [</span><span class="s4">'</span><span class="s2">\t</span><span class="s4">'</span><span class="s3">, </span><span class="s4">'</span><span class="s2">\r</span><span class="s4">'</span><span class="s3">, </span><span class="s4">'</span><span class="s2">\n</span><span class="s4">'</span><span class="s3">]</span>
+
+<span class="s5"># XXX: Consider replacing with functools.lru_cache</span>
+<span class="s1">MAX_CACHE_SIZE </span><span class="s3">= </span><span class="s6">20</span>
+<span class="s1">_parse_cache </span><span class="s3">= {}</span>
+
+<span class="s2">def </span><span class="s1">clear_cache</span><span class="s3">():</span>
+    <span class="s0">&quot;&quot;&quot;Clear the parse cache and the quoters cache.&quot;&quot;&quot;</span>
+    <span class="s1">_parse_cache</span><span class="s3">.</span><span class="s1">clear</span><span class="s3">()</span>
+    <span class="s1">_safe_quoters</span><span class="s3">.</span><span class="s1">clear</span><span class="s3">()</span>
+
+
+<span class="s5"># Helpers for bytes handling</span>
+<span class="s5"># For 3.2, we deliberately require applications that</span>
+<span class="s5"># handle improperly quoted URLs to do their own</span>
+<span class="s5"># decoding and encoding. If valid use cases are</span>
+<span class="s5"># presented, we may relax this by using latin-1</span>
+<span class="s5"># decoding internally for 3.3</span>
+<span class="s1">_implicit_encoding </span><span class="s3">= </span><span class="s4">'ascii'</span>
+<span class="s1">_implicit_errors </span><span class="s3">= </span><span class="s4">'strict'</span>
+
+<span class="s2">def </span><span class="s1">_noop</span><span class="s3">(</span><span class="s1">obj</span><span class="s3">):</span>
+    <span class="s2">return </span><span class="s1">obj</span>
+
+<span class="s2">def </span><span class="s1">_encode_result</span><span class="s3">(</span><span class="s1">obj</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s1">_implicit_encoding</span><span class="s3">,</span>
+                        <span class="s1">errors</span><span class="s3">=</span><span class="s1">_implicit_errors</span><span class="s3">):</span>
+    <span class="s2">return </span><span class="s1">obj</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">_decode_args</span><span class="s3">(</span><span class="s1">args</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s1">_implicit_encoding</span><span class="s3">,</span>
+                       <span class="s1">errors</span><span class="s3">=</span><span class="s1">_implicit_errors</span><span class="s3">):</span>
+    <span class="s2">return </span><span class="s1">tuple</span><span class="s3">(</span><span class="s1">x</span><span class="s3">.</span><span class="s1">decode</span><span class="s3">(</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">) </span><span class="s2">if </span><span class="s1">x </span><span class="s2">else </span><span class="s4">'' </span><span class="s2">for </span><span class="s1">x </span><span class="s2">in </span><span class="s1">args</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">_coerce_args</span><span class="s3">(*</span><span class="s1">args</span><span class="s3">):</span>
+    <span class="s5"># Invokes decode if necessary to create str args</span>
+    <span class="s5"># and returns the coerced inputs along with</span>
+    <span class="s5"># an appropriate result coercion function</span>
+    <span class="s5">#   - noop for str inputs</span>
+    <span class="s5">#   - encoding function otherwise</span>
+    <span class="s1">str_input </span><span class="s3">= </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">args</span><span class="s3">[</span><span class="s6">0</span><span class="s3">], </span><span class="s1">str</span><span class="s3">)</span>
+    <span class="s2">for </span><span class="s1">arg </span><span class="s2">in </span><span class="s1">args</span><span class="s3">[</span><span class="s6">1</span><span class="s3">:]:</span>
+        <span class="s5"># We special-case the empty string to support the</span>
+        <span class="s5"># &quot;scheme=''&quot; default argument to some functions</span>
+        <span class="s2">if </span><span class="s1">arg </span><span class="s2">and </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">arg</span><span class="s3">, </span><span class="s1">str</span><span class="s3">) != </span><span class="s1">str_input</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;Cannot mix str and non-str arguments&quot;</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">str_input</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">args </span><span class="s3">+ (</span><span class="s1">_noop</span><span class="s3">,)</span>
+    <span class="s2">return </span><span class="s1">_decode_args</span><span class="s3">(</span><span class="s1">args</span><span class="s3">) + (</span><span class="s1">_encode_result</span><span class="s3">,)</span>
+
+<span class="s5"># Result objects are more helpful than simple tuples</span>
+<span class="s2">class </span><span class="s1">_ResultMixinStr</span><span class="s3">(</span><span class="s1">object</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Standard approach to encoding parsed results from str to bytes&quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+
+    <span class="s2">def </span><span class="s1">encode</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s4">'ascii'</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s4">'strict'</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_encoded_counterpart</span><span class="s3">(*(</span><span class="s1">x</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">) </span><span class="s2">for </span><span class="s1">x </span><span class="s2">in </span><span class="s1">self</span><span class="s3">))</span>
+
+
+<span class="s2">class </span><span class="s1">_ResultMixinBytes</span><span class="s3">(</span><span class="s1">object</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Standard approach to decoding parsed results from bytes to str&quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+
+    <span class="s2">def </span><span class="s1">decode</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s4">'ascii'</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s4">'strict'</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_decoded_counterpart</span><span class="s3">(*(</span><span class="s1">x</span><span class="s3">.</span><span class="s1">decode</span><span class="s3">(</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">) </span><span class="s2">for </span><span class="s1">x </span><span class="s2">in </span><span class="s1">self</span><span class="s3">))</span>
+
+
+<span class="s2">class </span><span class="s1">_NetlocResultMixinBase</span><span class="s3">(</span><span class="s1">object</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Shared methods for the parsed result objects containing a netloc element&quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">username</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_userinfo</span><span class="s3">[</span><span class="s6">0</span><span class="s3">]</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">password</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_userinfo</span><span class="s3">[</span><span class="s6">1</span><span class="s3">]</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">hostname</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s1">hostname </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_hostinfo</span><span class="s3">[</span><span class="s6">0</span><span class="s3">]</span>
+        <span class="s2">if not </span><span class="s1">hostname</span><span class="s3">:</span>
+            <span class="s2">return None</span>
+        <span class="s5"># Scoped IPv6 address may have zone info, which must not be lowercased</span>
+        <span class="s5"># like http://[fe80::822a:a8ff:fe49:470c%tESt]:1234/keys</span>
+        <span class="s1">separator </span><span class="s3">= </span><span class="s4">'%' </span><span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">hostname</span><span class="s3">, </span><span class="s1">str</span><span class="s3">) </span><span class="s2">else </span><span class="s7">b'%'</span>
+        <span class="s1">hostname</span><span class="s3">, </span><span class="s1">percent</span><span class="s3">, </span><span class="s1">zone </span><span class="s3">= </span><span class="s1">hostname</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s1">separator</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">hostname</span><span class="s3">.</span><span class="s1">lower</span><span class="s3">() + </span><span class="s1">percent </span><span class="s3">+ </span><span class="s1">zone</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">port</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s1">port </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_hostinfo</span><span class="s3">[</span><span class="s6">1</span><span class="s3">]</span>
+        <span class="s2">if </span><span class="s1">port </span><span class="s2">is not None</span><span class="s3">:</span>
+            <span class="s1">port </span><span class="s3">= </span><span class="s1">int</span><span class="s3">(</span><span class="s1">port</span><span class="s3">, </span><span class="s6">10</span><span class="s3">)</span>
+            <span class="s2">if not </span><span class="s3">( </span><span class="s6">0 </span><span class="s3">&lt;= </span><span class="s1">port </span><span class="s3">&lt;= </span><span class="s6">65535</span><span class="s3">):</span>
+                <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;Port out of range 0-65535&quot;</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">port</span>
+
+
+<span class="s2">class </span><span class="s1">_NetlocResultMixinStr</span><span class="s3">(</span><span class="s1">_NetlocResultMixinBase</span><span class="s3">, </span><span class="s1">_ResultMixinStr</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">_userinfo</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s1">netloc </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">netloc</span>
+        <span class="s1">userinfo</span><span class="s3">, </span><span class="s1">have_info</span><span class="s3">, </span><span class="s1">hostinfo </span><span class="s3">= </span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s4">'@'</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">have_info</span><span class="s3">:</span>
+            <span class="s1">username</span><span class="s3">, </span><span class="s1">have_password</span><span class="s3">, </span><span class="s1">password </span><span class="s3">= </span><span class="s1">userinfo</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">)</span>
+            <span class="s2">if not </span><span class="s1">have_password</span><span class="s3">:</span>
+                <span class="s1">password </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">username </span><span class="s3">= </span><span class="s1">password </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">return </span><span class="s1">username</span><span class="s3">, </span><span class="s1">password</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">_hostinfo</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s1">netloc </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">netloc</span>
+        <span class="s1">_</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">hostinfo </span><span class="s3">= </span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s4">'@'</span><span class="s3">)</span>
+        <span class="s1">_</span><span class="s3">, </span><span class="s1">have_open_br</span><span class="s3">, </span><span class="s1">bracketed </span><span class="s3">= </span><span class="s1">hostinfo</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">'['</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">have_open_br</span><span class="s3">:</span>
+            <span class="s1">hostname</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">bracketed</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">']'</span><span class="s3">)</span>
+            <span class="s1">_</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">port</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">)</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">hostname</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">hostinfo</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">)</span>
+        <span class="s2">if not </span><span class="s1">port</span><span class="s3">:</span>
+            <span class="s1">port </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">return </span><span class="s1">hostname</span><span class="s3">, </span><span class="s1">port</span>
+
+
+<span class="s2">class </span><span class="s1">_NetlocResultMixinBytes</span><span class="s3">(</span><span class="s1">_NetlocResultMixinBase</span><span class="s3">, </span><span class="s1">_ResultMixinBytes</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">_userinfo</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s1">netloc </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">netloc</span>
+        <span class="s1">userinfo</span><span class="s3">, </span><span class="s1">have_info</span><span class="s3">, </span><span class="s1">hostinfo </span><span class="s3">= </span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s7">b'@'</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">have_info</span><span class="s3">:</span>
+            <span class="s1">username</span><span class="s3">, </span><span class="s1">have_password</span><span class="s3">, </span><span class="s1">password </span><span class="s3">= </span><span class="s1">userinfo</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s7">b':'</span><span class="s3">)</span>
+            <span class="s2">if not </span><span class="s1">have_password</span><span class="s3">:</span>
+                <span class="s1">password </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">username </span><span class="s3">= </span><span class="s1">password </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">return </span><span class="s1">username</span><span class="s3">, </span><span class="s1">password</span>
+
+    <span class="s3">@</span><span class="s1">property</span>
+    <span class="s2">def </span><span class="s1">_hostinfo</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s1">netloc </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">netloc</span>
+        <span class="s1">_</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">hostinfo </span><span class="s3">= </span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s7">b'@'</span><span class="s3">)</span>
+        <span class="s1">_</span><span class="s3">, </span><span class="s1">have_open_br</span><span class="s3">, </span><span class="s1">bracketed </span><span class="s3">= </span><span class="s1">hostinfo</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s7">b'['</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">have_open_br</span><span class="s3">:</span>
+            <span class="s1">hostname</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">bracketed</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s7">b']'</span><span class="s3">)</span>
+            <span class="s1">_</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">port</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s7">b':'</span><span class="s3">)</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">hostname</span><span class="s3">, </span><span class="s1">_</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">hostinfo</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s7">b':'</span><span class="s3">)</span>
+        <span class="s2">if not </span><span class="s1">port</span><span class="s3">:</span>
+            <span class="s1">port </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">return </span><span class="s1">hostname</span><span class="s3">, </span><span class="s1">port</span>
+
+
+<span class="s2">from </span><span class="s1">collections </span><span class="s2">import </span><span class="s1">namedtuple</span>
+
+<span class="s1">_DefragResultBase </span><span class="s3">= </span><span class="s1">namedtuple</span><span class="s3">(</span><span class="s4">'DefragResult'</span><span class="s3">, </span><span class="s4">'url fragment'</span><span class="s3">)</span>
+<span class="s1">_SplitResultBase </span><span class="s3">= </span><span class="s1">namedtuple</span><span class="s3">(</span>
+    <span class="s4">'SplitResult'</span><span class="s3">, </span><span class="s4">'scheme netloc path query fragment'</span><span class="s3">)</span>
+<span class="s1">_ParseResultBase </span><span class="s3">= </span><span class="s1">namedtuple</span><span class="s3">(</span>
+    <span class="s4">'ParseResult'</span><span class="s3">, </span><span class="s4">'scheme netloc path params query fragment'</span><span class="s3">)</span>
+
+<span class="s1">_DefragResultBase</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+DefragResult(url, fragment) 
+ 
+A 2-tuple that contains the url without fragment identifier and the fragment 
+identifier as a separate argument. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_DefragResultBase</span><span class="s3">.</span><span class="s1">url</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot;The URL with no fragment identifier.&quot;&quot;&quot;</span>
+
+<span class="s1">_DefragResultBase</span><span class="s3">.</span><span class="s1">fragment</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+Fragment identifier separated from URL, that allows indirect identification of a 
+secondary resource by reference to a primary resource and additional identifying 
+information. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+SplitResult(scheme, netloc, path, query, fragment) 
+ 
+A 5-tuple that contains the different components of a URL. Similar to 
+ParseResult, but does not split params. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">scheme</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot;Specifies URL scheme for the request.&quot;&quot;&quot;</span>
+
+<span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+Network location where the request is made to. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">path</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+The hierarchical path, such as the path to a file to download. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">query</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+The query component, that contains non-hierarchical data, that along with data 
+in path component, identifies a resource in the scope of URI's scheme and 
+network location. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">fragment</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+Fragment identifier, that allows indirect identification of a secondary resource 
+by reference to a primary resource and additional identifying information. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+ParseResult(scheme, netloc, path, params,  query, fragment) 
+ 
+A 6-tuple that contains components of a parsed URL. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">scheme</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">scheme</span><span class="s3">.</span><span class="s1">__doc__</span>
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">__doc__</span>
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">path</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">path</span><span class="s3">.</span><span class="s1">__doc__</span>
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">params</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s4">&quot;&quot;&quot; 
+Parameters for last path element used to dereference the URI in order to provide 
+access to perform some operation on the resource. 
+&quot;&quot;&quot;</span>
+
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">query</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">query</span><span class="s3">.</span><span class="s1">__doc__</span>
+<span class="s1">_ParseResultBase</span><span class="s3">.</span><span class="s1">fragment</span><span class="s3">.</span><span class="s1">__doc__ </span><span class="s3">= </span><span class="s1">_SplitResultBase</span><span class="s3">.</span><span class="s1">fragment</span><span class="s3">.</span><span class="s1">__doc__</span>
+
+
+<span class="s5"># For backwards compatibility, alias _NetlocResultMixinStr</span>
+<span class="s5"># ResultBase is no longer part of the documented API, but it is</span>
+<span class="s5"># retained since deprecating it isn't worth the hassle</span>
+<span class="s1">ResultBase </span><span class="s3">= </span><span class="s1">_NetlocResultMixinStr</span>
+
+<span class="s5"># Structured result objects for string data</span>
+<span class="s2">class </span><span class="s1">DefragResult</span><span class="s3">(</span><span class="s1">_DefragResultBase</span><span class="s3">, </span><span class="s1">_ResultMixinStr</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+    <span class="s2">def </span><span class="s1">geturl</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">if </span><span class="s1">self</span><span class="s3">.</span><span class="s1">fragment</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">url </span><span class="s3">+ </span><span class="s4">'#' </span><span class="s3">+ </span><span class="s1">self</span><span class="s3">.</span><span class="s1">fragment</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">url</span>
+
+<span class="s2">class </span><span class="s1">SplitResult</span><span class="s3">(</span><span class="s1">_SplitResultBase</span><span class="s3">, </span><span class="s1">_NetlocResultMixinStr</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+    <span class="s2">def </span><span class="s1">geturl</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">urlunsplit</span><span class="s3">(</span><span class="s1">self</span><span class="s3">)</span>
+
+<span class="s2">class </span><span class="s1">ParseResult</span><span class="s3">(</span><span class="s1">_ParseResultBase</span><span class="s3">, </span><span class="s1">_NetlocResultMixinStr</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+    <span class="s2">def </span><span class="s1">geturl</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">urlunparse</span><span class="s3">(</span><span class="s1">self</span><span class="s3">)</span>
+
+<span class="s5"># Structured result objects for bytes data</span>
+<span class="s2">class </span><span class="s1">DefragResultBytes</span><span class="s3">(</span><span class="s1">_DefragResultBase</span><span class="s3">, </span><span class="s1">_ResultMixinBytes</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+    <span class="s2">def </span><span class="s1">geturl</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">if </span><span class="s1">self</span><span class="s3">.</span><span class="s1">fragment</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">url </span><span class="s3">+ </span><span class="s7">b'#' </span><span class="s3">+ </span><span class="s1">self</span><span class="s3">.</span><span class="s1">fragment</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">self</span><span class="s3">.</span><span class="s1">url</span>
+
+<span class="s2">class </span><span class="s1">SplitResultBytes</span><span class="s3">(</span><span class="s1">_SplitResultBase</span><span class="s3">, </span><span class="s1">_NetlocResultMixinBytes</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+    <span class="s2">def </span><span class="s1">geturl</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">urlunsplit</span><span class="s3">(</span><span class="s1">self</span><span class="s3">)</span>
+
+<span class="s2">class </span><span class="s1">ParseResultBytes</span><span class="s3">(</span><span class="s1">_ParseResultBase</span><span class="s3">, </span><span class="s1">_NetlocResultMixinBytes</span><span class="s3">):</span>
+    <span class="s1">__slots__ </span><span class="s3">= ()</span>
+    <span class="s2">def </span><span class="s1">geturl</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">urlunparse</span><span class="s3">(</span><span class="s1">self</span><span class="s3">)</span>
+
+<span class="s5"># Set up the encode/decode result pairs</span>
+<span class="s2">def </span><span class="s1">_fix_result_transcoding</span><span class="s3">():</span>
+    <span class="s1">_result_pairs </span><span class="s3">= (</span>
+        <span class="s3">(</span><span class="s1">DefragResult</span><span class="s3">, </span><span class="s1">DefragResultBytes</span><span class="s3">),</span>
+        <span class="s3">(</span><span class="s1">SplitResult</span><span class="s3">, </span><span class="s1">SplitResultBytes</span><span class="s3">),</span>
+        <span class="s3">(</span><span class="s1">ParseResult</span><span class="s3">, </span><span class="s1">ParseResultBytes</span><span class="s3">),</span>
+    <span class="s3">)</span>
+    <span class="s2">for </span><span class="s1">_decoded</span><span class="s3">, </span><span class="s1">_encoded </span><span class="s2">in </span><span class="s1">_result_pairs</span><span class="s3">:</span>
+        <span class="s1">_decoded</span><span class="s3">.</span><span class="s1">_encoded_counterpart </span><span class="s3">= </span><span class="s1">_encoded</span>
+        <span class="s1">_encoded</span><span class="s3">.</span><span class="s1">_decoded_counterpart </span><span class="s3">= </span><span class="s1">_decoded</span>
+
+<span class="s1">_fix_result_transcoding</span><span class="s3">()</span>
+<span class="s2">del </span><span class="s1">_fix_result_transcoding</span>
+
+<span class="s2">def </span><span class="s1">urlparse</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">=</span><span class="s4">''</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">=</span><span class="s2">True</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Parse a URL into 6 components: 
+    &lt;scheme&gt;://&lt;netloc&gt;/&lt;path&gt;;&lt;params&gt;?&lt;query&gt;#&lt;fragment&gt; 
+    Return a 6-tuple: (scheme, netloc, path, params, query, fragment). 
+    Note that we don't break the components up in smaller bits 
+    (e.g. netloc is a single string) and we don't expand % escapes.&quot;&quot;&quot;</span>
+    <span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= </span><span class="s1">_coerce_args</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">)</span>
+    <span class="s1">splitresult </span><span class="s3">= </span><span class="s1">urlsplit</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">)</span>
+    <span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment </span><span class="s3">= </span><span class="s1">splitresult</span>
+    <span class="s2">if </span><span class="s1">scheme </span><span class="s2">in </span><span class="s1">uses_params </span><span class="s2">and </span><span class="s4">';' </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+        <span class="s1">url</span><span class="s3">, </span><span class="s1">params </span><span class="s3">= </span><span class="s1">_splitparams</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s1">params </span><span class="s3">= </span><span class="s4">''</span>
+    <span class="s1">result </span><span class="s3">= </span><span class="s1">ParseResult</span><span class="s3">(</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">params</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">result</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">_splitparams</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s2">if </span><span class="s4">'/'  </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+        <span class="s1">i </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">find</span><span class="s3">(</span><span class="s4">';'</span><span class="s3">, </span><span class="s1">url</span><span class="s3">.</span><span class="s1">rfind</span><span class="s3">(</span><span class="s4">'/'</span><span class="s3">))</span>
+        <span class="s2">if </span><span class="s1">i </span><span class="s3">&lt; </span><span class="s6">0</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">url</span><span class="s3">, </span><span class="s4">''</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s1">i </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">find</span><span class="s3">(</span><span class="s4">';'</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">url</span><span class="s3">[:</span><span class="s1">i</span><span class="s3">], </span><span class="s1">url</span><span class="s3">[</span><span class="s1">i</span><span class="s3">+</span><span class="s6">1</span><span class="s3">:]</span>
+
+<span class="s2">def </span><span class="s1">_splitnetloc</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">start</span><span class="s3">=</span><span class="s6">0</span><span class="s3">):</span>
+    <span class="s1">delim </span><span class="s3">= </span><span class="s1">len</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)   </span><span class="s5"># position of end of domain part of url, default is end</span>
+    <span class="s2">for </span><span class="s1">c </span><span class="s2">in </span><span class="s4">'/?#'</span><span class="s3">:    </span><span class="s5"># look for delimiters; the order is NOT important</span>
+        <span class="s1">wdelim </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">find</span><span class="s3">(</span><span class="s1">c</span><span class="s3">, </span><span class="s1">start</span><span class="s3">)        </span><span class="s5"># find first of this delim</span>
+        <span class="s2">if </span><span class="s1">wdelim </span><span class="s3">&gt;= </span><span class="s6">0</span><span class="s3">:                    </span><span class="s5"># if found</span>
+            <span class="s1">delim </span><span class="s3">= </span><span class="s1">min</span><span class="s3">(</span><span class="s1">delim</span><span class="s3">, </span><span class="s1">wdelim</span><span class="s3">)     </span><span class="s5"># use earliest delim position</span>
+    <span class="s2">return </span><span class="s1">url</span><span class="s3">[</span><span class="s1">start</span><span class="s3">:</span><span class="s1">delim</span><span class="s3">], </span><span class="s1">url</span><span class="s3">[</span><span class="s1">delim</span><span class="s3">:]   </span><span class="s5"># return (domain, rest)</span>
+
+<span class="s2">def </span><span class="s1">_checknetloc</span><span class="s3">(</span><span class="s1">netloc</span><span class="s3">):</span>
+    <span class="s2">if not </span><span class="s1">netloc </span><span class="s2">or not </span><span class="s1">any</span><span class="s3">(</span><span class="s1">ord</span><span class="s3">(</span><span class="s1">c</span><span class="s3">) &gt; </span><span class="s6">127 </span><span class="s2">for </span><span class="s1">c </span><span class="s2">in </span><span class="s1">netloc</span><span class="s3">):</span>
+        <span class="s2">return</span>
+    <span class="s5"># looking for characters like \u2100 that expand to 'a/c'</span>
+    <span class="s5"># IDNA uses NFKC equivalence, so normalize for this check</span>
+    <span class="s2">import </span><span class="s1">unicodedata</span>
+    <span class="s1">n </span><span class="s3">= </span><span class="s1">netloc</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">'@'</span><span class="s3">, </span><span class="s4">''</span><span class="s3">)   </span><span class="s5"># ignore characters already included</span>
+    <span class="s1">n </span><span class="s3">= </span><span class="s1">n</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">, </span><span class="s4">''</span><span class="s3">)        </span><span class="s5"># but not the surrounding text</span>
+    <span class="s1">n </span><span class="s3">= </span><span class="s1">n</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">'#'</span><span class="s3">, </span><span class="s4">''</span><span class="s3">)</span>
+    <span class="s1">n </span><span class="s3">= </span><span class="s1">n</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">'?'</span><span class="s3">, </span><span class="s4">''</span><span class="s3">)</span>
+    <span class="s1">netloc2 </span><span class="s3">= </span><span class="s1">unicodedata</span><span class="s3">.</span><span class="s1">normalize</span><span class="s3">(</span><span class="s4">'NFKC'</span><span class="s3">, </span><span class="s1">n</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">n </span><span class="s3">== </span><span class="s1">netloc2</span><span class="s3">:</span>
+        <span class="s2">return</span>
+    <span class="s2">for </span><span class="s1">c </span><span class="s2">in </span><span class="s4">'/?#@:'</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">c </span><span class="s2">in </span><span class="s1">netloc2</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;netloc '&quot; </span><span class="s3">+ </span><span class="s1">netloc </span><span class="s3">+ </span><span class="s4">&quot;' contains invalid &quot; </span><span class="s3">+</span>
+                             <span class="s4">&quot;characters under NFKC normalization&quot;</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">_remove_unsafe_bytes_from_url</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s2">for </span><span class="s1">b </span><span class="s2">in </span><span class="s1">_UNSAFE_URL_BYTES_TO_REMOVE</span><span class="s3">:</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s1">b</span><span class="s3">, </span><span class="s4">&quot;&quot;</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">url</span>
+
+<span class="s2">def </span><span class="s1">urlsplit</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">=</span><span class="s4">''</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">=</span><span class="s2">True</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Parse a URL into 5 components: 
+    &lt;scheme&gt;://&lt;netloc&gt;/&lt;path&gt;?&lt;query&gt;#&lt;fragment&gt; 
+    Return a 5-tuple: (scheme, netloc, path, query, fragment). 
+    Note that we don't break the components up in smaller bits 
+    (e.g. netloc is a single string) and we don't expand % escapes.&quot;&quot;&quot;</span>
+    <span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= </span><span class="s1">_coerce_args</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">)</span>
+    <span class="s1">url </span><span class="s3">= </span><span class="s1">_remove_unsafe_bytes_from_url</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s1">scheme </span><span class="s3">= </span><span class="s1">_remove_unsafe_bytes_from_url</span><span class="s3">(</span><span class="s1">scheme</span><span class="s3">)</span>
+    <span class="s1">allow_fragments </span><span class="s3">= </span><span class="s1">bool</span><span class="s3">(</span><span class="s1">allow_fragments</span><span class="s3">)</span>
+    <span class="s1">key </span><span class="s3">= </span><span class="s1">url</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">, </span><span class="s1">type</span><span class="s3">(</span><span class="s1">url</span><span class="s3">), </span><span class="s1">type</span><span class="s3">(</span><span class="s1">scheme</span><span class="s3">)</span>
+    <span class="s1">cached </span><span class="s3">= </span><span class="s1">_parse_cache</span><span class="s3">.</span><span class="s1">get</span><span class="s3">(</span><span class="s1">key</span><span class="s3">, </span><span class="s2">None</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">cached</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">cached</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">len</span><span class="s3">(</span><span class="s1">_parse_cache</span><span class="s3">) &gt;= </span><span class="s1">MAX_CACHE_SIZE</span><span class="s3">: </span><span class="s5"># avoid runaway growth</span>
+        <span class="s1">clear_cache</span><span class="s3">()</span>
+    <span class="s1">netloc </span><span class="s3">= </span><span class="s1">query </span><span class="s3">= </span><span class="s1">fragment </span><span class="s3">= </span><span class="s4">''</span>
+    <span class="s1">i </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">find</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">i </span><span class="s3">&gt; </span><span class="s6">0</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">url</span><span class="s3">[:</span><span class="s1">i</span><span class="s3">] == </span><span class="s4">'http'</span><span class="s3">: </span><span class="s5"># optimize the common case</span>
+            <span class="s1">scheme </span><span class="s3">= </span><span class="s1">url</span><span class="s3">[:</span><span class="s1">i</span><span class="s3">].</span><span class="s1">lower</span><span class="s3">()</span>
+            <span class="s1">url </span><span class="s3">= </span><span class="s1">url</span><span class="s3">[</span><span class="s1">i</span><span class="s3">+</span><span class="s6">1</span><span class="s3">:]</span>
+            <span class="s2">if </span><span class="s1">url</span><span class="s3">[:</span><span class="s6">2</span><span class="s3">] == </span><span class="s4">'//'</span><span class="s3">:</span>
+                <span class="s1">netloc</span><span class="s3">, </span><span class="s1">url </span><span class="s3">= </span><span class="s1">_splitnetloc</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s6">2</span><span class="s3">)</span>
+                <span class="s2">if </span><span class="s3">((</span><span class="s4">'[' </span><span class="s2">in </span><span class="s1">netloc </span><span class="s2">and </span><span class="s4">']' </span><span class="s2">not in </span><span class="s1">netloc</span><span class="s3">) </span><span class="s2">or</span>
+                        <span class="s3">(</span><span class="s4">']' </span><span class="s2">in </span><span class="s1">netloc </span><span class="s2">and </span><span class="s4">'[' </span><span class="s2">not in </span><span class="s1">netloc</span><span class="s3">)):</span>
+                    <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;Invalid IPv6 URL&quot;</span><span class="s3">)</span>
+            <span class="s2">if </span><span class="s1">allow_fragments </span><span class="s2">and </span><span class="s4">'#' </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+                <span class="s1">url</span><span class="s3">, </span><span class="s1">fragment </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'#'</span><span class="s3">, </span><span class="s6">1</span><span class="s3">)</span>
+            <span class="s2">if </span><span class="s4">'?' </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+                <span class="s1">url</span><span class="s3">, </span><span class="s1">query </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'?'</span><span class="s3">, </span><span class="s6">1</span><span class="s3">)</span>
+            <span class="s1">_checknetloc</span><span class="s3">(</span><span class="s1">netloc</span><span class="s3">)</span>
+            <span class="s1">v </span><span class="s3">= </span><span class="s1">SplitResult</span><span class="s3">(</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)</span>
+            <span class="s1">_parse_cache</span><span class="s3">[</span><span class="s1">key</span><span class="s3">] = </span><span class="s1">v</span>
+            <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">v</span><span class="s3">)</span>
+        <span class="s2">for </span><span class="s1">c </span><span class="s2">in </span><span class="s1">url</span><span class="s3">[:</span><span class="s1">i</span><span class="s3">]:</span>
+            <span class="s2">if </span><span class="s1">c </span><span class="s2">not in </span><span class="s1">scheme_chars</span><span class="s3">:</span>
+                <span class="s2">break</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s5"># make sure &quot;url&quot; is not actually a port number (in which case</span>
+            <span class="s5"># &quot;scheme&quot; is really part of the path)</span>
+            <span class="s1">rest </span><span class="s3">= </span><span class="s1">url</span><span class="s3">[</span><span class="s1">i</span><span class="s3">+</span><span class="s6">1</span><span class="s3">:]</span>
+            <span class="s2">if not </span><span class="s1">rest </span><span class="s2">or </span><span class="s1">any</span><span class="s3">(</span><span class="s1">c </span><span class="s2">not in </span><span class="s4">'0123456789' </span><span class="s2">for </span><span class="s1">c </span><span class="s2">in </span><span class="s1">rest</span><span class="s3">):</span>
+                <span class="s5"># not a port number</span>
+                <span class="s1">scheme</span><span class="s3">, </span><span class="s1">url </span><span class="s3">= </span><span class="s1">url</span><span class="s3">[:</span><span class="s1">i</span><span class="s3">].</span><span class="s1">lower</span><span class="s3">(), </span><span class="s1">rest</span>
+
+    <span class="s2">if </span><span class="s1">url</span><span class="s3">[:</span><span class="s6">2</span><span class="s3">] == </span><span class="s4">'//'</span><span class="s3">:</span>
+        <span class="s1">netloc</span><span class="s3">, </span><span class="s1">url </span><span class="s3">= </span><span class="s1">_splitnetloc</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s6">2</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s3">((</span><span class="s4">'[' </span><span class="s2">in </span><span class="s1">netloc </span><span class="s2">and </span><span class="s4">']' </span><span class="s2">not in </span><span class="s1">netloc</span><span class="s3">) </span><span class="s2">or</span>
+                <span class="s3">(</span><span class="s4">']' </span><span class="s2">in </span><span class="s1">netloc </span><span class="s2">and </span><span class="s4">'[' </span><span class="s2">not in </span><span class="s1">netloc</span><span class="s3">)):</span>
+            <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;Invalid IPv6 URL&quot;</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">allow_fragments </span><span class="s2">and </span><span class="s4">'#' </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+        <span class="s1">url</span><span class="s3">, </span><span class="s1">fragment </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'#'</span><span class="s3">, </span><span class="s6">1</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s4">'?' </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+        <span class="s1">url</span><span class="s3">, </span><span class="s1">query </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'?'</span><span class="s3">, </span><span class="s6">1</span><span class="s3">)</span>
+    <span class="s1">_checknetloc</span><span class="s3">(</span><span class="s1">netloc</span><span class="s3">)</span>
+    <span class="s1">v </span><span class="s3">= </span><span class="s1">SplitResult</span><span class="s3">(</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)</span>
+    <span class="s1">_parse_cache</span><span class="s3">[</span><span class="s1">key</span><span class="s3">] = </span><span class="s1">v</span>
+    <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">v</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">urlunparse</span><span class="s3">(</span><span class="s1">components</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Put a parsed URL back together again.  This may result in a 
+    slightly different, but equivalent URL, if the URL that was parsed 
+    originally had redundant delimiters, e.g. a ? with an empty query 
+    (the draft states that these are equivalent).&quot;&quot;&quot;</span>
+    <span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">params</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= (</span>
+                                                  <span class="s1">_coerce_args</span><span class="s3">(*</span><span class="s1">components</span><span class="s3">))</span>
+    <span class="s2">if </span><span class="s1">params</span><span class="s3">:</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s4">&quot;%s;%s&quot; </span><span class="s3">% (</span><span class="s1">url</span><span class="s3">, </span><span class="s1">params</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">urlunsplit</span><span class="s3">((</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)))</span>
+
+<span class="s2">def </span><span class="s1">urlunsplit</span><span class="s3">(</span><span class="s1">components</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Combine the elements of a tuple as returned by urlsplit() into a 
+    complete URL as a string. The data argument can be any five-item iterable. 
+    This may result in a slightly different, but equivalent URL, if the URL that 
+    was parsed originally had unnecessary delimiters (for example, a ? with an 
+    empty query; the RFC states that these are equivalent).&quot;&quot;&quot;</span>
+    <span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= (</span>
+                                          <span class="s1">_coerce_args</span><span class="s3">(*</span><span class="s1">components</span><span class="s3">))</span>
+    <span class="s2">if </span><span class="s1">netloc </span><span class="s2">or </span><span class="s3">(</span><span class="s1">scheme </span><span class="s2">and </span><span class="s1">scheme </span><span class="s2">in </span><span class="s1">uses_netloc </span><span class="s2">and </span><span class="s1">url</span><span class="s3">[:</span><span class="s6">2</span><span class="s3">] != </span><span class="s4">'//'</span><span class="s3">):</span>
+        <span class="s2">if </span><span class="s1">url </span><span class="s2">and </span><span class="s1">url</span><span class="s3">[:</span><span class="s6">1</span><span class="s3">] != </span><span class="s4">'/'</span><span class="s3">: </span><span class="s1">url </span><span class="s3">= </span><span class="s4">'/' </span><span class="s3">+ </span><span class="s1">url</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s4">'//' </span><span class="s3">+ (</span><span class="s1">netloc </span><span class="s2">or </span><span class="s4">''</span><span class="s3">) + </span><span class="s1">url</span>
+    <span class="s2">if </span><span class="s1">scheme</span><span class="s3">:</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s1">scheme </span><span class="s3">+ </span><span class="s4">':' </span><span class="s3">+ </span><span class="s1">url</span>
+    <span class="s2">if </span><span class="s1">query</span><span class="s3">:</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s1">url </span><span class="s3">+ </span><span class="s4">'?' </span><span class="s3">+ </span><span class="s1">query</span>
+    <span class="s2">if </span><span class="s1">fragment</span><span class="s3">:</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s1">url </span><span class="s3">+ </span><span class="s4">'#' </span><span class="s3">+ </span><span class="s1">fragment</span>
+    <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">urljoin</span><span class="s3">(</span><span class="s1">base</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">=</span><span class="s2">True</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Join a base URL and a possibly relative URL to form an absolute 
+    interpretation of the latter.&quot;&quot;&quot;</span>
+    <span class="s2">if not </span><span class="s1">base</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">url</span>
+    <span class="s2">if not </span><span class="s1">url</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">base</span>
+
+    <span class="s1">base</span><span class="s3">, </span><span class="s1">url</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= </span><span class="s1">_coerce_args</span><span class="s3">(</span><span class="s1">base</span><span class="s3">, </span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s1">bscheme</span><span class="s3">, </span><span class="s1">bnetloc</span><span class="s3">, </span><span class="s1">bpath</span><span class="s3">, </span><span class="s1">bparams</span><span class="s3">, </span><span class="s1">bquery</span><span class="s3">, </span><span class="s1">bfragment </span><span class="s3">= </span><span class="s1">\</span>
+            <span class="s1">urlparse</span><span class="s3">(</span><span class="s1">base</span><span class="s3">, </span><span class="s4">''</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">)</span>
+    <span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">path</span><span class="s3">, </span><span class="s1">params</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment </span><span class="s3">= </span><span class="s1">\</span>
+            <span class="s1">urlparse</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">bscheme</span><span class="s3">, </span><span class="s1">allow_fragments</span><span class="s3">)</span>
+
+    <span class="s2">if </span><span class="s1">scheme </span><span class="s3">!= </span><span class="s1">bscheme </span><span class="s2">or </span><span class="s1">scheme </span><span class="s2">not in </span><span class="s1">uses_relative</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">scheme </span><span class="s2">in </span><span class="s1">uses_netloc</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">netloc</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">urlunparse</span><span class="s3">((</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">path</span><span class="s3">,</span>
+                                              <span class="s1">params</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)))</span>
+        <span class="s1">netloc </span><span class="s3">= </span><span class="s1">bnetloc</span>
+
+    <span class="s2">if not </span><span class="s1">path </span><span class="s2">and not </span><span class="s1">params</span><span class="s3">:</span>
+        <span class="s1">path </span><span class="s3">= </span><span class="s1">bpath</span>
+        <span class="s1">params </span><span class="s3">= </span><span class="s1">bparams</span>
+        <span class="s2">if not </span><span class="s1">query</span><span class="s3">:</span>
+            <span class="s1">query </span><span class="s3">= </span><span class="s1">bquery</span>
+        <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">urlunparse</span><span class="s3">((</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s1">path</span><span class="s3">,</span>
+                                          <span class="s1">params</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)))</span>
+
+    <span class="s1">base_parts </span><span class="s3">= </span><span class="s1">bpath</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'/'</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">base_parts</span><span class="s3">[-</span><span class="s6">1</span><span class="s3">] != </span><span class="s4">''</span><span class="s3">:</span>
+        <span class="s5"># the last item is not a directory, so will not be taken into account</span>
+        <span class="s5"># in resolving the relative path</span>
+        <span class="s2">del </span><span class="s1">base_parts</span><span class="s3">[-</span><span class="s6">1</span><span class="s3">]</span>
+
+    <span class="s5"># for rfc3986, ignore all base path should the first character be root.</span>
+    <span class="s2">if </span><span class="s1">path</span><span class="s3">[:</span><span class="s6">1</span><span class="s3">] == </span><span class="s4">'/'</span><span class="s3">:</span>
+        <span class="s1">segments </span><span class="s3">= </span><span class="s1">path</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'/'</span><span class="s3">)</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s1">segments </span><span class="s3">= </span><span class="s1">base_parts </span><span class="s3">+ </span><span class="s1">path</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'/'</span><span class="s3">)</span>
+        <span class="s5"># filter out elements that would cause redundant slashes on re-joining</span>
+        <span class="s5"># the resolved_path</span>
+        <span class="s1">segments</span><span class="s3">[</span><span class="s6">1</span><span class="s3">:-</span><span class="s6">1</span><span class="s3">] = </span><span class="s1">filter</span><span class="s3">(</span><span class="s2">None</span><span class="s3">, </span><span class="s1">segments</span><span class="s3">[</span><span class="s6">1</span><span class="s3">:-</span><span class="s6">1</span><span class="s3">])</span>
+
+    <span class="s1">resolved_path </span><span class="s3">= []</span>
+
+    <span class="s2">for </span><span class="s1">seg </span><span class="s2">in </span><span class="s1">segments</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">seg </span><span class="s3">== </span><span class="s4">'..'</span><span class="s3">:</span>
+            <span class="s2">try</span><span class="s3">:</span>
+                <span class="s1">resolved_path</span><span class="s3">.</span><span class="s1">pop</span><span class="s3">()</span>
+            <span class="s2">except </span><span class="s1">IndexError</span><span class="s3">:</span>
+                <span class="s5"># ignore any .. segments that would otherwise cause an IndexError</span>
+                <span class="s5"># when popped from resolved_path if resolving for rfc3986</span>
+                <span class="s2">pass</span>
+        <span class="s2">elif </span><span class="s1">seg </span><span class="s3">== </span><span class="s4">'.'</span><span class="s3">:</span>
+            <span class="s2">continue</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">resolved_path</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">seg</span><span class="s3">)</span>
+
+    <span class="s2">if </span><span class="s1">segments</span><span class="s3">[-</span><span class="s6">1</span><span class="s3">] </span><span class="s2">in </span><span class="s3">(</span><span class="s4">'.'</span><span class="s3">, </span><span class="s4">'..'</span><span class="s3">):</span>
+        <span class="s5"># do some post-processing here. if the last segment was a relative dir,</span>
+        <span class="s5"># then we need to append the trailing '/'</span>
+        <span class="s1">resolved_path</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s4">''</span><span class="s3">)</span>
+
+    <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">urlunparse</span><span class="s3">((</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">netloc</span><span class="s3">, </span><span class="s4">'/'</span><span class="s3">.</span><span class="s1">join</span><span class="s3">(</span>
+        <span class="s1">resolved_path</span><span class="s3">) </span><span class="s2">or </span><span class="s4">'/'</span><span class="s3">, </span><span class="s1">params</span><span class="s3">, </span><span class="s1">query</span><span class="s3">, </span><span class="s1">fragment</span><span class="s3">)))</span>
+
+
+<span class="s2">def </span><span class="s1">urldefrag</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Removes any existing fragment from URL. 
+ 
+    Returns a tuple of the defragmented URL and the fragment.  If 
+    the URL contained no fragments, the second element is the 
+    empty string. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">url</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= </span><span class="s1">_coerce_args</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s4">'#' </span><span class="s2">in </span><span class="s1">url</span><span class="s3">:</span>
+        <span class="s1">s</span><span class="s3">, </span><span class="s1">n</span><span class="s3">, </span><span class="s1">p</span><span class="s3">, </span><span class="s1">a</span><span class="s3">, </span><span class="s1">q</span><span class="s3">, </span><span class="s1">frag </span><span class="s3">= </span><span class="s1">urlparse</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+        <span class="s1">defrag </span><span class="s3">= </span><span class="s1">urlunparse</span><span class="s3">((</span><span class="s1">s</span><span class="s3">, </span><span class="s1">n</span><span class="s3">, </span><span class="s1">p</span><span class="s3">, </span><span class="s1">a</span><span class="s3">, </span><span class="s1">q</span><span class="s3">, </span><span class="s4">''</span><span class="s3">))</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s1">frag </span><span class="s3">= </span><span class="s4">''</span>
+        <span class="s1">defrag </span><span class="s3">= </span><span class="s1">url</span>
+    <span class="s2">return </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">DefragResult</span><span class="s3">(</span><span class="s1">defrag</span><span class="s3">, </span><span class="s1">frag</span><span class="s3">))</span>
+
+<span class="s1">_hexdig </span><span class="s3">= </span><span class="s4">'0123456789ABCDEFabcdef'</span>
+<span class="s1">_hextobyte </span><span class="s3">= </span><span class="s2">None</span>
+
+<span class="s2">def </span><span class="s1">unquote_to_bytes</span><span class="s3">(</span><span class="s1">string</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;unquote_to_bytes('abc%20def') -&gt; b'abc def'.&quot;&quot;&quot;</span>
+    <span class="s5"># Note: strings are encoded as UTF-8. This is only an issue if it contains</span>
+    <span class="s5"># unescaped non-ASCII characters, which URIs should not.</span>
+    <span class="s2">if not </span><span class="s1">string</span><span class="s3">:</span>
+        <span class="s5"># Is it a string-like object?</span>
+        <span class="s1">string</span><span class="s3">.</span><span class="s1">split</span>
+        <span class="s2">return </span><span class="s7">b''</span>
+    <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">str</span><span class="s3">):</span>
+        <span class="s1">string </span><span class="s3">= </span><span class="s1">string</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s4">'utf-8'</span><span class="s3">)</span>
+    <span class="s1">bits </span><span class="s3">= </span><span class="s1">string</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s7">b'%'</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">len</span><span class="s3">(</span><span class="s1">bits</span><span class="s3">) == </span><span class="s6">1</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">string</span>
+    <span class="s1">res </span><span class="s3">= [</span><span class="s1">bits</span><span class="s3">[</span><span class="s6">0</span><span class="s3">]]</span>
+    <span class="s1">append </span><span class="s3">= </span><span class="s1">res</span><span class="s3">.</span><span class="s1">append</span>
+    <span class="s5"># Delay the initialization of the table to not waste memory</span>
+    <span class="s5"># if the function is never called</span>
+    <span class="s2">global </span><span class="s1">_hextobyte</span>
+    <span class="s2">if </span><span class="s1">_hextobyte </span><span class="s2">is None</span><span class="s3">:</span>
+        <span class="s1">_hextobyte </span><span class="s3">= {(</span><span class="s1">a </span><span class="s3">+ </span><span class="s1">b</span><span class="s3">).</span><span class="s1">encode</span><span class="s3">(): </span><span class="s1">bytes</span><span class="s3">([</span><span class="s1">int</span><span class="s3">(</span><span class="s1">a </span><span class="s3">+ </span><span class="s1">b</span><span class="s3">, </span><span class="s6">16</span><span class="s3">)])</span>
+                      <span class="s2">for </span><span class="s1">a </span><span class="s2">in </span><span class="s1">_hexdig </span><span class="s2">for </span><span class="s1">b </span><span class="s2">in </span><span class="s1">_hexdig</span><span class="s3">}</span>
+    <span class="s2">for </span><span class="s1">item </span><span class="s2">in </span><span class="s1">bits</span><span class="s3">[</span><span class="s6">1</span><span class="s3">:]:</span>
+        <span class="s2">try</span><span class="s3">:</span>
+            <span class="s1">append</span><span class="s3">(</span><span class="s1">_hextobyte</span><span class="s3">[</span><span class="s1">item</span><span class="s3">[:</span><span class="s6">2</span><span class="s3">]])</span>
+            <span class="s1">append</span><span class="s3">(</span><span class="s1">item</span><span class="s3">[</span><span class="s6">2</span><span class="s3">:])</span>
+        <span class="s2">except </span><span class="s1">KeyError</span><span class="s3">:</span>
+            <span class="s1">append</span><span class="s3">(</span><span class="s7">b'%'</span><span class="s3">)</span>
+            <span class="s1">append</span><span class="s3">(</span><span class="s1">item</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s7">b''</span><span class="s3">.</span><span class="s1">join</span><span class="s3">(</span><span class="s1">res</span><span class="s3">)</span>
+
+<span class="s1">_asciire </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">compile</span><span class="s3">(</span><span class="s4">'([</span><span class="s2">\x00</span><span class="s4">-</span><span class="s2">\x7f</span><span class="s4">]+)'</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">unquote</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s4">'utf-8'</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s4">'replace'</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Replace %xx escapes by their single-character equivalent. The optional 
+    encoding and errors parameters specify how to decode percent-encoded 
+    sequences into Unicode characters, as accepted by the bytes.decode() 
+    method. 
+    By default, percent-encoded sequences are decoded with UTF-8, and invalid 
+    sequences are replaced by a placeholder character. 
+ 
+    unquote('abc%20def') -&gt; 'abc def'. 
+    &quot;&quot;&quot;</span>
+    <span class="s2">if </span><span class="s4">'%' </span><span class="s2">not in </span><span class="s1">string</span><span class="s3">:</span>
+        <span class="s1">string</span><span class="s3">.</span><span class="s1">split</span>
+        <span class="s2">return </span><span class="s1">string</span>
+    <span class="s2">if </span><span class="s1">encoding </span><span class="s2">is None</span><span class="s3">:</span>
+        <span class="s1">encoding </span><span class="s3">= </span><span class="s4">'utf-8'</span>
+    <span class="s2">if </span><span class="s1">errors </span><span class="s2">is None</span><span class="s3">:</span>
+        <span class="s1">errors </span><span class="s3">= </span><span class="s4">'replace'</span>
+    <span class="s1">bits </span><span class="s3">= </span><span class="s1">_asciire</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s1">string</span><span class="s3">)</span>
+    <span class="s1">res </span><span class="s3">= [</span><span class="s1">bits</span><span class="s3">[</span><span class="s6">0</span><span class="s3">]]</span>
+    <span class="s1">append </span><span class="s3">= </span><span class="s1">res</span><span class="s3">.</span><span class="s1">append</span>
+    <span class="s2">for </span><span class="s1">i </span><span class="s2">in </span><span class="s1">range</span><span class="s3">(</span><span class="s6">1</span><span class="s3">, </span><span class="s1">len</span><span class="s3">(</span><span class="s1">bits</span><span class="s3">), </span><span class="s6">2</span><span class="s3">):</span>
+        <span class="s1">append</span><span class="s3">(</span><span class="s1">unquote_to_bytes</span><span class="s3">(</span><span class="s1">bits</span><span class="s3">[</span><span class="s1">i</span><span class="s3">]).</span><span class="s1">decode</span><span class="s3">(</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">))</span>
+        <span class="s1">append</span><span class="s3">(</span><span class="s1">bits</span><span class="s3">[</span><span class="s1">i </span><span class="s3">+ </span><span class="s6">1</span><span class="s3">])</span>
+    <span class="s2">return </span><span class="s4">''</span><span class="s3">.</span><span class="s1">join</span><span class="s3">(</span><span class="s1">res</span><span class="s3">)</span>
+
+
+<span class="s2">def </span><span class="s1">parse_qs</span><span class="s3">(</span><span class="s1">qs</span><span class="s3">, </span><span class="s1">keep_blank_values</span><span class="s3">=</span><span class="s2">False</span><span class="s3">, </span><span class="s1">strict_parsing</span><span class="s3">=</span><span class="s2">False</span><span class="s3">,</span>
+             <span class="s1">encoding</span><span class="s3">=</span><span class="s4">'utf-8'</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s4">'replace'</span><span class="s3">, </span><span class="s1">max_num_fields</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">separator</span><span class="s3">=</span><span class="s4">'&amp;'</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Parse a query given as a string argument. 
+ 
+        Arguments: 
+ 
+        qs: percent-encoded query string to be parsed 
+ 
+        keep_blank_values: flag indicating whether blank values in 
+            percent-encoded queries should be treated as blank strings. 
+            A true value indicates that blanks should be retained as 
+            blank strings.  The default false value indicates that 
+            blank values are to be ignored and treated as if they were 
+            not included. 
+ 
+        strict_parsing: flag indicating what to do with parsing errors. 
+            If false (the default), errors are silently ignored. 
+            If true, errors raise a ValueError exception. 
+ 
+        encoding and errors: specify how to decode percent-encoded sequences 
+            into Unicode characters, as accepted by the bytes.decode() method. 
+ 
+        max_num_fields: int. If set, then throws a ValueError if there 
+            are more than n fields read by parse_qsl(). 
+ 
+        separator: str. The symbol to use for separating the query arguments. 
+            Defaults to &amp;. 
+ 
+        Returns a dictionary. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">parsed_result </span><span class="s3">= {}</span>
+    <span class="s1">pairs </span><span class="s3">= </span><span class="s1">parse_qsl</span><span class="s3">(</span><span class="s1">qs</span><span class="s3">, </span><span class="s1">keep_blank_values</span><span class="s3">, </span><span class="s1">strict_parsing</span><span class="s3">,</span>
+                      <span class="s1">encoding</span><span class="s3">=</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s1">errors</span><span class="s3">,</span>
+                      <span class="s1">max_num_fields</span><span class="s3">=</span><span class="s1">max_num_fields</span><span class="s3">, </span><span class="s1">separator</span><span class="s3">=</span><span class="s1">separator</span><span class="s3">)</span>
+    <span class="s2">for </span><span class="s1">name</span><span class="s3">, </span><span class="s1">value </span><span class="s2">in </span><span class="s1">pairs</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">name </span><span class="s2">in </span><span class="s1">parsed_result</span><span class="s3">:</span>
+            <span class="s1">parsed_result</span><span class="s3">[</span><span class="s1">name</span><span class="s3">].</span><span class="s1">append</span><span class="s3">(</span><span class="s1">value</span><span class="s3">)</span>
+        <span class="s2">else</span><span class="s3">:</span>
+            <span class="s1">parsed_result</span><span class="s3">[</span><span class="s1">name</span><span class="s3">] = [</span><span class="s1">value</span><span class="s3">]</span>
+    <span class="s2">return </span><span class="s1">parsed_result</span>
+
+
+<span class="s2">def </span><span class="s1">parse_qsl</span><span class="s3">(</span><span class="s1">qs</span><span class="s3">, </span><span class="s1">keep_blank_values</span><span class="s3">=</span><span class="s2">False</span><span class="s3">, </span><span class="s1">strict_parsing</span><span class="s3">=</span><span class="s2">False</span><span class="s3">,</span>
+              <span class="s1">encoding</span><span class="s3">=</span><span class="s4">'utf-8'</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s4">'replace'</span><span class="s3">, </span><span class="s1">max_num_fields</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">separator</span><span class="s3">=</span><span class="s4">'&amp;'</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Parse a query given as a string argument. 
+ 
+        Arguments: 
+ 
+        qs: percent-encoded query string to be parsed 
+ 
+        keep_blank_values: flag indicating whether blank values in 
+            percent-encoded queries should be treated as blank strings. 
+            A true value indicates that blanks should be retained as blank 
+            strings.  The default false value indicates that blank values 
+            are to be ignored and treated as if they were  not included. 
+ 
+        strict_parsing: flag indicating what to do with parsing errors. If 
+            false (the default), errors are silently ignored. If true, 
+            errors raise a ValueError exception. 
+ 
+        encoding and errors: specify how to decode percent-encoded sequences 
+            into Unicode characters, as accepted by the bytes.decode() method. 
+ 
+        max_num_fields: int. If set, then throws a ValueError 
+            if there are more than n fields read by parse_qsl(). 
+ 
+        separator: str. The symbol to use for separating the query arguments. 
+            Defaults to &amp;. 
+ 
+        Returns a list, as G-d intended. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">qs</span><span class="s3">, </span><span class="s1">_coerce_result </span><span class="s3">= </span><span class="s1">_coerce_args</span><span class="s3">(</span><span class="s1">qs</span><span class="s3">)</span>
+
+    <span class="s2">if not </span><span class="s1">separator </span><span class="s2">or </span><span class="s3">(</span><span class="s2">not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">separator</span><span class="s3">, (</span><span class="s1">str</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">))):</span>
+        <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;Separator must be of type string or bytes.&quot;</span><span class="s3">)</span>
+
+    <span class="s5"># If max_num_fields is defined then check that the number of fields</span>
+    <span class="s5"># is less than max_num_fields. This prevents a memory exhaustion DOS</span>
+    <span class="s5"># attack via post bodies with many fields.</span>
+    <span class="s2">if </span><span class="s1">max_num_fields </span><span class="s2">is not None</span><span class="s3">:</span>
+        <span class="s1">num_fields </span><span class="s3">= </span><span class="s6">1 </span><span class="s3">+ </span><span class="s1">qs</span><span class="s3">.</span><span class="s1">count</span><span class="s3">(</span><span class="s1">separator</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">max_num_fields </span><span class="s3">&lt; </span><span class="s1">num_fields</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">'Max number of fields exceeded'</span><span class="s3">)</span>
+
+    <span class="s1">pairs </span><span class="s3">= [</span><span class="s1">s1 </span><span class="s2">for </span><span class="s1">s1 </span><span class="s2">in </span><span class="s1">qs</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s1">separator</span><span class="s3">)]</span>
+    <span class="s1">r </span><span class="s3">= []</span>
+    <span class="s2">for </span><span class="s1">name_value </span><span class="s2">in </span><span class="s1">pairs</span><span class="s3">:</span>
+        <span class="s2">if not </span><span class="s1">name_value </span><span class="s2">and not </span><span class="s1">strict_parsing</span><span class="s3">:</span>
+            <span class="s2">continue</span>
+        <span class="s1">nv </span><span class="s3">= </span><span class="s1">name_value</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">'='</span><span class="s3">, </span><span class="s6">1</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">len</span><span class="s3">(</span><span class="s1">nv</span><span class="s3">) != </span><span class="s6">2</span><span class="s3">:</span>
+            <span class="s2">if </span><span class="s1">strict_parsing</span><span class="s3">:</span>
+                <span class="s2">raise </span><span class="s1">ValueError</span><span class="s3">(</span><span class="s4">&quot;bad query field: %r&quot; </span><span class="s3">% (</span><span class="s1">name_value</span><span class="s3">,))</span>
+            <span class="s5"># Handle case of a control-name with no equal sign</span>
+            <span class="s2">if </span><span class="s1">keep_blank_values</span><span class="s3">:</span>
+                <span class="s1">nv</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s4">''</span><span class="s3">)</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s2">continue</span>
+        <span class="s2">if </span><span class="s1">len</span><span class="s3">(</span><span class="s1">nv</span><span class="s3">[</span><span class="s6">1</span><span class="s3">]) </span><span class="s2">or </span><span class="s1">keep_blank_values</span><span class="s3">:</span>
+            <span class="s1">name </span><span class="s3">= </span><span class="s1">nv</span><span class="s3">[</span><span class="s6">0</span><span class="s3">].</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">'+'</span><span class="s3">, </span><span class="s4">' '</span><span class="s3">)</span>
+            <span class="s1">name </span><span class="s3">= </span><span class="s1">unquote</span><span class="s3">(</span><span class="s1">name</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s1">errors</span><span class="s3">)</span>
+            <span class="s1">name </span><span class="s3">= </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">name</span><span class="s3">)</span>
+            <span class="s1">value </span><span class="s3">= </span><span class="s1">nv</span><span class="s3">[</span><span class="s6">1</span><span class="s3">].</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">'+'</span><span class="s3">, </span><span class="s4">' '</span><span class="s3">)</span>
+            <span class="s1">value </span><span class="s3">= </span><span class="s1">unquote</span><span class="s3">(</span><span class="s1">value</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s1">errors</span><span class="s3">)</span>
+            <span class="s1">value </span><span class="s3">= </span><span class="s1">_coerce_result</span><span class="s3">(</span><span class="s1">value</span><span class="s3">)</span>
+            <span class="s1">r</span><span class="s3">.</span><span class="s1">append</span><span class="s3">((</span><span class="s1">name</span><span class="s3">, </span><span class="s1">value</span><span class="s3">))</span>
+    <span class="s2">return </span><span class="s1">r</span>
+
+<span class="s2">def </span><span class="s1">unquote_plus</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s4">'utf-8'</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s4">'replace'</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Like unquote(), but also replace plus signs by spaces, as required for 
+    unquoting HTML form values. 
+ 
+    unquote_plus('%7e/abc+def') -&gt; '~/abc def' 
+    &quot;&quot;&quot;</span>
+    <span class="s1">string </span><span class="s3">= </span><span class="s1">string</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">'+'</span><span class="s3">, </span><span class="s4">' '</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">unquote</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+
+<span class="s1">_ALWAYS_SAFE </span><span class="s3">= </span><span class="s1">frozenset</span><span class="s3">(</span><span class="s7">b'ABCDEFGHIJKLMNOPQRSTUVWXYZ'</span>
+                         <span class="s7">b'abcdefghijklmnopqrstuvwxyz'</span>
+                         <span class="s7">b'0123456789'</span>
+                         <span class="s7">b'_.-'</span><span class="s3">)</span>
+<span class="s1">_ALWAYS_SAFE_BYTES </span><span class="s3">= </span><span class="s1">bytes</span><span class="s3">(</span><span class="s1">_ALWAYS_SAFE</span><span class="s3">)</span>
+<span class="s1">_safe_quoters </span><span class="s3">= {}</span>
+
+<span class="s2">class </span><span class="s1">Quoter</span><span class="s3">(</span><span class="s1">collections</span><span class="s3">.</span><span class="s1">defaultdict</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;A mapping from bytes (in range(0,256)) to strings. 
+ 
+    String values are percent-encoded byte values, unless the key &lt; 128, and 
+    in the &quot;safe&quot; set (either the specified safe set, or default set). 
+    &quot;&quot;&quot;</span>
+    <span class="s5"># Keeps a cache internally, using defaultdict, for efficiency (lookups</span>
+    <span class="s5"># of cached keys don't call Python code at all).</span>
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">):</span>
+        <span class="s0">&quot;&quot;&quot;safe: bytes object.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">safe </span><span class="s3">= </span><span class="s1">_ALWAYS_SAFE</span><span class="s3">.</span><span class="s1">union</span><span class="s3">(</span><span class="s1">safe</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">__repr__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">):</span>
+        <span class="s5"># Without this, will just display as a defaultdict</span>
+        <span class="s2">return </span><span class="s4">&quot;&lt;%s %r&gt;&quot; </span><span class="s3">% (</span><span class="s1">self</span><span class="s3">.</span><span class="s1">__class__</span><span class="s3">.</span><span class="s1">__name__</span><span class="s3">, </span><span class="s1">dict</span><span class="s3">(</span><span class="s1">self</span><span class="s3">))</span>
+
+    <span class="s2">def </span><span class="s1">__missing__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">b</span><span class="s3">):</span>
+        <span class="s5"># Handle a cache miss. Store quoted string in cache and return.</span>
+        <span class="s1">res </span><span class="s3">= </span><span class="s1">chr</span><span class="s3">(</span><span class="s1">b</span><span class="s3">) </span><span class="s2">if </span><span class="s1">b </span><span class="s2">in </span><span class="s1">self</span><span class="s3">.</span><span class="s1">safe </span><span class="s2">else </span><span class="s4">'%{:02X}'</span><span class="s3">.</span><span class="s1">format</span><span class="s3">(</span><span class="s1">b</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">[</span><span class="s1">b</span><span class="s3">] = </span><span class="s1">res</span>
+        <span class="s2">return </span><span class="s1">res</span>
+
+<span class="s2">def </span><span class="s1">quote</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">=</span><span class="s4">'/'</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s2">None</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;quote('abc def') -&gt; 'abc%20def' 
+ 
+    Each part of a URL, e.g. the path info, the query, etc., has a 
+    different set of reserved characters that must be quoted. 
+ 
+    RFC 2396 Uniform Resource Identifiers (URI): Generic Syntax lists 
+    the following reserved characters. 
+ 
+    reserved    = &quot;;&quot; | &quot;/&quot; | &quot;?&quot; | &quot;:&quot; | &quot;@&quot; | &quot;&amp;&quot; | &quot;=&quot; | &quot;+&quot; | 
+                  &quot;$&quot; | &quot;,&quot; 
+ 
+    Each of these characters is reserved in some component of a URL, 
+    but not necessarily in all of them. 
+ 
+    By default, the quote function is intended for quoting the path 
+    section of a URL.  Thus, it will not encode '/'.  This character 
+    is reserved, but in typical usage the quote function is being 
+    called on a path where the existing slash characters are used as 
+    reserved characters. 
+ 
+    string and safe may be either str or bytes objects. encoding and errors 
+    must not be specified if string is a bytes object. 
+ 
+    The optional encoding and errors parameters specify how to deal with 
+    non-ASCII characters, as accepted by the str.encode method. 
+    By default, encoding='utf-8' (characters are encoded with UTF-8), and 
+    errors='strict' (unsupported characters raise a UnicodeEncodeError). 
+    &quot;&quot;&quot;</span>
+    <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">str</span><span class="s3">):</span>
+        <span class="s2">if not </span><span class="s1">string</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">string</span>
+        <span class="s2">if </span><span class="s1">encoding </span><span class="s2">is None</span><span class="s3">:</span>
+            <span class="s1">encoding </span><span class="s3">= </span><span class="s4">'utf-8'</span>
+        <span class="s2">if </span><span class="s1">errors </span><span class="s2">is None</span><span class="s3">:</span>
+            <span class="s1">errors </span><span class="s3">= </span><span class="s4">'strict'</span>
+        <span class="s1">string </span><span class="s3">= </span><span class="s1">string</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s2">if </span><span class="s1">encoding </span><span class="s2">is not None</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;quote() doesn't support 'encoding' for bytes&quot;</span><span class="s3">)</span>
+        <span class="s2">if </span><span class="s1">errors </span><span class="s2">is not None</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;quote() doesn't support 'errors' for bytes&quot;</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">quote_from_bytes</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">quote_plus</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">=</span><span class="s4">''</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s2">None</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Like quote(), but also replace ' ' with '+', as required for quoting 
+    HTML form values. Plus signs in the original string are escaped unless 
+    they are included in safe. It also does not have safe default to '/'. 
+    &quot;&quot;&quot;</span>
+    <span class="s5"># Check if ' ' in string, where string may either be a str or bytes.  If</span>
+    <span class="s5"># there are no spaces, the regular quote will produce the right answer.</span>
+    <span class="s2">if </span><span class="s3">((</span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">str</span><span class="s3">) </span><span class="s2">and </span><span class="s4">' ' </span><span class="s2">not in </span><span class="s1">string</span><span class="s3">) </span><span class="s2">or</span>
+        <span class="s3">(</span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">) </span><span class="s2">and </span><span class="s7">b' ' </span><span class="s2">not in </span><span class="s1">string</span><span class="s3">)):</span>
+        <span class="s2">return </span><span class="s1">quote</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">safe</span><span class="s3">, </span><span class="s1">str</span><span class="s3">):</span>
+        <span class="s1">space </span><span class="s3">= </span><span class="s4">' '</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s1">space </span><span class="s3">= </span><span class="s7">b' '</span>
+    <span class="s1">string </span><span class="s3">= </span><span class="s1">quote</span><span class="s3">(</span><span class="s1">string</span><span class="s3">, </span><span class="s1">safe </span><span class="s3">+ </span><span class="s1">space</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">string</span><span class="s3">.</span><span class="s1">replace</span><span class="s3">(</span><span class="s4">' '</span><span class="s3">, </span><span class="s4">'+'</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">quote_from_bytes</span><span class="s3">(</span><span class="s1">bs</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">=</span><span class="s4">'/'</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Like quote(), but accepts a bytes object rather than a str, and does 
+    not perform string-to-bytes encoding.  It always returns an ASCII string. 
+    quote_from_bytes(b'abc def\x3f') -&gt; 'abc%20def%3f' 
+    &quot;&quot;&quot;</span>
+    <span class="s2">if not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">bs</span><span class="s3">, (</span><span class="s1">bytes</span><span class="s3">, </span><span class="s1">bytearray</span><span class="s3">)):</span>
+        <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;quote_from_bytes() expected bytes&quot;</span><span class="s3">)</span>
+    <span class="s2">if not </span><span class="s1">bs</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s4">''</span>
+    <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">safe</span><span class="s3">, </span><span class="s1">str</span><span class="s3">):</span>
+        <span class="s5"># Normalize 'safe' by converting to bytes and removing non-ASCII chars</span>
+        <span class="s1">safe </span><span class="s3">= </span><span class="s1">safe</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s4">'ascii'</span><span class="s3">, </span><span class="s4">'ignore'</span><span class="s3">)</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s1">safe </span><span class="s3">= </span><span class="s1">bytes</span><span class="s3">([</span><span class="s1">c </span><span class="s2">for </span><span class="s1">c </span><span class="s2">in </span><span class="s1">safe </span><span class="s2">if </span><span class="s1">c </span><span class="s3">&lt; </span><span class="s6">128</span><span class="s3">])</span>
+    <span class="s2">if not </span><span class="s1">bs</span><span class="s3">.</span><span class="s1">rstrip</span><span class="s3">(</span><span class="s1">_ALWAYS_SAFE_BYTES </span><span class="s3">+ </span><span class="s1">safe</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">bs</span><span class="s3">.</span><span class="s1">decode</span><span class="s3">()</span>
+    <span class="s2">try</span><span class="s3">:</span>
+        <span class="s1">quoter </span><span class="s3">= </span><span class="s1">_safe_quoters</span><span class="s3">[</span><span class="s1">safe</span><span class="s3">]</span>
+    <span class="s2">except </span><span class="s1">KeyError</span><span class="s3">:</span>
+        <span class="s1">_safe_quoters</span><span class="s3">[</span><span class="s1">safe</span><span class="s3">] = </span><span class="s1">quoter </span><span class="s3">= </span><span class="s1">Quoter</span><span class="s3">(</span><span class="s1">safe</span><span class="s3">).</span><span class="s1">__getitem__</span>
+    <span class="s2">return </span><span class="s4">''</span><span class="s3">.</span><span class="s1">join</span><span class="s3">([</span><span class="s1">quoter</span><span class="s3">(</span><span class="s1">char</span><span class="s3">) </span><span class="s2">for </span><span class="s1">char </span><span class="s2">in </span><span class="s1">bs</span><span class="s3">])</span>
+
+<span class="s2">def </span><span class="s1">urlencode</span><span class="s3">(</span><span class="s1">query</span><span class="s3">, </span><span class="s1">doseq</span><span class="s3">=</span><span class="s2">False</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">=</span><span class="s4">''</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">=</span><span class="s2">None</span><span class="s3">,</span>
+              <span class="s1">quote_via</span><span class="s3">=</span><span class="s1">quote_plus</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Encode a dict or sequence of two-element tuples into a URL query string. 
+ 
+    If any values in the query arg are sequences and doseq is true, each 
+    sequence element is converted to a separate parameter. 
+ 
+    If the query arg is a sequence of two-element tuples, the order of the 
+    parameters in the output will match the order of parameters in the 
+    input. 
+ 
+    The components of a query arg may each be either a string or a bytes type. 
+ 
+    The safe, encoding, and errors parameters are passed down to the function 
+    specified by quote_via (encoding and errors only if a component is a str). 
+    &quot;&quot;&quot;</span>
+
+    <span class="s2">if </span><span class="s1">hasattr</span><span class="s3">(</span><span class="s1">query</span><span class="s3">, </span><span class="s4">&quot;items&quot;</span><span class="s3">):</span>
+        <span class="s1">query </span><span class="s3">= </span><span class="s1">query</span><span class="s3">.</span><span class="s1">items</span><span class="s3">()</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s5"># It's a bother at times that strings and string-like objects are</span>
+        <span class="s5"># sequences.</span>
+        <span class="s2">try</span><span class="s3">:</span>
+            <span class="s5"># non-sequence items should not work with len()</span>
+            <span class="s5"># non-empty strings will fail this</span>
+            <span class="s2">if </span><span class="s1">len</span><span class="s3">(</span><span class="s1">query</span><span class="s3">) </span><span class="s2">and not </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">query</span><span class="s3">[</span><span class="s6">0</span><span class="s3">], </span><span class="s1">tuple</span><span class="s3">):</span>
+                <span class="s2">raise </span><span class="s1">TypeError</span>
+            <span class="s5"># Zero-length sequences of all types will get here and succeed,</span>
+            <span class="s5"># but that's a minor nit.  Since the original implementation</span>
+            <span class="s5"># allowed empty dicts that type of behavior probably should be</span>
+            <span class="s5"># preserved for consistency</span>
+        <span class="s2">except </span><span class="s1">TypeError</span><span class="s3">:</span>
+            <span class="s1">ty</span><span class="s3">, </span><span class="s1">va</span><span class="s3">, </span><span class="s1">tb </span><span class="s3">= </span><span class="s1">sys</span><span class="s3">.</span><span class="s1">exc_info</span><span class="s3">()</span>
+            <span class="s2">raise </span><span class="s1">TypeError</span><span class="s3">(</span><span class="s4">&quot;not a valid non-string sequence &quot;</span>
+                            <span class="s4">&quot;or mapping object&quot;</span><span class="s3">).</span><span class="s1">with_traceback</span><span class="s3">(</span><span class="s1">tb</span><span class="s3">)</span>
+
+    <span class="s1">l </span><span class="s3">= []</span>
+    <span class="s2">if not </span><span class="s1">doseq</span><span class="s3">:</span>
+        <span class="s2">for </span><span class="s1">k</span><span class="s3">, </span><span class="s1">v </span><span class="s2">in </span><span class="s1">query</span><span class="s3">:</span>
+            <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">k</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+                <span class="s1">k </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">k</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">)</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s1">k </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">str</span><span class="s3">(</span><span class="s1">k</span><span class="s3">), </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+
+            <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">v</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+                <span class="s1">v </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">v</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">)</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s1">v </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">str</span><span class="s3">(</span><span class="s1">v</span><span class="s3">), </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+            <span class="s1">l</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">k </span><span class="s3">+ </span><span class="s4">'=' </span><span class="s3">+ </span><span class="s1">v</span><span class="s3">)</span>
+    <span class="s2">else</span><span class="s3">:</span>
+        <span class="s2">for </span><span class="s1">k</span><span class="s3">, </span><span class="s1">v </span><span class="s2">in </span><span class="s1">query</span><span class="s3">:</span>
+            <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">k</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+                <span class="s1">k </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">k</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">)</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s1">k </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">str</span><span class="s3">(</span><span class="s1">k</span><span class="s3">), </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+
+            <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">v</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+                <span class="s1">v </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">v</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">)</span>
+                <span class="s1">l</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">k </span><span class="s3">+ </span><span class="s4">'=' </span><span class="s3">+ </span><span class="s1">v</span><span class="s3">)</span>
+            <span class="s2">elif </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">v</span><span class="s3">, </span><span class="s1">str</span><span class="s3">):</span>
+                <span class="s1">v </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">v</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+                <span class="s1">l</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">k </span><span class="s3">+ </span><span class="s4">'=' </span><span class="s3">+ </span><span class="s1">v</span><span class="s3">)</span>
+            <span class="s2">else</span><span class="s3">:</span>
+                <span class="s2">try</span><span class="s3">:</span>
+                    <span class="s5"># Is this a sufficient test for sequence-ness?</span>
+                    <span class="s1">x </span><span class="s3">= </span><span class="s1">len</span><span class="s3">(</span><span class="s1">v</span><span class="s3">)</span>
+                <span class="s2">except </span><span class="s1">TypeError</span><span class="s3">:</span>
+                    <span class="s5"># not a sequence</span>
+                    <span class="s1">v </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">str</span><span class="s3">(</span><span class="s1">v</span><span class="s3">), </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+                    <span class="s1">l</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">k </span><span class="s3">+ </span><span class="s4">'=' </span><span class="s3">+ </span><span class="s1">v</span><span class="s3">)</span>
+                <span class="s2">else</span><span class="s3">:</span>
+                    <span class="s5"># loop over the sequence</span>
+                    <span class="s2">for </span><span class="s1">elt </span><span class="s2">in </span><span class="s1">v</span><span class="s3">:</span>
+                        <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">elt</span><span class="s3">, </span><span class="s1">bytes</span><span class="s3">):</span>
+                            <span class="s1">elt </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">elt</span><span class="s3">, </span><span class="s1">safe</span><span class="s3">)</span>
+                        <span class="s2">else</span><span class="s3">:</span>
+                            <span class="s1">elt </span><span class="s3">= </span><span class="s1">quote_via</span><span class="s3">(</span><span class="s1">str</span><span class="s3">(</span><span class="s1">elt</span><span class="s3">), </span><span class="s1">safe</span><span class="s3">, </span><span class="s1">encoding</span><span class="s3">, </span><span class="s1">errors</span><span class="s3">)</span>
+                        <span class="s1">l</span><span class="s3">.</span><span class="s1">append</span><span class="s3">(</span><span class="s1">k </span><span class="s3">+ </span><span class="s4">'=' </span><span class="s3">+ </span><span class="s1">elt</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s4">'&amp;'</span><span class="s3">.</span><span class="s1">join</span><span class="s3">(</span><span class="s1">l</span><span class="s3">)</span>
+
+<span class="s2">def </span><span class="s1">to_bytes</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;to_bytes(u&quot;URL&quot;) --&gt; 'URL'.&quot;&quot;&quot;</span>
+    <span class="s5"># Most URL schemes require ASCII. If that changes, the conversion</span>
+    <span class="s5"># can be relaxed.</span>
+    <span class="s5"># XXX get rid of to_bytes()</span>
+    <span class="s2">if </span><span class="s1">isinstance</span><span class="s3">(</span><span class="s1">url</span><span class="s3">, </span><span class="s1">str</span><span class="s3">):</span>
+        <span class="s2">try</span><span class="s3">:</span>
+            <span class="s1">url </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">encode</span><span class="s3">(</span><span class="s4">&quot;ASCII&quot;</span><span class="s3">).</span><span class="s1">decode</span><span class="s3">()</span>
+        <span class="s2">except </span><span class="s1">UnicodeError</span><span class="s3">:</span>
+            <span class="s2">raise </span><span class="s1">UnicodeError</span><span class="s3">(</span><span class="s4">&quot;URL &quot; </span><span class="s3">+ </span><span class="s1">repr</span><span class="s3">(</span><span class="s1">url</span><span class="s3">) +</span>
+                               <span class="s4">&quot; contains non-ASCII characters&quot;</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">url</span>
+
+<span class="s2">def </span><span class="s1">unwrap</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;unwrap('&lt;URL:type://host/path&gt;') --&gt; 'type://host/path'.&quot;&quot;&quot;</span>
+    <span class="s1">url </span><span class="s3">= </span><span class="s1">str</span><span class="s3">(</span><span class="s1">url</span><span class="s3">).</span><span class="s1">strip</span><span class="s3">()</span>
+    <span class="s2">if </span><span class="s1">url</span><span class="s3">[:</span><span class="s6">1</span><span class="s3">] == </span><span class="s4">'&lt;' </span><span class="s2">and </span><span class="s1">url</span><span class="s3">[-</span><span class="s6">1</span><span class="s3">:] == </span><span class="s4">'&gt;'</span><span class="s3">:</span>
+        <span class="s1">url </span><span class="s3">= </span><span class="s1">url</span><span class="s3">[</span><span class="s6">1</span><span class="s3">:-</span><span class="s6">1</span><span class="s3">].</span><span class="s1">strip</span><span class="s3">()</span>
+    <span class="s2">if </span><span class="s1">url</span><span class="s3">[:</span><span class="s6">4</span><span class="s3">] == </span><span class="s4">'URL:'</span><span class="s3">: </span><span class="s1">url </span><span class="s3">= </span><span class="s1">url</span><span class="s3">[</span><span class="s6">4</span><span class="s3">:].</span><span class="s1">strip</span><span class="s3">()</span>
+    <span class="s2">return </span><span class="s1">url</span>
+
+<span class="s1">_typeprog </span><span class="s3">= </span><span class="s2">None</span>
+<span class="s2">def </span><span class="s1">splittype</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splittype('type:opaquestring') --&gt; 'type', 'opaquestring'.&quot;&quot;&quot;</span>
+    <span class="s2">global </span><span class="s1">_typeprog</span>
+    <span class="s2">if </span><span class="s1">_typeprog </span><span class="s2">is None</span><span class="s3">:</span>
+        <span class="s1">_typeprog </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">compile</span><span class="s3">(</span><span class="s4">'([^/:]+):(.*)'</span><span class="s3">, </span><span class="s1">re</span><span class="s3">.</span><span class="s1">DOTALL</span><span class="s3">)</span>
+
+    <span class="s1">match </span><span class="s3">= </span><span class="s1">_typeprog</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">match</span><span class="s3">:</span>
+        <span class="s1">scheme</span><span class="s3">, </span><span class="s1">data </span><span class="s3">= </span><span class="s1">match</span><span class="s3">.</span><span class="s1">groups</span><span class="s3">()</span>
+        <span class="s2">return </span><span class="s1">scheme</span><span class="s3">.</span><span class="s1">lower</span><span class="s3">(), </span><span class="s1">data</span>
+    <span class="s2">return None</span><span class="s3">, </span><span class="s1">url</span>
+
+<span class="s1">_hostprog </span><span class="s3">= </span><span class="s2">None</span>
+<span class="s2">def </span><span class="s1">splithost</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splithost('//host[:port]/path') --&gt; 'host[:port]', '/path'.&quot;&quot;&quot;</span>
+    <span class="s2">global </span><span class="s1">_hostprog</span>
+    <span class="s2">if </span><span class="s1">_hostprog </span><span class="s2">is None</span><span class="s3">:</span>
+        <span class="s1">_hostprog </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">compile</span><span class="s3">(</span><span class="s4">'//([^/#?]*)(.*)'</span><span class="s3">, </span><span class="s1">re</span><span class="s3">.</span><span class="s1">DOTALL</span><span class="s3">)</span>
+
+    <span class="s1">match </span><span class="s3">= </span><span class="s1">_hostprog</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s1">url</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">match</span><span class="s3">:</span>
+        <span class="s1">host_port</span><span class="s3">, </span><span class="s1">path </span><span class="s3">= </span><span class="s1">match</span><span class="s3">.</span><span class="s1">groups</span><span class="s3">()</span>
+        <span class="s2">if </span><span class="s1">path </span><span class="s2">and </span><span class="s1">path</span><span class="s3">[</span><span class="s6">0</span><span class="s3">] != </span><span class="s4">'/'</span><span class="s3">:</span>
+            <span class="s1">path </span><span class="s3">= </span><span class="s4">'/' </span><span class="s3">+ </span><span class="s1">path</span>
+        <span class="s2">return </span><span class="s1">host_port</span><span class="s3">, </span><span class="s1">path</span>
+    <span class="s2">return None</span><span class="s3">, </span><span class="s1">url</span>
+
+<span class="s2">def </span><span class="s1">splituser</span><span class="s3">(</span><span class="s1">host</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splituser('user[:passwd]@host[:port]') --&gt; 'user[:passwd]', 'host[:port]'.&quot;&quot;&quot;</span>
+    <span class="s1">user</span><span class="s3">, </span><span class="s1">delim</span><span class="s3">, </span><span class="s1">host </span><span class="s3">= </span><span class="s1">host</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s4">'@'</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s3">(</span><span class="s1">user </span><span class="s2">if </span><span class="s1">delim </span><span class="s2">else None</span><span class="s3">), </span><span class="s1">host</span>
+
+<span class="s2">def </span><span class="s1">splitpasswd</span><span class="s3">(</span><span class="s1">user</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splitpasswd('user:passwd') -&gt; 'user', 'passwd'.&quot;&quot;&quot;</span>
+    <span class="s1">user</span><span class="s3">, </span><span class="s1">delim</span><span class="s3">, </span><span class="s1">passwd </span><span class="s3">= </span><span class="s1">user</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">user</span><span class="s3">, (</span><span class="s1">passwd </span><span class="s2">if </span><span class="s1">delim </span><span class="s2">else None</span><span class="s3">)</span>
+
+<span class="s5"># splittag('/path#tag') --&gt; '/path', 'tag'</span>
+<span class="s1">_portprog </span><span class="s3">= </span><span class="s2">None</span>
+<span class="s2">def </span><span class="s1">splitport</span><span class="s3">(</span><span class="s1">host</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splitport('host:port') --&gt; 'host', 'port'.&quot;&quot;&quot;</span>
+    <span class="s2">global </span><span class="s1">_portprog</span>
+    <span class="s2">if </span><span class="s1">_portprog </span><span class="s2">is None</span><span class="s3">:</span>
+        <span class="s1">_portprog </span><span class="s3">= </span><span class="s1">re</span><span class="s3">.</span><span class="s1">compile</span><span class="s3">(</span><span class="s4">'(.*):([0-9]*)$'</span><span class="s3">, </span><span class="s1">re</span><span class="s3">.</span><span class="s1">DOTALL</span><span class="s3">)</span>
+
+    <span class="s1">match </span><span class="s3">= </span><span class="s1">_portprog</span><span class="s3">.</span><span class="s1">match</span><span class="s3">(</span><span class="s1">host</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">match</span><span class="s3">:</span>
+        <span class="s1">host</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">match</span><span class="s3">.</span><span class="s1">groups</span><span class="s3">()</span>
+        <span class="s2">if </span><span class="s1">port</span><span class="s3">:</span>
+            <span class="s2">return </span><span class="s1">host</span><span class="s3">, </span><span class="s1">port</span>
+    <span class="s2">return </span><span class="s1">host</span><span class="s3">, </span><span class="s2">None</span>
+
+<span class="s2">def </span><span class="s1">splitnport</span><span class="s3">(</span><span class="s1">host</span><span class="s3">, </span><span class="s1">defport</span><span class="s3">=-</span><span class="s6">1</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;Split host and port, returning numeric port. 
+    Return given default port if no ':' found; defaults to -1. 
+    Return numerical port if a valid number are found after ':'. 
+    Return None if ':' but not a valid number.&quot;&quot;&quot;</span>
+    <span class="s1">host</span><span class="s3">, </span><span class="s1">delim</span><span class="s3">, </span><span class="s1">port </span><span class="s3">= </span><span class="s1">host</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s4">':'</span><span class="s3">)</span>
+    <span class="s2">if not </span><span class="s1">delim</span><span class="s3">:</span>
+        <span class="s1">host </span><span class="s3">= </span><span class="s1">port</span>
+    <span class="s2">elif </span><span class="s1">port</span><span class="s3">:</span>
+        <span class="s2">try</span><span class="s3">:</span>
+            <span class="s1">nport </span><span class="s3">= </span><span class="s1">int</span><span class="s3">(</span><span class="s1">port</span><span class="s3">)</span>
+        <span class="s2">except </span><span class="s1">ValueError</span><span class="s3">:</span>
+            <span class="s1">nport </span><span class="s3">= </span><span class="s2">None</span>
+        <span class="s2">return </span><span class="s1">host</span><span class="s3">, </span><span class="s1">nport</span>
+    <span class="s2">return </span><span class="s1">host</span><span class="s3">, </span><span class="s1">defport</span>
+
+<span class="s2">def </span><span class="s1">splitquery</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splitquery('/path?query') --&gt; '/path', 'query'.&quot;&quot;&quot;</span>
+    <span class="s1">path</span><span class="s3">, </span><span class="s1">delim</span><span class="s3">, </span><span class="s1">query </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s4">'?'</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">delim</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">path</span><span class="s3">, </span><span class="s1">query</span>
+    <span class="s2">return </span><span class="s1">url</span><span class="s3">, </span><span class="s2">None</span>
+
+<span class="s2">def </span><span class="s1">splittag</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splittag('/path#tag') --&gt; '/path', 'tag'.&quot;&quot;&quot;</span>
+    <span class="s1">path</span><span class="s3">, </span><span class="s1">delim</span><span class="s3">, </span><span class="s1">tag </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">rpartition</span><span class="s3">(</span><span class="s4">'#'</span><span class="s3">)</span>
+    <span class="s2">if </span><span class="s1">delim</span><span class="s3">:</span>
+        <span class="s2">return </span><span class="s1">path</span><span class="s3">, </span><span class="s1">tag</span>
+    <span class="s2">return </span><span class="s1">url</span><span class="s3">, </span><span class="s2">None</span>
+
+<span class="s2">def </span><span class="s1">splitattr</span><span class="s3">(</span><span class="s1">url</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splitattr('/path;attr1=value1;attr2=value2;...') -&gt; 
+        '/path', ['attr1=value1', 'attr2=value2', ...].&quot;&quot;&quot;</span>
+    <span class="s1">words </span><span class="s3">= </span><span class="s1">url</span><span class="s3">.</span><span class="s1">split</span><span class="s3">(</span><span class="s4">';'</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">words</span><span class="s3">[</span><span class="s6">0</span><span class="s3">], </span><span class="s1">words</span><span class="s3">[</span><span class="s6">1</span><span class="s3">:]</span>
+
+<span class="s2">def </span><span class="s1">splitvalue</span><span class="s3">(</span><span class="s1">attr</span><span class="s3">):</span>
+    <span class="s0">&quot;&quot;&quot;splitvalue('attr=value') --&gt; 'attr', 'value'.&quot;&quot;&quot;</span>
+    <span class="s1">attr</span><span class="s3">, </span><span class="s1">delim</span><span class="s3">, </span><span class="s1">value </span><span class="s3">= </span><span class="s1">attr</span><span class="s3">.</span><span class="s1">partition</span><span class="s3">(</span><span class="s4">'='</span><span class="s3">)</span>
+    <span class="s2">return </span><span class="s1">attr</span><span class="s3">, (</span><span class="s1">value </span><span class="s2">if </span><span class="s1">delim </span><span class="s2">else None</span><span class="s3">)</span>
+</pre>
+</body>
+</html>

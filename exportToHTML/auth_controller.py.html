@@ -1,0 +1,88 @@
+<html>
+<head>
+<title>auth_controller.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #7a7e85;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+auth_controller.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">render_template</span><span class="s2">, </span><span class="s1">redirect</span><span class="s2">, </span><span class="s1">url_for</span><span class="s2">, </span><span class="s1">flash</span><span class="s2">, </span><span class="s1">request</span><span class="s2">, </span><span class="s1">session</span>
+<span class="s0">from </span><span class="s1">flask_login </span><span class="s0">import </span><span class="s1">login_user</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">forms</span><span class="s2">.</span><span class="s1">auth_forms </span><span class="s0">import </span><span class="s1">LoginForm</span><span class="s2">, </span><span class="s1">RegisterForm</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">services</span><span class="s2">.</span><span class="s1">auth_service </span><span class="s0">import </span><span class="s1">AuthService</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">security </span><span class="s0">import </span><span class="s1">sanitize_html</span><span class="s2">, </span><span class="s1">detect_sql_injection</span>
+
+
+<span class="s0">class </span><span class="s1">AuthController</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">register</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Inscription d'un utilisateur&quot;&quot;&quot;</span>
+        <span class="s1">form </span><span class="s2">= </span><span class="s1">RegisterForm</span><span class="s2">()</span>
+        <span class="s0">if </span><span class="s1">form</span><span class="s2">.</span><span class="s1">validate_on_submit</span><span class="s2">():</span>
+            <span class="s4"># Nettoyage input pour éviter XSS</span>
+            <span class="s1">username </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">username</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+            <span class="s1">email </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">email</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+            <span class="s1">password </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">password</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+
+            <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">username</span><span class="s2">) </span><span class="s0">or </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">email</span><span class="s2">):</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s5">&quot;Entrée invalide détectée.&quot;</span><span class="s2">, </span><span class="s5">&quot;danger&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s5">&quot;auth/register.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+            <span class="s4"># Appel du service métier pour création utilisateur</span>
+            <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">AuthService</span><span class="s2">.</span><span class="s1">register_user</span><span class="s2">(</span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">password</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">status </span><span class="s2">== </span><span class="s6">201</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s5">&quot;Inscription réussie !&quot;</span><span class="s2">, </span><span class="s5">&quot;success&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s5">&quot;auth.login&quot;</span><span class="s2">))</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s5">&quot;error&quot;</span><span class="s2">, </span><span class="s5">&quot;Erreur lors de l'inscription&quot;</span><span class="s2">), </span><span class="s5">&quot;danger&quot;</span><span class="s2">)</span>
+
+        <span class="s4"># Affichage formulaire si GET ou erreurs</span>
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s5">&quot;auth/register.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">login</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Connexion d'un utilisateur&quot;&quot;&quot;</span>
+        <span class="s1">form </span><span class="s2">= </span><span class="s1">LoginForm</span><span class="s2">()</span>
+        <span class="s0">if </span><span class="s1">form</span><span class="s2">.</span><span class="s1">validate_on_submit</span><span class="s2">():</span>
+            <span class="s1">email </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">email</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+            <span class="s1">password </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">password</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+            <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">email</span><span class="s2">):</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s5">&quot;Entrée invalide détectée.&quot;</span><span class="s2">, </span><span class="s5">&quot;danger&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s5">&quot;auth/login.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+            <span class="s4"># Appel service métier pour vérification credentials</span>
+            <span class="s1">user</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">AuthService</span><span class="s2">.</span><span class="s1">login_user</span><span class="s2">(</span><span class="s1">email</span><span class="s2">, </span><span class="s1">password</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">status </span><span class="s2">== </span><span class="s6">200</span><span class="s2">:</span>
+                <span class="s1">login_user</span><span class="s2">(</span><span class="s1">user</span><span class="s2">)</span><span class="s4"># ⚡ &lt;-- indique à Flask-Login que l'utilisateur est connecté</span>
+                <span class="s1">print</span><span class="s2">(</span><span class="s5">&quot;is_authenticated:&quot;</span><span class="s2">, </span><span class="s1">user</span><span class="s2">.</span><span class="s1">is_authenticated</span><span class="s2">)</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s5">&quot;Connexion réussie !&quot;</span><span class="s2">, </span><span class="s5">&quot;success&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s5">&quot;dash.user_dash&quot;</span><span class="s2">))</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s1">user</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s5">&quot;error&quot;</span><span class="s2">, </span><span class="s5">&quot;Erreur de connexion&quot;</span><span class="s2">), </span><span class="s5">&quot;danger&quot;</span><span class="s2">)</span>
+
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s5">&quot;auth/login.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">logout</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Déconnexion de l'utilisateur&quot;&quot;&quot;</span>
+        <span class="s1">session</span><span class="s2">.</span><span class="s1">clear</span><span class="s2">()</span>
+        <span class="s1">flash</span><span class="s2">(</span><span class="s5">&quot;Déconnexion réussie.&quot;</span><span class="s2">, </span><span class="s5">&quot;success&quot;</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s5">&quot;auth.login&quot;</span><span class="s2">))</span>
+</pre>
+</body>
+</html>

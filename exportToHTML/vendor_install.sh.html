@@ -1,0 +1,41 @@
+<html>
+<head>
+<title>vendor_install.sh</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4; font-weight: bold;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #7a7e85;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+vendor_install.sh</font>
+</center></td></tr></table>
+<pre><span class="s0">#!/bin/bash</span>
+
+<span class="s1">set -e</span>
+<span class="s1">set -u</span>
+<span class="s1">set -o pipefail</span>
+
+<span class="s1">BLEACH_VENDOR_DIR=</span><span class="s2">$</span><span class="s3">{</span><span class="s1">BLEACH_VENDOR_DIR:-</span><span class="s4">&quot;.&quot;</span><span class="s3">}</span>
+<span class="s1">DEST=</span><span class="s2">$</span><span class="s3">{</span><span class="s1">DEST:-</span><span class="s4">&quot;.&quot;</span><span class="s3">}</span>
+
+<span class="s5"># Install with no dependencies</span>
+<span class="s1">pip install --no-binary all --no-compile --no-deps -r </span><span class="s4">&quot;</span><span class="s2">$</span><span class="s3">{</span><span class="s1">BLEACH_VENDOR_DIR</span><span class="s3">}</span><span class="s4">/vendor.txt&quot; </span><span class="s1">--target </span><span class="s4">&quot;</span><span class="s2">$</span><span class="s3">{</span><span class="s1">DEST</span><span class="s3">}</span><span class="s4">&quot;</span>
+
+<span class="s5"># Apply patches</span>
+<span class="s3">(</span><span class="s1">cd </span><span class="s4">&quot;</span><span class="s2">$</span><span class="s3">{</span><span class="s1">DEST</span><span class="s3">}</span><span class="s4">&quot; </span><span class="s2">&amp;&amp; </span><span class="s1">patch -p2 </span><span class="s2">&lt; </span><span class="s6">01</span><span class="s1">_html5lib_six.patch</span><span class="s3">)</span>
+
+<span class="s5"># install Python 3.6.14 urllib.urlparse for #536</span>
+<span class="s1">curl --proto </span><span class="s4">'=https' </span><span class="s1">--tlsv1.2 -o </span><span class="s4">&quot;</span><span class="s2">$</span><span class="s3">{</span><span class="s1">DEST</span><span class="s3">}</span><span class="s4">/parse.py&quot; </span><span class="s1">https://raw.githubusercontent.com/python/cpython/v3.6.14/Lib/urllib/parse.py</span>
+<span class="s3">(</span><span class="s1">cd </span><span class="s4">&quot;</span><span class="s2">$</span><span class="s3">{</span><span class="s1">DEST</span><span class="s3">}</span><span class="s4">&quot; </span><span class="s2">&amp;&amp; </span><span class="s1">sha256sum parse.py </span><span class="s2">&gt; </span><span class="s1">parse.py.SHA256SUM</span><span class="s3">)</span>
+</pre>
+</body>
+</html>

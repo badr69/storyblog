@@ -1,0 +1,151 @@
+<html>
+<head>
+<title>regex.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+regex.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2013-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for representing MongoDB regular expressions. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">re</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">RE_TYPE</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">string_type</span><span class="s4">, </span><span class="s1">text_type</span>
+
+
+<span class="s3">def </span><span class="s1">str_flags_to_int</span><span class="s4">(</span><span class="s1">str_flags</span><span class="s4">):</span>
+    <span class="s1">flags </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s3">if </span><span class="s6">&quot;i&quot; </span><span class="s3">in </span><span class="s1">str_flags</span><span class="s4">:</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">IGNORECASE</span>
+    <span class="s3">if </span><span class="s6">&quot;l&quot; </span><span class="s3">in </span><span class="s1">str_flags</span><span class="s4">:</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">LOCALE</span>
+    <span class="s3">if </span><span class="s6">&quot;m&quot; </span><span class="s3">in </span><span class="s1">str_flags</span><span class="s4">:</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">MULTILINE</span>
+    <span class="s3">if </span><span class="s6">&quot;s&quot; </span><span class="s3">in </span><span class="s1">str_flags</span><span class="s4">:</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">DOTALL</span>
+    <span class="s3">if </span><span class="s6">&quot;u&quot; </span><span class="s3">in </span><span class="s1">str_flags</span><span class="s4">:</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">UNICODE</span>
+    <span class="s3">if </span><span class="s6">&quot;x&quot; </span><span class="s3">in </span><span class="s1">str_flags</span><span class="s4">:</span>
+        <span class="s1">flags </span><span class="s4">|= </span><span class="s1">re</span><span class="s4">.</span><span class="s1">VERBOSE</span>
+
+    <span class="s3">return </span><span class="s1">flags</span>
+
+
+<span class="s3">class </span><span class="s1">Regex</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;BSON regular expression data.&quot;&quot;&quot;</span>
+    <span class="s1">_type_marker </span><span class="s4">= </span><span class="s5">11</span>
+
+    <span class="s4">@</span><span class="s1">classmethod</span>
+    <span class="s3">def </span><span class="s1">from_native</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">regex</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Convert a Python regular expression into a ``Regex`` instance. 
+ 
+        Note that in Python 3, a regular expression compiled from a 
+        :class:`str` has the ``re.UNICODE`` flag set. If it is undesirable 
+        to store this flag in a BSON regular expression, unset it first:: 
+ 
+          &gt;&gt;&gt; pattern = re.compile('.*') 
+          &gt;&gt;&gt; regex = Regex.from_native(pattern) 
+          &gt;&gt;&gt; regex.flags ^= re.UNICODE 
+          &gt;&gt;&gt; db.collection.insert({'pattern': regex}) 
+ 
+        :Parameters: 
+          - `regex`: A regular expression object from ``re.compile()``. 
+ 
+        .. warning:: 
+           Python regular expressions use a different syntax and different 
+           set of flags than MongoDB, which uses `PCRE`_. A regular 
+           expression retrieved from the server may not compile in 
+           Python, or may match a different set of strings in Python than 
+           when used in a MongoDB query. 
+ 
+        .. _PCRE: http://www.pcre.org/ 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">regex</span><span class="s4">, </span><span class="s1">RE_TYPE</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                <span class="s6">&quot;regex must be a compiled regular expression, not %s&quot;</span>
+                <span class="s4">% </span><span class="s1">type</span><span class="s4">(</span><span class="s1">regex</span><span class="s4">))</span>
+
+        <span class="s3">return </span><span class="s1">Regex</span><span class="s4">(</span><span class="s1">regex</span><span class="s4">.</span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">regex</span><span class="s4">.</span><span class="s1">flags</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">=</span><span class="s5">0</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;BSON regular expression data. 
+ 
+        This class is useful to store and retrieve regular expressions that are 
+        incompatible with Python's regular expression dialect. 
+ 
+        :Parameters: 
+          - `pattern`: string 
+          - `flags`: (optional) an integer bitmask, or a string of flag 
+            characters like &quot;im&quot; for IGNORECASE and MULTILINE 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">pattern</span><span class="s4">, (</span><span class="s1">text_type</span><span class="s4">, </span><span class="s1">bytes</span><span class="s4">)):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;pattern must be a string, not %s&quot; </span><span class="s4">% </span><span class="s1">type</span><span class="s4">(</span><span class="s1">pattern</span><span class="s4">))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">pattern </span><span class="s4">= </span><span class="s1">pattern</span>
+
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">flags</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">= </span><span class="s1">str_flags_to_int</span><span class="s4">(</span><span class="s1">flags</span><span class="s4">)</span>
+        <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">flags</span><span class="s4">, </span><span class="s1">int</span><span class="s4">):</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">= </span><span class="s1">flags</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span>
+                <span class="s6">&quot;flags must be a string or int, not %s&quot; </span><span class="s4">% </span><span class="s1">type</span><span class="s4">(</span><span class="s1">flags</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Regex</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">pattern </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">pattern </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">flags</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s1">__hash__ </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s6">&quot;Regex(%r, %r)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">try_compile</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Compile this :class:`Regex` as a Python regular expression. 
+ 
+        .. warning:: 
+           Python regular expressions use a different syntax and different 
+           set of flags than MongoDB, which uses `PCRE`_. A regular 
+           expression retrieved from the server may not compile in 
+           Python, or may match a different set of strings in Python than 
+           when used in a MongoDB query. :meth:`try_compile()` may raise 
+           :exc:`re.error`. 
+ 
+        .. _PCRE: http://www.pcre.org/ 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">re</span><span class="s4">.</span><span class="s1">compile</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">pattern</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

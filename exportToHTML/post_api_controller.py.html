@@ -1,0 +1,115 @@
+<html>
+<head>
+<title>post_api_controller.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+.s6 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+post_api_controller.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">request</span><span class="s2">, </span><span class="s1">jsonify</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">services</span><span class="s2">.</span><span class="s1">post_service </span><span class="s0">import </span><span class="s1">PostService</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">security </span><span class="s0">import </span><span class="s1">sanitize_html</span><span class="s2">, </span><span class="s1">detect_sql_injection</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">utils</span><span class="s2">.</span><span class="s1">validation_json </span><span class="s0">import </span><span class="s1">normalize_json</span>
+
+
+<span class="s0">class </span><span class="s1">PostApiController</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_posts</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Récupère tous les posts en JSON 
+        TODO: Ajouter pagination pour limiter la quantité de posts retournés 
+        &quot;&quot;&quot;</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">posts</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">PostService</span><span class="s2">.</span><span class="s1">list_all_posts</span><span class="s2">()</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">(</span><span class="s1">posts</span><span class="s2">), </span><span class="s1">status</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s4">&quot;[list_all_posts error]:&quot;</span><span class="s2">, </span><span class="s1">e</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Impossible de récupérer les posts.&quot;</span><span class="s2">}), </span><span class="s5">500</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">get_post_by_id</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Récupère un post par ID en JSON 
+        &quot;&quot;&quot;</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">post</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">PostService</span><span class="s2">.</span><span class="s1">get_post_by_id</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">(</span><span class="s1">post</span><span class="s2">), </span><span class="s1">status</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s4">f&quot;[get_post_by_id error]: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Erreur serveur&quot;</span><span class="s2">}), </span><span class="s5">500</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_post</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Création d’un post via JSON 
+        FixMe: user_id devrait être récupéré depuis le token JWT ou session, pas depuis JSON 
+        TODO: Ajouter vérification longueur titre/contenu 
+        &quot;&quot;&quot;</span>
+        <span class="s1">data </span><span class="s2">= </span><span class="s1">normalize_json</span><span class="s2">(</span><span class="s1">request</span><span class="s2">.</span><span class="s1">get_json</span><span class="s2">())</span>
+        <span class="s0">if </span><span class="s1">data </span><span class="s0">is None</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;JSON invalide&quot;</span><span class="s2">}), </span><span class="s5">400</span>
+
+        <span class="s1">title </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;title&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">))</span>
+        <span class="s1">content </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;content&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">))</span>
+        <span class="s1">user_id </span><span class="s2">= </span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;user_id&quot;</span><span class="s2">)  </span><span class="s6"># FixMe: sécuriser depuis session ou JWT</span>
+
+        <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">title</span><span class="s2">) </span><span class="s0">or </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">content</span><span class="s2">):</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Entrée invalide détectée&quot;</span><span class="s2">}), </span><span class="s5">400</span>
+
+        <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">PostService</span><span class="s2">.</span><span class="s1">create_post</span><span class="s2">(</span><span class="s1">title</span><span class="s2">, </span><span class="s1">content</span><span class="s2">, </span><span class="s1">user_id</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">(</span><span class="s1">result</span><span class="s2">), </span><span class="s1">status</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Mise à jour d’un post via JSON 
+        FixMe: user_id doit venir de session/JWT pour éviter usurpation 
+        TODO: Ajouter contrôle si l'utilisateur est l'auteur 
+        &quot;&quot;&quot;</span>
+        <span class="s1">data </span><span class="s2">= </span><span class="s1">normalize_json</span><span class="s2">(</span><span class="s1">request</span><span class="s2">.</span><span class="s1">get_json</span><span class="s2">())</span>
+        <span class="s0">if </span><span class="s1">data </span><span class="s0">is None</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;JSON invalide&quot;</span><span class="s2">}), </span><span class="s5">400</span>
+
+        <span class="s1">title </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;title&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">))</span>
+        <span class="s1">content </span><span class="s2">= </span><span class="s1">sanitize_html</span><span class="s2">(</span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;content&quot;</span><span class="s2">, </span><span class="s4">&quot;&quot;</span><span class="s2">))</span>
+        <span class="s1">user_id </span><span class="s2">= </span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;user_id&quot;</span><span class="s2">)  </span><span class="s6"># FixMe: sécuriser depuis session ou JWT</span>
+
+        <span class="s0">if </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">title</span><span class="s2">) </span><span class="s0">or </span><span class="s1">detect_sql_injection</span><span class="s2">(</span><span class="s1">content</span><span class="s2">):</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;Entrée invalide détectée&quot;</span><span class="s2">}), </span><span class="s5">400</span>
+
+        <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">PostService</span><span class="s2">.</span><span class="s1">update_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">, </span><span class="s1">title</span><span class="s2">, </span><span class="s1">content</span><span class="s2">, </span><span class="s1">current_user_id</span><span class="s2">=</span><span class="s1">user_id</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">(</span><span class="s1">result</span><span class="s2">), </span><span class="s1">status</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot; 
+        Supprime un post via JSON 
+        &quot;&quot;&quot;</span>
+        <span class="s1">data </span><span class="s2">= </span><span class="s1">normalize_json</span><span class="s2">(</span><span class="s1">request</span><span class="s2">.</span><span class="s1">get_json</span><span class="s2">()) </span><span class="s0">or </span><span class="s2">{}</span>
+        <span class="s1">current_user_id </span><span class="s2">= </span><span class="s1">data</span><span class="s2">.</span><span class="s1">get</span><span class="s2">(</span><span class="s4">&quot;user_id&quot;</span><span class="s2">)</span>
+
+        <span class="s0">if not </span><span class="s1">current_user_id</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;user_id requis pour supprimer le post.&quot;</span><span class="s2">}), </span><span class="s5">400</span>
+
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">current_user_id </span><span class="s2">= </span><span class="s1">int</span><span class="s2">(</span><span class="s1">current_user_id</span><span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">ValueError</span><span class="s2">:</span>
+            <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">({</span><span class="s4">&quot;error&quot;</span><span class="s2">: </span><span class="s4">&quot;user_id invalide.&quot;</span><span class="s2">}), </span><span class="s5">400</span>
+        <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">PostService</span><span class="s2">.</span><span class="s1">delete_post</span><span class="s2">(</span><span class="s1">post_id</span><span class="s2">, </span><span class="s1">current_user_id</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">jsonify</span><span class="s2">(</span><span class="s1">result</span><span class="s2">), </span><span class="s1">status</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Contact{% endblock %}
+
+{% block content %}
+<div class="container mt-5 mb-5" style="max-width: 500px;">
+    <div class="card shadow-lg border-0 p-4 rounded-4">
+        <h2 class="text-center mb-4 text-dark fw-bold">Contact</h2>
+
+        <form method="POST">
+            {{ form.hidden_tag() }}
+
+            <!-- Email -->
+            <div class="mb-3">
+                {{ form.email.label(class="form-label fw-semibold") }}
+                {{ form.email(class="form-control", placeholder="Entrez votre adresse email") }}
+                {% if form.email.errors %}
+                    <div class="text-danger small mt-1">
+                        {{ form.email.errors[0] }}
+                    </div>
+                {% endif %}
+            </div>
+
+             <div class="mb-3">
+                {{ form.description.label(class="form-label fw-semibold")  }}
+                 {{ form.description(class="form-control") }}
+                {% for error in form.description.errors %}
+                    <div class="text-danger small mt-1">
+                        {{ form.description.errors[0] }}
+                    </div>
+                {% endfor %}
+            </div>
+
+            <!-- Bouton -->
+            <div class="d-grid">
+                {{ form.submit(class="btn btn-dark btn-lg rounded-pill fw-bold") }}
+            </div>
+        </form>
+
+
+    </div>
+</div>
+{% endblock %}
+
+
+
+
+
+
+
+
+
+
+
+{#{% extends "base.html" %}#}
+{##}
+{#{% block title %}Contact{% endblock %}#}
+{##}
+{##}
+{#{% block content %}#}
+{#    <div>#}
+{#        <h1 class="my-4 text-center">Contact</h1>#}
+{#    </div>#}
+{##}
+{#    <div class="container mt-5">#}
+{#        <form method="POST">#}
+{#            {{ form.hidden_tag() }}#}
+{##}
+{#            <div class="mb-3">#}
+{#                {{ form.title.label }} {{ form.title(class="form-control") }}#}
+{#                {% for error in form.title.errors %}#}
+{#                    <div class="text-danger">{{ error }}</div>#}
+{#                {% endfor %}#}
+{#            </div>#}
+{##}
+{#            <div class="mb-3">#}
+{#                {{ form.email.label }} {{ form.email(class="form-control") }}#}
+{#                {% for error in form.email.errors %}#}
+{#                    <div class="text-danger">{{ error }}</div>#}
+{#                {% endfor %}#}
+{#            </div>#}
+{##}
+{#            <div class="mb-3">#}
+{#                {{ form.description.label }} {{ form.description(class="form-control") }}#}
+{#                {% for error in form.description.errors %}#}
+{#                    <div class="text-danger">{{ error }}</div>#}
+{#                {% endfor %}#}
+{#            </div>#}
+{##}
+{#            {{ form.submit(class="btn btn-primary") }}#}
+{#        </form>#}
+{#    </div>#}
+{##}
+{#{% endblock %}#}

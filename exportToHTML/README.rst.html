@@ -1,0 +1,81 @@
+<html>
+<head>
+<title>README.rst</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #2aacb8;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+README.rst</font>
+</center></td></tr></table>
+<pre><span class="s0">======================= 
+Vendored library policy 
+======================= 
+</span>
+<span class="s1">To simplify Bleach development, we're now vendoring certain libraries that</span>
+<span class="s1">we use.</span>
+
+<span class="s1">Vendored libraries must follow these rules:</span>
+
+<span class="s1">1. Vendored libraries must be pure Python--no compiling.</span>
+<span class="s1">2. Source code for the libary is included in this directory.</span>
+<span class="s1">3. License must be included in this repo and in the Bleach distribution.</span>
+<span class="s1">4. Requirements of the library become requirements of Bleach.</span>
+<span class="s1">5. No modifications to the library may be made.</span>
+
+
+<span class="s0">Adding/Updating a vendored library 
+================================== 
+</span>
+<span class="s1">Way to vendor a library or update a version:</span>
+
+<span class="s1">1. Update </span><span class="s2">``vendor.txt`` </span><span class="s1">with the library, version, and hash. You can use</span>
+   <span class="s3">`hashin &lt;https://pypi.org/project/hashin/&gt;`_</span><span class="s1">.</span>
+<span class="s1">2. Remove all old files and directories of the old version.</span>
+<span class="s1">3. Run </span><span class="s2">``pip_install_vendor.sh`` </span><span class="s1">and check everything it produced in including</span>
+   <span class="s1">the </span><span class="s2">``.dist-info`` </span><span class="s1">directory and contents.</span>
+<span class="s1">4. Update the bleach minor version in the next release.</span>
+
+
+<span class="s0">Reviewing a change involving a vendored library 
+=============================================== 
+</span>
+<span class="s1">Way to verify a vendored library addition/update:</span>
+
+<span class="s1">1. Pull down the branch.</span>
+<span class="s1">2. Delete all the old files and directories of the old version.</span>
+<span class="s1">3. Run </span><span class="s2">``pip_install_vendor.sh``</span><span class="s1">.</span>
+<span class="s1">4. Run </span><span class="s2">``git diff`` </span><span class="s1">and verify there are no changes.</span>
+
+
+<span class="s1">NB: the current </span><span class="s2">``vendor.txt`` </span><span class="s1">was generated with pip 20.2.3, which might be necessary to reproduce the dist-info</span>
+
+
+<span class="s0">Removing/Unvendoring a vendored library 
+======================================= 
+</span>
+<span class="s1">A vendored library might be removed for any of the following reasons:</span>
+
+<span class="s1">* it violates the vendoring policy (e.g. an incompatible license</span>
+  <span class="s1">change)</span>
+<span class="s1">* a suitable replacement is found</span>
+<span class="s1">* bleach has the resources to test and QA new bleach releases against</span>
+  <span class="s1">multiple versions of the previously vendored library</span>
+
+<span class="s1">To unvendor a library:</span>
+
+<span class="s1">1. Remove the library and its hashes from </span><span class="s2">``vendor.txt``</span><span class="s1">.</span>
+<span class="s1">2. Remove library files and directories from this directory.</span>
+<span class="s1">3. Run </span><span class="s2">``install_vendor.sh`` </span><span class="s1">and check the previously vendored library including</span>
+   <span class="s1">the </span><span class="s2">``.dist-info`` </span><span class="s1">directory and contents is not installed.</span>
+<span class="s1">4. Update the bleach minor version in the next release.</span>
+</pre>
+</body>
+</html>

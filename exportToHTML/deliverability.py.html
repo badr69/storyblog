@@ -1,0 +1,182 @@
+<html>
+<head>
+<title>deliverability.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #7a7e85;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+.s6 { color: #a5c261;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+deliverability.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">typing </span><span class="s0">import </span><span class="s1">Any</span><span class="s2">, </span><span class="s1">List</span><span class="s2">, </span><span class="s1">Optional</span><span class="s2">, </span><span class="s1">Tuple</span><span class="s2">, </span><span class="s1">TypedDict</span>
+
+<span class="s0">import </span><span class="s1">ipaddress</span>
+
+<span class="s0">from </span><span class="s2">.</span><span class="s1">exceptions </span><span class="s0">import </span><span class="s1">EmailUndeliverableError</span>
+
+<span class="s0">import </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span>
+<span class="s0">import </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">exception</span>
+
+
+<span class="s0">def </span><span class="s1">caching_resolver</span><span class="s2">(*, </span><span class="s1">timeout</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">int</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">, </span><span class="s1">cache</span><span class="s2">: </span><span class="s1">Any </span><span class="s2">= </span><span class="s0">None</span><span class="s2">, </span><span class="s1">dns_resolver</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">Resolver</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">) </span><span class="s1">-&gt; dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">Resolver</span><span class="s2">:</span>
+    <span class="s0">if </span><span class="s1">timeout </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s0">from </span><span class="s2">. </span><span class="s0">import </span><span class="s1">DEFAULT_TIMEOUT</span>
+        <span class="s1">timeout </span><span class="s2">= </span><span class="s1">DEFAULT_TIMEOUT</span>
+    <span class="s1">resolver </span><span class="s2">= </span><span class="s1">dns_resolver </span><span class="s0">or </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">Resolver</span><span class="s2">()</span>
+    <span class="s1">resolver</span><span class="s2">.</span><span class="s1">cache </span><span class="s2">= </span><span class="s1">cache </span><span class="s0">or </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">LRUCache</span><span class="s2">()</span>
+    <span class="s1">resolver</span><span class="s2">.</span><span class="s1">lifetime </span><span class="s2">= </span><span class="s1">timeout  </span><span class="s3"># timeout, in seconds</span>
+    <span class="s0">return </span><span class="s1">resolver</span>
+
+
+<span class="s1">DeliverabilityInfo </span><span class="s2">= </span><span class="s1">TypedDict</span><span class="s2">(</span><span class="s4">&quot;DeliverabilityInfo&quot;</span><span class="s2">, {</span>
+    <span class="s4">&quot;mx&quot;</span><span class="s2">: </span><span class="s1">List</span><span class="s2">[</span><span class="s1">Tuple</span><span class="s2">[</span><span class="s1">int</span><span class="s2">, </span><span class="s1">str</span><span class="s2">]],</span>
+    <span class="s4">&quot;mx_fallback_type&quot;</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">],</span>
+    <span class="s4">&quot;unknown-deliverability&quot;</span><span class="s2">: </span><span class="s1">str</span><span class="s2">,</span>
+<span class="s2">}, </span><span class="s1">total</span><span class="s2">=</span><span class="s0">False</span><span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">validate_email_deliverability</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">domain_i18n</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">timeout</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">int</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">, </span><span class="s1">dns_resolver</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">Resolver</span><span class="s2">] = </span><span class="s0">None</span><span class="s2">) </span><span class="s1">-&gt; DeliverabilityInfo</span><span class="s2">:</span>
+    <span class="s3"># Check that the domain resolves to an MX record. If there is no MX record,</span>
+    <span class="s3"># try an A or AAAA record which is a deprecated fallback for deliverability.</span>
+    <span class="s3"># Raises an EmailUndeliverableError on failure. On success, returns a dict</span>
+    <span class="s3"># with deliverability information.</span>
+
+    <span class="s3"># If no dns.resolver.Resolver was given, get dnspython's default resolver.</span>
+    <span class="s3"># Override the default resolver's timeout. This may affect other uses of</span>
+    <span class="s3"># dnspython in this process.</span>
+    <span class="s0">if </span><span class="s1">dns_resolver </span><span class="s0">is None</span><span class="s2">:</span>
+        <span class="s0">from </span><span class="s2">. </span><span class="s0">import </span><span class="s1">DEFAULT_TIMEOUT</span>
+        <span class="s0">if </span><span class="s1">timeout </span><span class="s0">is None</span><span class="s2">:</span>
+            <span class="s1">timeout </span><span class="s2">= </span><span class="s1">DEFAULT_TIMEOUT</span>
+        <span class="s1">dns_resolver </span><span class="s2">= </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">get_default_resolver</span><span class="s2">()</span>
+        <span class="s1">dns_resolver</span><span class="s2">.</span><span class="s1">lifetime </span><span class="s2">= </span><span class="s1">timeout</span>
+    <span class="s0">elif </span><span class="s1">timeout </span><span class="s0">is not None</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">ValueError</span><span class="s2">(</span><span class="s4">&quot;It's not valid to pass both timeout and dns_resolver.&quot;</span><span class="s2">)</span>
+
+    <span class="s1">deliverability_info</span><span class="s2">: </span><span class="s1">DeliverabilityInfo </span><span class="s2">= {}</span>
+
+    <span class="s0">try</span><span class="s2">:</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s3"># Try resolving for MX records (RFC 5321 Section 5).</span>
+            <span class="s1">response </span><span class="s2">= </span><span class="s1">dns_resolver</span><span class="s2">.</span><span class="s1">resolve</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">, </span><span class="s4">&quot;MX&quot;</span><span class="s2">)</span>
+
+            <span class="s3"># For reporting, put them in priority order and remove the trailing dot in the qnames.</span>
+            <span class="s1">mtas </span><span class="s2">= </span><span class="s1">sorted</span><span class="s2">([(</span><span class="s1">r</span><span class="s2">.</span><span class="s1">preference</span><span class="s2">, </span><span class="s1">str</span><span class="s2">(</span><span class="s1">r</span><span class="s2">.</span><span class="s1">exchange</span><span class="s2">).</span><span class="s1">rstrip</span><span class="s2">(</span><span class="s4">'.'</span><span class="s2">)) </span><span class="s0">for </span><span class="s1">r </span><span class="s0">in </span><span class="s1">response</span><span class="s2">])</span>
+
+            <span class="s3"># RFC 7505: Null MX (0, &quot;.&quot;) records signify the domain does not accept email.</span>
+            <span class="s3"># Remove null MX records from the mtas list (but we've stripped trailing dots,</span>
+            <span class="s3"># so the 'exchange' is just &quot;&quot;) so we can check if there are no non-null MX</span>
+            <span class="s3"># records remaining.</span>
+            <span class="s1">mtas </span><span class="s2">= [(</span><span class="s1">preference</span><span class="s2">, </span><span class="s1">exchange</span><span class="s2">) </span><span class="s0">for </span><span class="s1">preference</span><span class="s2">, </span><span class="s1">exchange </span><span class="s0">in </span><span class="s1">mtas</span>
+                    <span class="s0">if </span><span class="s1">exchange </span><span class="s2">!= </span><span class="s4">&quot;&quot;</span><span class="s2">]</span>
+            <span class="s0">if </span><span class="s1">len</span><span class="s2">(</span><span class="s1">mtas</span><span class="s2">) == </span><span class="s5">0</span><span class="s2">:  </span><span class="s3"># null MX only, if there were no MX records originally a NoAnswer exception would have occurred</span>
+                <span class="s0">raise </span><span class="s1">EmailUndeliverableError</span><span class="s2">(</span><span class="s4">f&quot;The domain name </span><span class="s0">{</span><span class="s1">domain_i18n</span><span class="s0">} </span><span class="s4">does not accept email.&quot;</span><span class="s2">)</span>
+
+            <span class="s1">deliverability_info</span><span class="s2">[</span><span class="s4">&quot;mx&quot;</span><span class="s2">] = </span><span class="s1">mtas</span>
+            <span class="s1">deliverability_info</span><span class="s2">[</span><span class="s4">&quot;mx_fallback_type&quot;</span><span class="s2">] = </span><span class="s0">None</span>
+
+        <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoAnswer</span><span class="s2">:</span>
+            <span class="s3"># If there was no MX record, fall back to an A or AAA record</span>
+            <span class="s3"># (RFC 5321 Section 5). Check A first since it's more common.</span>
+
+            <span class="s3"># If the A/AAAA response has no Globally Reachable IP address,</span>
+            <span class="s3"># treat the response as if it were NoAnswer, i.e., the following</span>
+            <span class="s3"># address types are not allowed fallbacks: Private-Use, Loopback,</span>
+            <span class="s3"># Link-Local, and some other obscure ranges. See</span>
+            <span class="s3"># https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml</span>
+            <span class="s3"># https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml</span>
+            <span class="s3"># (Issue #134.)</span>
+            <span class="s0">def </span><span class="s1">is_global_addr</span><span class="s2">(</span><span class="s1">address</span><span class="s2">: </span><span class="s1">Any</span><span class="s2">) </span><span class="s1">-&gt; bool</span><span class="s2">:</span>
+                <span class="s0">try</span><span class="s2">:</span>
+                    <span class="s1">ipaddr </span><span class="s2">= </span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">ip_address</span><span class="s2">(</span><span class="s1">address</span><span class="s2">)</span>
+                <span class="s0">except </span><span class="s1">ValueError</span><span class="s2">:</span>
+                    <span class="s0">return False</span>
+                <span class="s0">return </span><span class="s1">ipaddr</span><span class="s2">.</span><span class="s1">is_global</span>
+
+            <span class="s0">try</span><span class="s2">:</span>
+                <span class="s1">response </span><span class="s2">= </span><span class="s1">dns_resolver</span><span class="s2">.</span><span class="s1">resolve</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">, </span><span class="s4">&quot;A&quot;</span><span class="s2">)</span>
+
+                <span class="s0">if not </span><span class="s1">any</span><span class="s2">(</span><span class="s1">is_global_addr</span><span class="s2">(</span><span class="s1">r</span><span class="s2">.</span><span class="s1">address</span><span class="s2">) </span><span class="s0">for </span><span class="s1">r </span><span class="s0">in </span><span class="s1">response</span><span class="s2">):</span>
+                    <span class="s0">raise </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoAnswer  </span><span class="s3"># fall back to AAAA</span>
+
+                <span class="s1">deliverability_info</span><span class="s2">[</span><span class="s4">&quot;mx&quot;</span><span class="s2">] = [(</span><span class="s5">0</span><span class="s2">, </span><span class="s1">domain</span><span class="s2">)]</span>
+                <span class="s1">deliverability_info</span><span class="s2">[</span><span class="s4">&quot;mx_fallback_type&quot;</span><span class="s2">] = </span><span class="s4">&quot;A&quot;</span>
+
+            <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoAnswer</span><span class="s2">:</span>
+
+                <span class="s3"># If there was no A record, fall back to an AAAA record.</span>
+                <span class="s3"># (It's unclear if SMTP servers actually do this.)</span>
+                <span class="s0">try</span><span class="s2">:</span>
+                    <span class="s1">response </span><span class="s2">= </span><span class="s1">dns_resolver</span><span class="s2">.</span><span class="s1">resolve</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">, </span><span class="s4">&quot;AAAA&quot;</span><span class="s2">)</span>
+
+                    <span class="s0">if not </span><span class="s1">any</span><span class="s2">(</span><span class="s1">is_global_addr</span><span class="s2">(</span><span class="s1">r</span><span class="s2">.</span><span class="s1">address</span><span class="s2">) </span><span class="s0">for </span><span class="s1">r </span><span class="s0">in </span><span class="s1">response</span><span class="s2">):</span>
+                        <span class="s0">raise </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoAnswer</span>
+
+                    <span class="s1">deliverability_info</span><span class="s2">[</span><span class="s4">&quot;mx&quot;</span><span class="s2">] = [(</span><span class="s5">0</span><span class="s2">, </span><span class="s1">domain</span><span class="s2">)]</span>
+                    <span class="s1">deliverability_info</span><span class="s2">[</span><span class="s4">&quot;mx_fallback_type&quot;</span><span class="s2">] = </span><span class="s4">&quot;AAAA&quot;</span>
+
+                <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoAnswer </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+                    <span class="s3"># If there was no MX, A, or AAAA record, then mail to</span>
+                    <span class="s3"># this domain is not deliverable, although the domain</span>
+                    <span class="s3"># name has other records (otherwise NXDOMAIN would</span>
+                    <span class="s3"># have been raised).</span>
+                    <span class="s0">raise </span><span class="s1">EmailUndeliverableError</span><span class="s2">(</span><span class="s4">f&quot;The domain name </span><span class="s0">{</span><span class="s1">domain_i18n</span><span class="s0">} </span><span class="s4">does not accept email.&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+            <span class="s3"># Check for a SPF (RFC 7208) reject-all record (&quot;v=spf1 -all&quot;) which indicates</span>
+            <span class="s3"># no emails are sent from this domain (similar to a Null MX record</span>
+            <span class="s3"># but for sending rather than receiving). In combination with the</span>
+            <span class="s3"># absence of an MX record, this is probably a good sign that the</span>
+            <span class="s3"># domain is not used for email.</span>
+            <span class="s0">try</span><span class="s2">:</span>
+                <span class="s1">response </span><span class="s2">= </span><span class="s1">dns_resolver</span><span class="s2">.</span><span class="s1">resolve</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">, </span><span class="s4">&quot;TXT&quot;</span><span class="s2">)</span>
+                <span class="s0">for </span><span class="s1">rec </span><span class="s0">in </span><span class="s1">response</span><span class="s2">:</span>
+                    <span class="s1">value </span><span class="s2">= </span><span class="s6">b&quot;&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">rec</span><span class="s2">.</span><span class="s1">strings</span><span class="s2">)</span>
+                    <span class="s0">if </span><span class="s1">value</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s6">b&quot;v=spf1 &quot;</span><span class="s2">):</span>
+                        <span class="s0">if </span><span class="s1">value </span><span class="s2">== </span><span class="s6">b&quot;v=spf1 -all&quot;</span><span class="s2">:</span>
+                            <span class="s0">raise </span><span class="s1">EmailUndeliverableError</span><span class="s2">(</span><span class="s4">f&quot;The domain name </span><span class="s0">{</span><span class="s1">domain_i18n</span><span class="s0">} </span><span class="s4">does not send email.&quot;</span><span class="s2">)</span>
+            <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoAnswer</span><span class="s2">:</span>
+                <span class="s3"># No TXT records means there is no SPF policy, so we cannot take any action.</span>
+                <span class="s0">pass</span>
+
+    <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NXDOMAIN </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+        <span class="s3"># The domain name does not exist --- there are no records of any sort</span>
+        <span class="s3"># for the domain name.</span>
+        <span class="s0">raise </span><span class="s1">EmailUndeliverableError</span><span class="s2">(</span><span class="s4">f&quot;The domain name </span><span class="s0">{</span><span class="s1">domain_i18n</span><span class="s0">} </span><span class="s4">does not exist.&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+    <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">resolver</span><span class="s2">.</span><span class="s1">NoNameservers</span><span class="s2">:</span>
+        <span class="s3"># All nameservers failed to answer the query. This might be a problem</span>
+        <span class="s3"># with local nameservers, maybe? We'll allow the domain to go through.</span>
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;unknown-deliverability&quot;</span><span class="s2">: </span><span class="s4">&quot;no_nameservers&quot;</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s0">except </span><span class="s1">dns</span><span class="s2">.</span><span class="s1">exception</span><span class="s2">.</span><span class="s1">Timeout</span><span class="s2">:</span>
+        <span class="s3"># A timeout could occur for various reasons, so don't treat it as a failure.</span>
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;unknown-deliverability&quot;</span><span class="s2">: </span><span class="s4">&quot;timeout&quot;</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s0">except </span><span class="s1">EmailUndeliverableError</span><span class="s2">:</span>
+        <span class="s3"># Don't let these get clobbered by the wider except block below.</span>
+        <span class="s0">raise</span>
+
+    <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+        <span class="s3"># Unhandled conditions should not propagate.</span>
+        <span class="s0">raise </span><span class="s1">EmailUndeliverableError</span><span class="s2">(</span>
+            <span class="s4">&quot;There was an error while checking if the domain name in the email address is deliverable: &quot; </span><span class="s2">+ </span><span class="s1">str</span><span class="s2">(</span><span class="s1">e</span><span class="s2">)</span>
+        <span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+    <span class="s0">return </span><span class="s1">deliverability_info</span>
+</pre>
+</body>
+</html>

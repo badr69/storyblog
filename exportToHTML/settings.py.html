@@ -1,0 +1,140 @@
+<html>
+<head>
+<title>settings.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+settings.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;); you</span>
+<span class="s0"># may not use this file except in compliance with the License.  You</span>
+<span class="s0"># may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or</span>
+<span class="s0"># implied.  See the License for the specific language governing</span>
+<span class="s0"># permissions and limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Represent MongoClient's configuration.&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">threading</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">objectid </span><span class="s3">import </span><span class="s1">ObjectId</span>
+<span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s1">common</span><span class="s4">, </span><span class="s1">monitor</span><span class="s4">, </span><span class="s1">pool</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">common </span><span class="s3">import </span><span class="s1">LOCAL_THRESHOLD_MS</span><span class="s4">, </span><span class="s1">SERVER_SELECTION_TIMEOUT</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s1">ConfigurationError</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">topology_description </span><span class="s3">import </span><span class="s1">TOPOLOGY_TYPE</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">pool </span><span class="s3">import </span><span class="s1">PoolOptions</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">server_description </span><span class="s3">import </span><span class="s1">ServerDescription</span>
+
+
+<span class="s3">class </span><span class="s1">TopologySettings</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">,</span>
+                 <span class="s1">seeds</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">replica_set_name</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">pool_class</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">pool_options</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">monitor_class</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">condition_class</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">local_threshold_ms</span><span class="s4">=</span><span class="s1">LOCAL_THRESHOLD_MS</span><span class="s4">,</span>
+                 <span class="s1">server_selection_timeout</span><span class="s4">=</span><span class="s1">SERVER_SELECTION_TIMEOUT</span><span class="s4">,</span>
+                 <span class="s1">heartbeat_frequency</span><span class="s4">=</span><span class="s1">common</span><span class="s4">.</span><span class="s1">HEARTBEAT_FREQUENCY</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Represent MongoClient's configuration. 
+ 
+        Take a list of (host, port) pairs and optional replica set name. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">heartbeat_frequency </span><span class="s4">&lt; </span><span class="s1">common</span><span class="s4">.</span><span class="s1">MIN_HEARTBEAT_INTERVAL</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s5">&quot;heartbeatFrequencyMS cannot be less than %d&quot; </span><span class="s4">% (</span>
+                    <span class="s1">common</span><span class="s4">.</span><span class="s1">MIN_HEARTBEAT_INTERVAL </span><span class="s4">* </span><span class="s6">1000</span><span class="s4">,))</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_seeds </span><span class="s4">= </span><span class="s1">seeds </span><span class="s3">or </span><span class="s4">[(</span><span class="s5">'localhost'</span><span class="s4">, </span><span class="s6">27017</span><span class="s4">)]</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name </span><span class="s4">= </span><span class="s1">replica_set_name</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_pool_class </span><span class="s4">= </span><span class="s1">pool_class </span><span class="s3">or </span><span class="s1">pool</span><span class="s4">.</span><span class="s1">Pool</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_pool_options </span><span class="s4">= </span><span class="s1">pool_options </span><span class="s3">or </span><span class="s1">PoolOptions</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_monitor_class </span><span class="s4">= </span><span class="s1">monitor_class </span><span class="s3">or </span><span class="s1">monitor</span><span class="s4">.</span><span class="s1">Monitor</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_condition_class </span><span class="s4">= </span><span class="s1">condition_class </span><span class="s3">or </span><span class="s1">threading</span><span class="s4">.</span><span class="s1">Condition</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_local_threshold_ms </span><span class="s4">= </span><span class="s1">local_threshold_ms</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_server_selection_timeout </span><span class="s4">= </span><span class="s1">server_selection_timeout</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_heartbeat_frequency </span><span class="s4">= </span><span class="s1">heartbeat_frequency</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_direct </span><span class="s4">= (</span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_seeds</span><span class="s4">) == </span><span class="s6">1 </span><span class="s3">and not </span><span class="s1">replica_set_name</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_topology_id </span><span class="s4">= </span><span class="s1">ObjectId</span><span class="s4">()</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">seeds</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;List of server addresses.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_seeds</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">replica_set_name</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_replica_set_name</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">pool_class</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_pool_class</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">pool_options</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_pool_options</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">monitor_class</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_monitor_class</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">condition_class</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_condition_class</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">local_threshold_ms</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_local_threshold_ms</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">server_selection_timeout</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_server_selection_timeout</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">heartbeat_frequency</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_heartbeat_frequency</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">direct</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Connect directly to a single server, or use a set of servers? 
+ 
+        True if there is one seed and no replica_set_name. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_direct</span>
+
+    <span class="s3">def </span><span class="s1">get_topology_type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">direct</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Single</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">replica_set_name </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">ReplicaSetNoPrimary</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">TOPOLOGY_TYPE</span><span class="s4">.</span><span class="s1">Unknown</span>
+
+    <span class="s3">def </span><span class="s1">get_server_descriptions</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Initial dict of (address, ServerDescription) for all seeds.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">dict</span><span class="s4">([</span>
+            <span class="s4">(</span><span class="s1">address</span><span class="s4">, </span><span class="s1">ServerDescription</span><span class="s4">(</span><span class="s1">address</span><span class="s4">))</span>
+            <span class="s3">for </span><span class="s1">address </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">seeds</span><span class="s4">])</span>
+</pre>
+</body>
+</html>

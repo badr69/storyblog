@@ -1,0 +1,873 @@
+<html>
+<head>
+<title>btree.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+btree.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright (C) Dnspython Contributors, see LICENSE for text of ISC license</span>
+
+<span class="s2">&quot;&quot;&quot; 
+A BTree in the style of Cormen, Leiserson, and Rivest's &quot;Algorithms&quot; book, with 
+copy-on-write node updates, cursors, and optional space optimization for mostly-in-order 
+insertion. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">collections</span><span class="s4">.</span><span class="s1">abc </span><span class="s3">import </span><span class="s1">MutableMapping</span><span class="s4">, </span><span class="s1">MutableSet</span>
+<span class="s3">from </span><span class="s1">typing </span><span class="s3">import </span><span class="s1">Any</span><span class="s4">, </span><span class="s1">Callable</span><span class="s4">, </span><span class="s1">Generic</span><span class="s4">, </span><span class="s1">Optional</span><span class="s4">, </span><span class="s1">Tuple</span><span class="s4">, </span><span class="s1">TypeVar</span><span class="s4">, </span><span class="s1">cast</span>
+
+<span class="s1">DEFAULT_T </span><span class="s4">= </span><span class="s5">127</span>
+
+<span class="s1">KT </span><span class="s4">= </span><span class="s1">TypeVar</span><span class="s4">(</span><span class="s6">&quot;KT&quot;</span><span class="s4">)  </span><span class="s0"># the type of a key in Element</span>
+
+
+<span class="s3">class </span><span class="s1">Element</span><span class="s4">(</span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;All items stored in the BTree are Elements.&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">key</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; KT</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;The key for this element; the returned type must implement comparison.&quot;&quot;&quot;</span>
+        <span class="s3">raise </span><span class="s1">NotImplementedError  </span><span class="s0"># pragma: no cover</span>
+
+
+<span class="s1">ET </span><span class="s4">= </span><span class="s1">TypeVar</span><span class="s4">(</span><span class="s6">&quot;ET&quot;</span><span class="s4">, </span><span class="s1">bound</span><span class="s4">=</span><span class="s1">Element</span><span class="s4">)  </span><span class="s0"># the type of a value in a _KV</span>
+
+
+<span class="s3">def </span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">t</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; int</span><span class="s4">:</span>
+    <span class="s2">&quot;&quot;&quot;The minimum number of keys in a non-root node for a BTree with the specified 
+    ``t`` 
+    &quot;&quot;&quot;</span>
+    <span class="s3">return </span><span class="s1">t </span><span class="s4">- </span><span class="s5">1</span>
+
+
+<span class="s3">def </span><span class="s1">_MAX</span><span class="s4">(</span><span class="s1">t</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; int</span><span class="s4">:</span>
+    <span class="s2">&quot;&quot;&quot;The maximum number of keys in node for a BTree with the specified ``t``&quot;&quot;&quot;</span>
+    <span class="s3">return </span><span class="s5">2 </span><span class="s4">* </span><span class="s1">t </span><span class="s4">- </span><span class="s5">1</span>
+
+
+<span class="s3">class </span><span class="s1">_Creator</span><span class="s4">:</span>
+    <span class="s2">&quot;&quot;&quot;A _Creator class instance is used as a unique id for the BTree which created 
+    a node. 
+ 
+    We use a dedicated creator rather than just a BTree reference to avoid circularity 
+    that would complicate GC. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__str__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):  </span><span class="s0"># pragma: no cover</span>
+        <span class="s3">return </span><span class="s6">f&quot;</span><span class="s3">{</span><span class="s1">id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span><span class="s3">:</span><span class="s6">x</span><span class="s3">}</span><span class="s6">&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">_Node</span><span class="s4">(</span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">ET</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;A Node in the BTree. 
+ 
+    A Node (leaf or internal) of the BTree. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= [</span><span class="s6">&quot;t&quot;</span><span class="s4">, </span><span class="s6">&quot;creator&quot;</span><span class="s4">, </span><span class="s6">&quot;is_leaf&quot;</span><span class="s4">, </span><span class="s6">&quot;elts&quot;</span><span class="s4">, </span><span class="s6">&quot;children&quot;</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">t</span><span class="s4">: </span><span class="s1">int</span><span class="s4">, </span><span class="s1">creator</span><span class="s4">: </span><span class="s1">_Creator</span><span class="s4">, </span><span class="s1">is_leaf</span><span class="s4">: </span><span class="s1">bool</span><span class="s4">):</span>
+        <span class="s3">assert </span><span class="s1">t </span><span class="s4">&gt;= </span><span class="s5">3</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">t </span><span class="s4">= </span><span class="s1">t</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">creator </span><span class="s4">= </span><span class="s1">creator</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf </span><span class="s4">= </span><span class="s1">is_leaf</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">: </span><span class="s1">list</span><span class="s4">[</span><span class="s1">ET</span><span class="s4">] = []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">: </span><span class="s1">list</span><span class="s4">[</span><span class="s1">_Node</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">ET</span><span class="s4">]] = []</span>
+
+    <span class="s3">def </span><span class="s1">is_maximal</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; bool</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Does this node have the maximal number of keys?&quot;&quot;&quot;</span>
+        <span class="s3">assert </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) &lt;= </span><span class="s1">_MAX</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) == </span><span class="s1">_MAX</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">is_minimal</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; bool</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Does this node have the minimal number of keys?&quot;&quot;&quot;</span>
+        <span class="s3">assert </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) &gt;= </span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) == </span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; tuple</span><span class="s4">[</span><span class="s1">int</span><span class="s4">, </span><span class="s1">bool</span><span class="s4">]:</span>
+        <span class="s2">&quot;&quot;&quot;Get the index of the ``Element`` matching ``key`` or the index of its 
+        least successor. 
+ 
+        Returns a tuple of the index and an ``equal`` boolean that is ``True`` iff. 
+        the key was found. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">l </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">l </span><span class="s4">&gt; </span><span class="s5">0 </span><span class="s3">and </span><span class="s1">key </span><span class="s4">&gt; </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">l </span><span class="s4">- </span><span class="s5">1</span><span class="s4">].</span><span class="s1">key</span><span class="s4">():</span>
+            <span class="s0"># This is optimizing near in-order insertion.</span>
+            <span class="s3">return </span><span class="s1">l</span><span class="s4">, </span><span class="s3">False</span>
+        <span class="s1">l </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">i </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">)</span>
+        <span class="s1">r </span><span class="s4">= </span><span class="s1">i </span><span class="s4">- </span><span class="s5">1</span>
+        <span class="s1">equal </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s3">while </span><span class="s1">l </span><span class="s4">&lt;= </span><span class="s1">r</span><span class="s4">:</span>
+            <span class="s1">m </span><span class="s4">= (</span><span class="s1">l </span><span class="s4">+ </span><span class="s1">r</span><span class="s4">) // </span><span class="s5">2</span>
+            <span class="s1">k </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">m</span><span class="s4">].</span><span class="s1">key</span><span class="s4">()</span>
+            <span class="s3">if </span><span class="s1">key </span><span class="s4">== </span><span class="s1">k</span><span class="s4">:</span>
+                <span class="s1">i </span><span class="s4">= </span><span class="s1">m</span>
+                <span class="s1">equal </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s3">break</span>
+            <span class="s3">elif </span><span class="s1">key </span><span class="s4">&lt; </span><span class="s1">k</span><span class="s4">:</span>
+                <span class="s1">i </span><span class="s4">= </span><span class="s1">m</span>
+                <span class="s1">r </span><span class="s4">= </span><span class="s1">m </span><span class="s4">- </span><span class="s5">1</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">l </span><span class="s4">= </span><span class="s1">m </span><span class="s4">+ </span><span class="s5">1</span>
+        <span class="s3">return </span><span class="s1">i</span><span class="s4">, </span><span class="s1">equal</span>
+
+    <span class="s3">def </span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">index</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">:</span>
+        <span class="s3">assert not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span>
+        <span class="s1">child </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">index</span><span class="s4">]</span>
+        <span class="s1">cloned </span><span class="s4">= </span><span class="s1">child</span><span class="s4">.</span><span class="s1">maybe_cow</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">cloned</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">index</span><span class="s4">] = </span><span class="s1">cloned</span>
+            <span class="s3">return </span><span class="s1">cloned</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">child</span>
+
+    <span class="s3">def </span><span class="s1">_get_node</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; Tuple</span><span class="s4">[</span><span class="s1">Optional</span><span class="s4">[</span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">], </span><span class="s1">int</span><span class="s4">]:</span>
+        <span class="s2">&quot;&quot;&quot;Get the node associated with key and its index, doing 
+        copy-on-write if we have to descend. 
+ 
+        Returns a tuple of the node and the index, or the tuple ``(None, 0)`` 
+        if the key was not found. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">equal</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">i</span><span class="s4">)</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s3">None</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">child </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s1">child</span><span class="s4">.</span><span class="s1">_get_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">get</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Get the element associated with *key* or return ``None``&quot;&quot;&quot;</span>
+        <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">equal</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">i</span><span class="s4">]</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">i</span><span class="s4">].</span><span class="s1">get</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">optimize_in_order_insertion</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">index</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Try to minimize the number of Nodes in a BTree where the insertion 
+        is done in-order or close to it, by stealing as much as we can from our 
+        right sibling. 
+ 
+        If we don't do this, then an in-order insertion will produce a BTree 
+        where most of the nodes are minimal. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">index </span><span class="s4">== </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s3">return</span>
+        <span class="s1">left </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">]</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">left</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) == </span><span class="s1">_MAX</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">):</span>
+            <span class="s3">return</span>
+        <span class="s1">left </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">)</span>
+        <span class="s3">while </span><span class="s1">len</span><span class="s4">(</span><span class="s1">left</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) &lt; </span><span class="s1">_MAX</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">):</span>
+            <span class="s3">if not </span><span class="s1">left</span><span class="s4">.</span><span class="s1">try_right_steal</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">):</span>
+                <span class="s3">break</span>
+
+    <span class="s3">def </span><span class="s1">insert_nonfull</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">element</span><span class="s4">: </span><span class="s1">ET</span><span class="s4">, </span><span class="s1">in_order</span><span class="s4">: </span><span class="s1">bool</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s3">assert not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_maximal</span><span class="s4">()</span>
+        <span class="s3">while True</span><span class="s4">:</span>
+            <span class="s1">key </span><span class="s4">= </span><span class="s1">element</span><span class="s4">.</span><span class="s1">key</span><span class="s4">()</span>
+            <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">equal</span><span class="s4">:</span>
+                <span class="s0"># replace</span>
+                <span class="s1">old </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">i</span><span class="s4">]</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">i</span><span class="s4">] = </span><span class="s1">element</span>
+                <span class="s3">return </span><span class="s1">old</span>
+            <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s1">i</span><span class="s4">, </span><span class="s1">element</span><span class="s4">)</span>
+                <span class="s3">return None</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">child </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">child</span><span class="s4">.</span><span class="s1">is_maximal</span><span class="s4">():</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">adopt</span><span class="s4">(*</span><span class="s1">child</span><span class="s4">.</span><span class="s1">split</span><span class="s4">())</span>
+                    <span class="s0"># Splitting might result in our target moving to us, so</span>
+                    <span class="s0"># search again.</span>
+                    <span class="s3">continue</span>
+                <span class="s1">oelt </span><span class="s4">= </span><span class="s1">child</span><span class="s4">.</span><span class="s1">insert_nonfull</span><span class="s4">(</span><span class="s1">element</span><span class="s4">, </span><span class="s1">in_order</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">in_order</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">optimize_in_order_insertion</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+                <span class="s3">return </span><span class="s1">oelt</span>
+
+    <span class="s3">def </span><span class="s1">split</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; tuple</span><span class="s4">[</span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">, </span><span class="s1">ET</span><span class="s4">, </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">]:</span>
+        <span class="s2">&quot;&quot;&quot;Split a maximal node into two minimal ones and a central element.&quot;&quot;&quot;</span>
+        <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_maximal</span><span class="s4">()</span>
+        <span class="s1">right </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">)</span>
+        <span class="s1">right</span><span class="s4">.</span><span class="s1">elts </span><span class="s4">= </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">) + </span><span class="s5">1 </span><span class="s4">:])</span>
+        <span class="s1">middle </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">)]</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">elts </span><span class="s4">= </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[: </span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">)])</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">right</span><span class="s4">.</span><span class="s1">children </span><span class="s4">= </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">) + </span><span class="s5">1 </span><span class="s4">:])</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">children </span><span class="s4">= </span><span class="s1">list</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[: </span><span class="s1">_MIN</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">) + </span><span class="s5">1</span><span class="s4">])</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">, </span><span class="s1">middle</span><span class="s4">, </span><span class="s1">right</span>
+
+    <span class="s3">def </span><span class="s1">try_left_steal</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">parent</span><span class="s4">: </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">, </span><span class="s1">index</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; bool</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Try to steal from this Node's left sibling for balancing purposes. 
+ 
+        Returns ``True`` if the theft was successful, or ``False`` if not. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">index </span><span class="s4">!= </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s1">left </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">]</span>
+            <span class="s3">if not </span><span class="s1">left</span><span class="s4">.</span><span class="s1">is_minimal</span><span class="s4">():</span>
+                <span class="s1">left </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">)</span>
+                <span class="s1">elt </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">]</span>
+                <span class="s1">parent</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">] = </span><span class="s1">left</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s5">0</span><span class="s4">, </span><span class="s1">elt</span><span class="s4">)</span>
+                <span class="s3">if not </span><span class="s1">left</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                    <span class="s3">assert not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span>
+                    <span class="s1">child </span><span class="s4">= </span><span class="s1">left</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">()</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s5">0</span><span class="s4">, </span><span class="s1">child</span><span class="s4">)</span>
+                <span class="s3">return True</span>
+        <span class="s3">return False</span>
+
+    <span class="s3">def </span><span class="s1">try_right_steal</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">parent</span><span class="s4">: </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">, </span><span class="s1">index</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; bool</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Try to steal from this Node's right sibling for balancing purposes. 
+ 
+        Returns ``True`` if the theft was successful, or ``False`` if not. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">index </span><span class="s4">+ </span><span class="s5">1 </span><span class="s4">&lt; </span><span class="s1">len</span><span class="s4">(</span><span class="s1">parent</span><span class="s4">.</span><span class="s1">children</span><span class="s4">):</span>
+            <span class="s1">right </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">index </span><span class="s4">+ </span><span class="s5">1</span><span class="s4">]</span>
+            <span class="s3">if not </span><span class="s1">right</span><span class="s4">.</span><span class="s1">is_minimal</span><span class="s4">():</span>
+                <span class="s1">right </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">index </span><span class="s4">+ </span><span class="s5">1</span><span class="s4">)</span>
+                <span class="s1">elt </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">index</span><span class="s4">]</span>
+                <span class="s1">parent</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">index</span><span class="s4">] = </span><span class="s1">right</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s5">0</span><span class="s4">)</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">elt</span><span class="s4">)</span>
+                <span class="s3">if not </span><span class="s1">right</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                    <span class="s3">assert not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span>
+                    <span class="s1">child </span><span class="s4">= </span><span class="s1">right</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s5">0</span><span class="s4">)</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">child</span><span class="s4">)</span>
+                <span class="s3">return True</span>
+        <span class="s3">return False</span>
+
+    <span class="s3">def </span><span class="s1">adopt</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">left</span><span class="s4">: </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">, </span><span class="s1">middle</span><span class="s4">: </span><span class="s1">ET</span><span class="s4">, </span><span class="s1">right</span><span class="s4">: </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Adopt left, middle, and right into our Node (which must not be maximal, 
+        and which must not be a leaf).  In the case were we are not the new root, 
+        then the left child must already be in the Node.&quot;&quot;&quot;</span>
+        <span class="s3">assert not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_maximal</span><span class="s4">()</span>
+        <span class="s3">assert not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span>
+        <span class="s1">key </span><span class="s4">= </span><span class="s1">middle</span><span class="s4">.</span><span class="s1">key</span><span class="s4">()</span>
+        <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s3">assert not </span><span class="s1">equal</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s1">i</span><span class="s4">, </span><span class="s1">middle</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">) == </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s0"># We are the new root</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">children </span><span class="s4">= [</span><span class="s1">left</span><span class="s4">, </span><span class="s1">right</span><span class="s4">]</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">i</span><span class="s4">] == </span><span class="s1">left</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">insert</span><span class="s4">(</span><span class="s1">i </span><span class="s4">+ </span><span class="s5">1</span><span class="s4">, </span><span class="s1">right</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">merge</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">parent</span><span class="s4">: </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">, </span><span class="s1">index</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Merge this node's parent and its right sibling into this node.&quot;&quot;&quot;</span>
+        <span class="s1">right </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">index </span><span class="s4">+ </span><span class="s5">1</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">parent</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">index</span><span class="s4">))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">right</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">right</span><span class="s4">.</span><span class="s1">children</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">minimum</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; ET</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;The least element in this subtree.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s5">0</span><span class="s4">]</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s5">0</span><span class="s4">].</span><span class="s1">minimum</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">maximum</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; ET</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;The greatest element in this subtree.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[-</span><span class="s5">1</span><span class="s4">]</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[-</span><span class="s5">1</span><span class="s4">].</span><span class="s1">maximum</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">balance</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">parent</span><span class="s4">: </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">, </span><span class="s1">index</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;This Node is minimal, and we want to make it non-minimal so we can delete. 
+        We try to steal from our siblings, and if that doesn't work we will merge 
+        with one of them.&quot;&quot;&quot;</span>
+        <span class="s3">assert not </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">is_leaf</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">try_left_steal</span><span class="s4">(</span><span class="s1">parent</span><span class="s4">, </span><span class="s1">index</span><span class="s4">):</span>
+            <span class="s3">return</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">try_right_steal</span><span class="s4">(</span><span class="s1">parent</span><span class="s4">, </span><span class="s1">index</span><span class="s4">):</span>
+            <span class="s3">return</span>
+        <span class="s0"># Stealing didn't work, so both siblings must be minimal.</span>
+        <span class="s3">if </span><span class="s1">index </span><span class="s4">== </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s0"># We are the left-most node so merge with our right sibling.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">merge</span><span class="s4">(</span><span class="s1">parent</span><span class="s4">, </span><span class="s1">index</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># Have our left sibling merge with us.  This lets us only have &quot;merge right&quot;</span>
+            <span class="s0"># code.</span>
+            <span class="s1">left </span><span class="s4">= </span><span class="s1">parent</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">)</span>
+            <span class="s1">left</span><span class="s4">.</span><span class="s1">merge</span><span class="s4">(</span><span class="s1">parent</span><span class="s4">, </span><span class="s1">index </span><span class="s4">- </span><span class="s5">1</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">delete</span><span class="s4">(</span>
+        <span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">, </span><span class="s1">parent</span><span class="s4">: </span><span class="s1">Optional</span><span class="s4">[</span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">], </span><span class="s1">exact</span><span class="s4">: </span><span class="s1">ET </span><span class="s4">| </span><span class="s3">None</span>
+    <span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Delete an element matching *key* if it exists.  If *exact* is not ``None`` 
+        then it must be an exact match with that element.  The Node must not be 
+        minimal unless it is the root.&quot;&quot;&quot;</span>
+        <span class="s3">assert </span><span class="s1">parent </span><span class="s3">is None or not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_minimal</span><span class="s4">()</span>
+        <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s1">original_key </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">if </span><span class="s1">equal</span><span class="s4">:</span>
+            <span class="s0"># Note we use &quot;is&quot; here as we meant &quot;exactly this object&quot;.</span>
+            <span class="s3">if </span><span class="s1">exact </span><span class="s3">is not None and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">i</span><span class="s4">] </span><span class="s3">is not </span><span class="s1">exact</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;exact delete did not match existing elt&quot;</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+            <span class="s0"># Note we need to ensure exact is None going forward as we've</span>
+            <span class="s0"># already checked exactness and are about to change our target key</span>
+            <span class="s0"># to the least successor.</span>
+            <span class="s1">exact </span><span class="s4">= </span><span class="s3">None</span>
+            <span class="s1">original_key </span><span class="s4">= </span><span class="s1">key</span>
+            <span class="s1">least_successor </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">i </span><span class="s4">+ </span><span class="s5">1</span><span class="s4">].</span><span class="s1">minimum</span><span class="s4">()</span>
+            <span class="s1">key </span><span class="s4">= </span><span class="s1">least_successor</span><span class="s4">.</span><span class="s1">key</span><span class="s4">()</span>
+            <span class="s1">i </span><span class="s4">= </span><span class="s1">i </span><span class="s4">+ </span><span class="s5">1</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s0"># No match</span>
+            <span class="s3">if </span><span class="s1">exact </span><span class="s3">is not None</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;exact delete had no match&quot;</span><span class="s4">)</span>
+            <span class="s3">return None</span>
+        <span class="s0"># recursively delete in the appropriate child</span>
+        <span class="s1">child </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">maybe_cow_child</span><span class="s4">(</span><span class="s1">i</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">child</span><span class="s4">.</span><span class="s1">is_minimal</span><span class="s4">():</span>
+            <span class="s1">child</span><span class="s4">.</span><span class="s1">balance</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">i</span><span class="s4">)</span>
+            <span class="s0"># Things may have moved.</span>
+            <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+            <span class="s3">assert not </span><span class="s1">equal</span>
+            <span class="s1">child </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">i</span><span class="s4">]</span>
+            <span class="s3">assert not </span><span class="s1">child</span><span class="s4">.</span><span class="s1">is_minimal</span><span class="s4">()</span>
+        <span class="s1">elt </span><span class="s4">= </span><span class="s1">child</span><span class="s4">.</span><span class="s1">delete</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">self</span><span class="s4">, </span><span class="s1">exact</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">original_key </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">node</span><span class="s4">, </span><span class="s1">i </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_get_node</span><span class="s4">(</span><span class="s1">original_key</span><span class="s4">)</span>
+            <span class="s3">assert </span><span class="s1">node </span><span class="s3">is not None</span>
+            <span class="s3">assert </span><span class="s1">elt </span><span class="s3">is not None</span>
+            <span class="s1">oelt </span><span class="s4">= </span><span class="s1">node</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">i</span><span class="s4">]</span>
+            <span class="s1">node</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">i</span><span class="s4">] = </span><span class="s1">elt</span>
+            <span class="s1">elt </span><span class="s4">= </span><span class="s1">oelt</span>
+        <span class="s3">return </span><span class="s1">elt</span>
+
+    <span class="s3">def </span><span class="s1">visit_in_order</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">visit</span><span class="s4">: </span><span class="s1">Callable</span><span class="s4">[[</span><span class="s1">ET</span><span class="s4">], </span><span class="s3">None</span><span class="s4">]) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Call *visit* on all of the elements in order.&quot;&quot;&quot;</span>
+        <span class="s3">for </span><span class="s1">i</span><span class="s4">, </span><span class="s1">elt </span><span class="s3">in </span><span class="s1">enumerate</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">):</span>
+            <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">i</span><span class="s4">].</span><span class="s1">visit_in_order</span><span class="s4">(</span><span class="s1">visit</span><span class="s4">)</span>
+            <span class="s1">visit</span><span class="s4">(</span><span class="s1">elt</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[-</span><span class="s5">1</span><span class="s4">].</span><span class="s1">visit_in_order</span><span class="s4">(</span><span class="s1">visit</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_visit_preorder_by_node</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">visit</span><span class="s4">: </span><span class="s1">Callable</span><span class="s4">[[</span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">], </span><span class="s3">None</span><span class="s4">]) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Visit nodes in preorder.  This method is only used for testing.&quot;&quot;&quot;</span>
+        <span class="s1">visit</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s3">for </span><span class="s1">child </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">:</span>
+                <span class="s1">child</span><span class="s4">.</span><span class="s1">_visit_preorder_by_node</span><span class="s4">(</span><span class="s1">visit</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">maybe_cow</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">creator</span><span class="s4">: </span><span class="s1">_Creator</span><span class="s4">) </span><span class="s1">-&gt; Optional</span><span class="s4">[</span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">]:</span>
+        <span class="s2">&quot;&quot;&quot;Return a clone of this Node if it was not created by *creator*, or ``None`` 
+        otherwise (i.e. copy for copy-on-write if we haven't already copied it).&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator </span><span class="s3">is not </span><span class="s1">creator</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">clone</span><span class="s4">(</span><span class="s1">creator</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return None</span>
+
+    <span class="s3">def </span><span class="s1">clone</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">creator</span><span class="s4">: </span><span class="s1">_Creator</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s6">&quot;_Node[KT, ET]&quot;</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Make a shallow-copy duplicate of this node.&quot;&quot;&quot;</span>
+        <span class="s1">cloned </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">, </span><span class="s1">creator</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">)</span>
+        <span class="s1">cloned</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">)</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">cloned</span><span class="s4">.</span><span class="s1">children</span><span class="s4">.</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">cloned</span>
+
+    <span class="s3">def </span><span class="s1">__str__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):  </span><span class="s0"># pragma: no cover</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">children </span><span class="s4">= </span><span class="s6">&quot; &quot; </span><span class="s4">+ </span><span class="s6">&quot; &quot;</span><span class="s4">.</span><span class="s1">join</span><span class="s4">([</span><span class="s6">f&quot;</span><span class="s3">{</span><span class="s1">id</span><span class="s4">(</span><span class="s1">c</span><span class="s4">)</span><span class="s3">:</span><span class="s6">x</span><span class="s3">}</span><span class="s6">&quot; </span><span class="s3">for </span><span class="s1">c </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">children</span><span class="s4">])</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">children </span><span class="s4">= </span><span class="s6">&quot;&quot;</span>
+        <span class="s3">return </span><span class="s6">f&quot;</span><span class="s3">{</span><span class="s1">id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span><span class="s3">:</span><span class="s6">x</span><span class="s3">} {</span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s3">} {</span><span class="s1">self</span><span class="s4">.</span><span class="s1">elts</span><span class="s3">}{</span><span class="s1">children</span><span class="s3">}</span><span class="s6">&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">Cursor</span><span class="s4">(</span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">ET</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;A seekable cursor for a BTree. 
+ 
+    If you are going to use a cursor on a mutable BTree, you should use it 
+    in a ``with`` block so that any mutations of the BTree automatically park 
+    the cursor. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">btree</span><span class="s4">: </span><span class="s6">&quot;BTree[KT, ET]&quot;</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">btree </span><span class="s4">= </span><span class="s1">btree</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">: </span><span class="s1">_Node </span><span class="s4">| </span><span class="s3">None </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s0"># The current index is the element index within the current node, or</span>
+        <span class="s0"># if there is no current node then it is 0 on the left boundary and 1</span>
+        <span class="s0"># on the right boundary.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">: </span><span class="s1">int </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">: </span><span class="s1">list</span><span class="s4">[</span><span class="s1">tuple</span><span class="s4">[</span><span class="s1">_Node</span><span class="s4">, </span><span class="s1">int</span><span class="s4">]] = []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parked </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key</span><span class="s4">: </span><span class="s1">KT </span><span class="s4">| </span><span class="s3">None </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key_read </span><span class="s4">= </span><span class="s3">False</span>
+
+    <span class="s3">def </span><span class="s1">_seek_least</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s0"># seek to the least value in the subtree beneath the current index of the</span>
+        <span class="s0"># current node</span>
+        <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is not None</span>
+        <span class="s3">while not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">))</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">]</span>
+            <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is not None</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s5">0</span>
+
+    <span class="s3">def </span><span class="s1">_seek_greatest</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s0"># seek to the greatest value in the subtree beneath the current index of the</span>
+        <span class="s0"># current node</span>
+        <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is not None</span>
+        <span class="s3">while not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">))</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">]</span>
+            <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is not None</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">park</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Park the cursor. 
+ 
+        A cursor must be &quot;parked&quot; before mutating the BTree to avoid undefined behavior. 
+        Cursors created in a ``with`` block register with their BTree and will park 
+        automatically.  Note that a parked cursor may not observe some changes made when 
+        it is parked; for example a cursor being iterated with next() will not see items 
+        inserted before its current position. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parked</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parked </span><span class="s4">= </span><span class="s3">True</span>
+
+    <span class="s3">def </span><span class="s1">_maybe_unpark</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parked</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s3">is not None</span><span class="s4">:</span>
+                <span class="s0"># remember our increasing hint, as seeking might change it</span>
+                <span class="s1">increasing </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">increasing</span>
+                <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key_read</span><span class="s4">:</span>
+                    <span class="s0"># We've already returned the parking key, so we want to be before it</span>
+                    <span class="s0"># if decreasing and after it if increasing.</span>
+                    <span class="s1">before </span><span class="s4">= </span><span class="s3">not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">increasing</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s0"># We haven't returned the parking key, so we've parked right</span>
+                    <span class="s0"># after seeking or are on a boundary.  Either way, the before</span>
+                    <span class="s0"># hint we want is the value of self.increasing.</span>
+                    <span class="s1">before </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">increasing</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key</span><span class="s4">, </span><span class="s1">before</span><span class="s4">)</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s1">increasing  </span><span class="s0"># might have been altered by seek()</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parked </span><span class="s4">= </span><span class="s3">False</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s3">def </span><span class="s1">prev</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Get the previous element, or return None if on the left boundary.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_maybe_unpark</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s0"># on a boundary</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">== </span><span class="s5">0</span><span class="s4">:</span>
+                <span class="s0"># left boundary, there is no prev</span>
+                <span class="s3">return None</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">== </span><span class="s5">1</span>
+                <span class="s0"># right boundary; seek to the actual boundary</span>
+                <span class="s0"># so we can do a prev()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">btree</span><span class="s4">.</span><span class="s1">root</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">btree</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">)</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_seek_greatest</span><span class="s4">()</span>
+        <span class="s3">while True</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">recurse</span><span class="s4">:</span>
+                <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">increasing</span><span class="s4">:</span>
+                    <span class="s0"># We only want to recurse if we are continuing in the decreasing</span>
+                    <span class="s0"># direction.</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">_seek_greatest</span><span class="s4">()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">False</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s3">False</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">-= </span><span class="s5">1</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">&gt;= </span><span class="s5">0</span><span class="s4">:</span>
+                <span class="s1">elt </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">]</span>
+                <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s1">elt</span><span class="s4">.</span><span class="s1">key</span><span class="s4">()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key_read </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s3">return </span><span class="s1">elt</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">) &gt; </span><span class="s5">0</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">()</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s3">None</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s5">0</span>
+                    <span class="s3">return None</span>
+
+    <span class="s3">def </span><span class="s1">next</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Get the next element, or return None if on the right boundary.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_maybe_unpark</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s0"># on a boundary</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">== </span><span class="s5">1</span><span class="s4">:</span>
+                <span class="s0"># right boundary, there is no next</span>
+                <span class="s3">return None</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">== </span><span class="s5">0</span>
+                <span class="s0"># left boundary; seek to the actual boundary</span>
+                <span class="s0"># so we can do a next()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">btree</span><span class="s4">.</span><span class="s1">root</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s5">0</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_seek_least</span><span class="s4">()</span>
+        <span class="s3">while True</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">recurse</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">increasing</span><span class="s4">:</span>
+                    <span class="s0"># We only want to recurse if we are continuing in the increasing</span>
+                    <span class="s0"># direction.</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">_seek_least</span><span class="s4">()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">False</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">&lt; </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">):</span>
+                <span class="s1">elt </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index</span><span class="s4">]</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">+= </span><span class="s5">1</span>
+                <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s1">elt</span><span class="s4">.</span><span class="s1">key</span><span class="s4">()</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key_read </span><span class="s4">= </span><span class="s3">True</span>
+                <span class="s3">return </span><span class="s1">elt</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">) &gt; </span><span class="s5">0</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">()</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s3">None</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s5">1</span>
+                    <span class="s3">return None</span>
+
+    <span class="s3">def </span><span class="s1">_adjust_for_before</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">before</span><span class="s4">: </span><span class="s1">bool</span><span class="s4">, </span><span class="s1">i</span><span class="s4">: </span><span class="s1">int</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">before</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">i</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">i </span><span class="s4">+ </span><span class="s5">1</span>
+
+    <span class="s3">def </span><span class="s1">seek</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">, </span><span class="s1">before</span><span class="s4">: </span><span class="s1">bool </span><span class="s4">= </span><span class="s3">True</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Seek to the specified key. 
+ 
+        If *before* is ``True`` (the default) then the cursor is positioned just 
+        before *key* if it exists, or before its least successor if it doesn't.  A 
+        subsequent next() will retrieve this value.  If *before* is ``False``, then 
+        the cursor is positioned just after *key* if it exists, or its greatest 
+        precessessor if it doesn't.  A subsequent prev() will return this value. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">btree</span><span class="s4">.</span><span class="s1">root</span>
+        <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is not None</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parents </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s1">before</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parked </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s1">key</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key_read </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s3">while not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+            <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">equal</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_adjust_for_before</span><span class="s4">(</span><span class="s1">before</span><span class="s4">, </span><span class="s1">i</span><span class="s4">)</span>
+                <span class="s3">if </span><span class="s1">before</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">_seek_greatest</span><span class="s4">()</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">_seek_least</span><span class="s4">()</span>
+                <span class="s3">return</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">parents</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">, </span><span class="s1">i</span><span class="s4">))</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s1">i</span><span class="s4">]</span>
+            <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s3">is not None</span>
+        <span class="s1">i</span><span class="s4">, </span><span class="s1">equal </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_node</span><span class="s4">.</span><span class="s1">search_in_node</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">equal</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_adjust_for_before</span><span class="s4">(</span><span class="s1">before</span><span class="s4">, </span><span class="s1">i</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s1">i</span>
+
+    <span class="s3">def </span><span class="s1">seek_first</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Seek to the left boundary (i.e. just before the least element). 
+ 
+        A subsequent next() will return the least element if the BTree isn't empty.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s5">0</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parents </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parked </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s3">def </span><span class="s1">seek_last</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Seek to the right boundary (i.e. just after the greatest element). 
+ 
+        A subsequent prev() will return the greatest element if the BTree isn't empty. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_node </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_index </span><span class="s4">= </span><span class="s5">1</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">recurse </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">increasing </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parents </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parked </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">parking_key </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s3">def </span><span class="s1">__enter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">btree</span><span class="s4">.</span><span class="s1">register_cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s3">def </span><span class="s1">__exit__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">exc_type</span><span class="s4">, </span><span class="s1">exc_value</span><span class="s4">, </span><span class="s1">traceback</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">btree</span><span class="s4">.</span><span class="s1">deregister_cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+        <span class="s3">return False</span>
+
+
+<span class="s3">class </span><span class="s1">Immutable</span><span class="s4">(</span><span class="s1">Exception</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The BTree is immutable.&quot;&quot;&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">BTree</span><span class="s4">(</span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">ET</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;An in-memory BTree with copy-on-write and cursors.&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, *, </span><span class="s1">t</span><span class="s4">: </span><span class="s1">int </span><span class="s4">= </span><span class="s1">DEFAULT_T</span><span class="s4">, </span><span class="s1">original</span><span class="s4">: </span><span class="s1">Optional</span><span class="s4">[</span><span class="s6">&quot;BTree&quot;</span><span class="s4">] = </span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a BTree. 
+ 
+        If *original* is not ``None``, then the BTree is shallow-cloned from 
+        *original* using copy-on-write.  Otherwise a new BTree with the specified 
+        *t* value is created. 
+ 
+        The BTree is not thread-safe. 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># We don't use a reference to ourselves as a creator as we don't want</span>
+        <span class="s0"># to prevent GC of old btrees.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">creator </span><span class="s4">= </span><span class="s1">_Creator</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_immutable </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">: </span><span class="s1">int</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">: </span><span class="s1">_Node</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">size</span><span class="s4">: </span><span class="s1">int</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">cursors</span><span class="s4">: </span><span class="s1">set</span><span class="s4">[</span><span class="s1">Cursor</span><span class="s4">] = </span><span class="s1">set</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">original </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">original</span><span class="s4">.</span><span class="s1">_immutable</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;original BTree is not immutable&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">t </span><span class="s4">= </span><span class="s1">original</span><span class="s4">.</span><span class="s1">t</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">root </span><span class="s4">= </span><span class="s1">original</span><span class="s4">.</span><span class="s1">root</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">size </span><span class="s4">= </span><span class="s1">original</span><span class="s4">.</span><span class="s1">size</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">t </span><span class="s4">&lt; </span><span class="s5">3</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;t must be &gt;= 3&quot;</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">t </span><span class="s4">= </span><span class="s1">t</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">root </span><span class="s4">= </span><span class="s1">_Node</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">size </span><span class="s4">= </span><span class="s5">0</span>
+
+    <span class="s3">def </span><span class="s1">make_immutable</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Make the BTree immutable. 
+ 
+        Attempts to alter the BTree after making it immutable will raise an 
+        Immutable exception.  This operation cannot be undone. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_immutable</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_immutable </span><span class="s4">= </span><span class="s3">True</span>
+
+    <span class="s3">def </span><span class="s1">_check_mutable_and_park</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_immutable</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">Immutable</span>
+        <span class="s3">for </span><span class="s1">cursor </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">cursors</span><span class="s4">:</span>
+            <span class="s1">cursor</span><span class="s4">.</span><span class="s1">park</span><span class="s4">()</span>
+
+    <span class="s0"># Note that we don't use insert() and delete() but rather insert_element() and</span>
+    <span class="s0"># delete_key() so that BTreeDict can be a proper MutableMapping and supply the</span>
+    <span class="s0"># rest of the standard mapping API.</span>
+
+    <span class="s3">def </span><span class="s1">insert_element</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">elt</span><span class="s4">: </span><span class="s1">ET</span><span class="s4">, </span><span class="s1">in_order</span><span class="s4">: </span><span class="s1">bool </span><span class="s4">= </span><span class="s3">False</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Insert the element into the BTree. 
+ 
+        If *in_order* is ``True``, then extra work will be done to make left siblings 
+        full, which optimizes storage space when the the elements are inserted in-order 
+        or close to it. 
+ 
+        Returns the previously existing element at the element's key or ``None``. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_check_mutable_and_park</span><span class="s4">()</span>
+        <span class="s1">cloned </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">maybe_cow</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">cloned</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">root </span><span class="s4">= </span><span class="s1">cloned</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">is_maximal</span><span class="s4">():</span>
+            <span class="s1">old_root </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">root </span><span class="s4">= </span><span class="s1">_Node</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">t</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">adopt</span><span class="s4">(*</span><span class="s1">old_root</span><span class="s4">.</span><span class="s1">split</span><span class="s4">())</span>
+        <span class="s1">oelt </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">insert_nonfull</span><span class="s4">(</span><span class="s1">elt</span><span class="s4">, </span><span class="s1">in_order</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">oelt </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s0"># We did not replace, so something was added.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">size </span><span class="s4">+= </span><span class="s5">1</span>
+        <span class="s3">return </span><span class="s1">oelt</span>
+
+    <span class="s3">def </span><span class="s1">get_element</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Get the element matching *key* from the BTree, or return ``None`` if it 
+        does not exist. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_delete</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">, </span><span class="s1">exact</span><span class="s4">: </span><span class="s1">ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_check_mutable_and_park</span><span class="s4">()</span>
+        <span class="s1">cloned </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">maybe_cow</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">creator</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">cloned</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">root </span><span class="s4">= </span><span class="s1">cloned</span>
+        <span class="s1">elt </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">delete</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s3">None</span><span class="s4">, </span><span class="s1">exact</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">elt </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s0"># We deleted something</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">size </span><span class="s4">-= </span><span class="s5">1</span>
+            <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">elts</span><span class="s4">) == </span><span class="s5">0</span><span class="s4">:</span>
+                <span class="s0"># The root is now empty.  If there is a child, then collapse this root</span>
+                <span class="s0"># level and make the child the new root.</span>
+                <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">is_leaf</span><span class="s4">:</span>
+                    <span class="s3">assert </span><span class="s1">len</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">children</span><span class="s4">) == </span><span class="s5">1</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">root </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">children</span><span class="s4">[</span><span class="s5">0</span><span class="s4">]</span>
+        <span class="s3">return </span><span class="s1">elt</span>
+
+    <span class="s3">def </span><span class="s1">delete_key</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Delete the element matching *key* from the BTree. 
+ 
+        Returns the matching element or ``None`` if it does not exist. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_delete</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">delete_exact</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">element</span><span class="s4">: </span><span class="s1">ET</span><span class="s4">) </span><span class="s1">-&gt; ET </span><span class="s4">| </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Delete *element* from the BTree. 
+ 
+        Returns the matching element or ``None`` if it was not in the BTree. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">delt </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_delete</span><span class="s4">(</span><span class="s1">element</span><span class="s4">.</span><span class="s1">key</span><span class="s4">(), </span><span class="s1">element</span><span class="s4">)</span>
+        <span class="s3">assert </span><span class="s1">delt </span><span class="s3">is </span><span class="s1">element</span>
+        <span class="s3">return </span><span class="s1">delt</span>
+
+    <span class="s3">def </span><span class="s1">__len__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">size</span>
+
+    <span class="s3">def </span><span class="s1">visit_in_order</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">visit</span><span class="s4">: </span><span class="s1">Callable</span><span class="s4">[[</span><span class="s1">ET</span><span class="s4">], </span><span class="s3">None</span><span class="s4">]) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Call *visit*(element) on all elements in the tree in sorted order.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">visit_in_order</span><span class="s4">(</span><span class="s1">visit</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_visit_preorder_by_node</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">visit</span><span class="s4">: </span><span class="s1">Callable</span><span class="s4">[[</span><span class="s1">_Node</span><span class="s4">], </span><span class="s3">None</span><span class="s4">]) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">root</span><span class="s4">.</span><span class="s1">_visit_preorder_by_node</span><span class="s4">(</span><span class="s1">visit</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; Cursor</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">ET</span><span class="s4">]:</span>
+        <span class="s2">&quot;&quot;&quot;Create a cursor.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">Cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">register_cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor</span><span class="s4">: </span><span class="s1">Cursor</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Register a cursor for the automatic parking service.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">cursors</span><span class="s4">.</span><span class="s1">add</span><span class="s4">(</span><span class="s1">cursor</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">deregister_cursor</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor</span><span class="s4">: </span><span class="s1">Cursor</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s2">&quot;&quot;&quot;Deregister a cursor from the automatic parking service.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">cursors</span><span class="s4">.</span><span class="s1">discard</span><span class="s4">(</span><span class="s1">cursor</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__copy__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">(</span><span class="s1">original</span><span class="s4">=</span><span class="s1">self</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__iter__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">with </span><span class="s1">self</span><span class="s4">.</span><span class="s1">cursor</span><span class="s4">() </span><span class="s3">as </span><span class="s1">cursor</span><span class="s4">:</span>
+            <span class="s3">while True</span><span class="s4">:</span>
+                <span class="s1">elt </span><span class="s4">= </span><span class="s1">cursor</span><span class="s4">.</span><span class="s1">next</span><span class="s4">()</span>
+                <span class="s3">if </span><span class="s1">elt </span><span class="s3">is None</span><span class="s4">:</span>
+                    <span class="s3">break</span>
+                <span class="s3">yield </span><span class="s1">elt</span><span class="s4">.</span><span class="s1">key</span><span class="s4">()</span>
+
+
+<span class="s1">VT </span><span class="s4">= </span><span class="s1">TypeVar</span><span class="s4">(</span><span class="s6">&quot;VT&quot;</span><span class="s4">)  </span><span class="s0"># the type of a value in a BTreeDict</span>
+
+
+<span class="s3">class </span><span class="s1">KV</span><span class="s4">(</span><span class="s1">Element</span><span class="s4">, </span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">VT</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;The BTree element type used in a ``BTreeDict``.&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">, </span><span class="s1">value</span><span class="s4">: </span><span class="s1">VT</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_key </span><span class="s4">= </span><span class="s1">key</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_value </span><span class="s4">= </span><span class="s1">value</span>
+
+    <span class="s3">def </span><span class="s1">key</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; KT</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_key</span>
+
+    <span class="s3">def </span><span class="s1">value</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; VT</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_value</span>
+
+    <span class="s3">def </span><span class="s1">__str__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):  </span><span class="s0"># pragma: no cover</span>
+        <span class="s3">return </span><span class="s6">f&quot;KV(</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_key</span><span class="s3">}</span><span class="s6">, </span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_value</span><span class="s3">}</span><span class="s6">)&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):  </span><span class="s0"># pragma: no cover</span>
+        <span class="s3">return </span><span class="s6">f&quot;KV(</span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_key</span><span class="s3">}</span><span class="s6">, </span><span class="s3">{</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_value</span><span class="s3">}</span><span class="s6">)&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">BTreeDict</span><span class="s4">(</span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">VT</span><span class="s4">], </span><span class="s1">BTree</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">KV</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">VT</span><span class="s4">]], </span><span class="s1">MutableMapping</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">, </span><span class="s1">VT</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;A MutableMapping implemented with a BTree. 
+ 
+    Unlike a normal Python dict, the BTreeDict may be mutated while iterating. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span>
+        <span class="s1">self</span><span class="s4">,</span>
+        <span class="s4">*,</span>
+        <span class="s1">t</span><span class="s4">: </span><span class="s1">int </span><span class="s4">= </span><span class="s1">DEFAULT_T</span><span class="s4">,</span>
+        <span class="s1">original</span><span class="s4">: </span><span class="s1">BTree </span><span class="s4">| </span><span class="s3">None </span><span class="s4">= </span><span class="s3">None</span><span class="s4">,</span>
+        <span class="s1">in_order</span><span class="s4">: </span><span class="s1">bool </span><span class="s4">= </span><span class="s3">False</span><span class="s4">,</span>
+    <span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">t</span><span class="s4">=</span><span class="s1">t</span><span class="s4">, </span><span class="s1">original</span><span class="s4">=</span><span class="s1">original</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">in_order </span><span class="s4">= </span><span class="s1">in_order</span>
+
+    <span class="s3">def </span><span class="s1">__getitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; VT</span><span class="s4">:</span>
+        <span class="s1">elt </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">get_element</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">elt </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">KeyError</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">cast</span><span class="s4">(</span><span class="s1">KV</span><span class="s4">, </span><span class="s1">elt</span><span class="s4">).</span><span class="s1">value</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">__setitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">, </span><span class="s1">value</span><span class="s4">: </span><span class="s1">VT</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s1">elt </span><span class="s4">= </span><span class="s1">KV</span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">insert_element</span><span class="s4">(</span><span class="s1">elt</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">in_order</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__delitem__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">delete_key</span><span class="s4">(</span><span class="s1">key</span><span class="s4">) </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">KeyError</span>
+
+
+<span class="s3">class </span><span class="s1">Member</span><span class="s4">(</span><span class="s1">Element</span><span class="s4">, </span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;The BTree element type used in a ``BTreeSet``.&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_key </span><span class="s4">= </span><span class="s1">key</span>
+
+    <span class="s3">def </span><span class="s1">key</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) </span><span class="s1">-&gt; KT</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_key</span>
+
+
+<span class="s3">class </span><span class="s1">BTreeSet</span><span class="s4">(</span><span class="s1">BTree</span><span class="s4">, </span><span class="s1">Generic</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">], </span><span class="s1">MutableSet</span><span class="s4">[</span><span class="s1">KT</span><span class="s4">]):</span>
+    <span class="s2">&quot;&quot;&quot;A MutableSet implemented with a BTree. 
+ 
+    Unlike a normal Python set, the BTreeSet may be mutated while iterating. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span>
+        <span class="s1">self</span><span class="s4">,</span>
+        <span class="s4">*,</span>
+        <span class="s1">t</span><span class="s4">: </span><span class="s1">int </span><span class="s4">= </span><span class="s1">DEFAULT_T</span><span class="s4">,</span>
+        <span class="s1">original</span><span class="s4">: </span><span class="s1">BTree </span><span class="s4">| </span><span class="s3">None </span><span class="s4">= </span><span class="s3">None</span><span class="s4">,</span>
+        <span class="s1">in_order</span><span class="s4">: </span><span class="s1">bool </span><span class="s4">= </span><span class="s3">False</span><span class="s4">,</span>
+    <span class="s4">):</span>
+        <span class="s1">super</span><span class="s4">().</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">t</span><span class="s4">=</span><span class="s1">t</span><span class="s4">, </span><span class="s1">original</span><span class="s4">=</span><span class="s1">original</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">in_order </span><span class="s4">= </span><span class="s1">in_order</span>
+
+    <span class="s3">def </span><span class="s1">__contains__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">: </span><span class="s1">Any</span><span class="s4">) </span><span class="s1">-&gt; bool</span><span class="s4">:</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">get_element</span><span class="s4">(</span><span class="s1">key</span><span class="s4">) </span><span class="s3">is not None</span>
+
+    <span class="s3">def </span><span class="s1">add</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">value</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s1">elt </span><span class="s4">= </span><span class="s1">Member</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">insert_element</span><span class="s4">(</span><span class="s1">elt</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">in_order</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">discard</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">value</span><span class="s4">: </span><span class="s1">KT</span><span class="s4">) </span><span class="s1">-&gt; </span><span class="s3">None</span><span class="s4">:</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">delete_key</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

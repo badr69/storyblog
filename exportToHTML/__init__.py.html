@@ -1,0 +1,125 @@
+<html>
+<head>
+<title>__init__.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #7a7e85;}
+.s3 { color: #bcbec4;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+__init__.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">typing </span><span class="s0">import </span><span class="s1">TYPE_CHECKING</span>
+
+<span class="s2"># Export the main method, helper methods, and the public data types.</span>
+<span class="s0">from </span><span class="s3">.</span><span class="s1">exceptions </span><span class="s0">import </span><span class="s1">EmailNotValidError</span><span class="s3">, </span><span class="s1">EmailSyntaxError</span><span class="s3">, </span><span class="s1">EmailUndeliverableError</span>
+<span class="s0">from </span><span class="s3">.</span><span class="s1">types </span><span class="s0">import </span><span class="s1">ValidatedEmail</span>
+<span class="s0">from </span><span class="s3">.</span><span class="s1">validate_email </span><span class="s0">import </span><span class="s1">validate_email</span>
+<span class="s0">from </span><span class="s3">.</span><span class="s1">version </span><span class="s0">import </span><span class="s1">__version__</span>
+
+<span class="s1">__all__ </span><span class="s3">= [</span><span class="s4">&quot;validate_email&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;ValidatedEmail&quot;</span><span class="s3">, </span><span class="s4">&quot;EmailNotValidError&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;EmailSyntaxError&quot;</span><span class="s3">, </span><span class="s4">&quot;EmailUndeliverableError&quot;</span><span class="s3">,</span>
+           <span class="s4">&quot;caching_resolver&quot;</span><span class="s3">, </span><span class="s4">&quot;__version__&quot;</span><span class="s3">]</span>
+
+<span class="s0">if </span><span class="s1">TYPE_CHECKING</span><span class="s3">:</span>
+    <span class="s0">from </span><span class="s3">.</span><span class="s1">deliverability </span><span class="s0">import </span><span class="s1">caching_resolver</span>
+<span class="s0">else</span><span class="s3">:</span>
+    <span class="s0">def </span><span class="s1">caching_resolver</span><span class="s3">(*</span><span class="s1">args</span><span class="s3">, **</span><span class="s1">kwargs</span><span class="s3">):</span>
+        <span class="s2"># Lazy load `deliverability` as it is slow to import (due to dns.resolver)</span>
+        <span class="s0">from </span><span class="s3">.</span><span class="s1">deliverability </span><span class="s0">import </span><span class="s1">caching_resolver</span>
+
+        <span class="s0">return </span><span class="s1">caching_resolver</span><span class="s3">(*</span><span class="s1">args</span><span class="s3">, **</span><span class="s1">kwargs</span><span class="s3">)</span>
+
+
+<span class="s2"># These global attributes are a part of the library's API and can be</span>
+<span class="s2"># changed by library users.</span>
+
+<span class="s2"># Default values for keyword arguments.</span>
+
+<span class="s1">ALLOW_SMTPUTF8 </span><span class="s3">= </span><span class="s0">True</span>
+<span class="s1">ALLOW_EMPTY_LOCAL </span><span class="s3">= </span><span class="s0">False</span>
+<span class="s1">ALLOW_QUOTED_LOCAL </span><span class="s3">= </span><span class="s0">False</span>
+<span class="s1">ALLOW_DOMAIN_LITERAL </span><span class="s3">= </span><span class="s0">False</span>
+<span class="s1">ALLOW_DISPLAY_NAME </span><span class="s3">= </span><span class="s0">False</span>
+<span class="s1">STRICT </span><span class="s3">= </span><span class="s0">False</span>
+<span class="s1">GLOBALLY_DELIVERABLE </span><span class="s3">= </span><span class="s0">True</span>
+<span class="s1">CHECK_DELIVERABILITY </span><span class="s3">= </span><span class="s0">True</span>
+<span class="s1">TEST_ENVIRONMENT </span><span class="s3">= </span><span class="s0">False</span>
+<span class="s1">DEFAULT_TIMEOUT </span><span class="s3">= </span><span class="s5">15  </span><span class="s2"># secs</span>
+
+<span class="s2"># IANA Special Use Domain Names</span>
+<span class="s2"># Last Updated 2021-09-21</span>
+<span class="s2"># https://www.iana.org/assignments/special-use-domain-names/special-use-domain-names.txt</span>
+<span class="s2">#</span>
+<span class="s2"># The domain names without dots would be caught by the check that the domain</span>
+<span class="s2"># name in an email address must have a period, but this list will also catch</span>
+<span class="s2"># subdomains of these domains, which are also reserved.</span>
+<span class="s1">SPECIAL_USE_DOMAIN_NAMES </span><span class="s3">= [</span>
+    <span class="s2"># The &quot;arpa&quot; entry here is consolidated from a lot of arpa subdomains</span>
+    <span class="s2"># for private address (i.e. non-routable IP addresses like 172.16.x.x)</span>
+    <span class="s2"># reverse mapping, plus some other subdomains. Although RFC 6761 says</span>
+    <span class="s2"># that application software should not treat these domains as special,</span>
+    <span class="s2"># they are private-use domains and so cannot have globally deliverable</span>
+    <span class="s2"># email addresses, which is an assumption of this library, and probably</span>
+    <span class="s2"># all of arpa is similarly special-use, so we reject it all.</span>
+    <span class="s4">&quot;arpa&quot;</span><span class="s3">,</span>
+
+    <span class="s2"># RFC 6761 says applications &quot;SHOULD NOT&quot; treat the &quot;example&quot; domains</span>
+    <span class="s2"># as special, i.e. applications should accept these domains.</span>
+    <span class="s2">#</span>
+    <span class="s2"># The domain &quot;example&quot; alone fails our syntax validation because it</span>
+    <span class="s2"># lacks a dot (we assume no one has an email address on a TLD directly).</span>
+    <span class="s2"># &quot;@example.com/net/org&quot; will currently fail DNS-based deliverability</span>
+    <span class="s2"># checks because IANA publishes a NULL MX for these domains, and</span>
+    <span class="s2"># &quot;@mail.example[.com/net/org]&quot; and other subdomains will fail DNS-</span>
+    <span class="s2"># based deliverability checks because IANA does not publish MX or A</span>
+    <span class="s2"># DNS records for these subdomains.</span>
+    <span class="s2"># &quot;example&quot;, # i.e. &quot;wwww.example&quot;</span>
+    <span class="s2"># &quot;example.com&quot;,</span>
+    <span class="s2"># &quot;example.net&quot;,</span>
+    <span class="s2"># &quot;example.org&quot;,</span>
+
+    <span class="s2"># RFC 6761 says that applications are permitted to treat this domain</span>
+    <span class="s2"># as special and that DNS should return an immediate negative response,</span>
+    <span class="s2"># so we also immediately reject this domain, which also follows the</span>
+    <span class="s2"># purpose of the domain.</span>
+    <span class="s4">&quot;invalid&quot;</span><span class="s3">,</span>
+
+    <span class="s2"># RFC 6762 says that applications &quot;may&quot; treat &quot;.local&quot; as special and</span>
+    <span class="s2"># that &quot;name resolution APIs and libraries SHOULD recognize these names</span>
+    <span class="s2"># as special,&quot; and since &quot;.local&quot; has no global definition, we reject</span>
+    <span class="s2"># it, as we expect email addresses to be gloally routable.</span>
+    <span class="s4">&quot;local&quot;</span><span class="s3">,</span>
+
+    <span class="s2"># RFC 6761 says that applications (like this library) are permitted</span>
+    <span class="s2"># to treat &quot;localhost&quot; as special, and since it cannot have a globally</span>
+    <span class="s2"># deliverable email address, we reject it.</span>
+    <span class="s4">&quot;localhost&quot;</span><span class="s3">,</span>
+
+    <span class="s2"># RFC 7686 says &quot;applications that do not implement the Tor protocol</span>
+    <span class="s2"># SHOULD generate an error upon the use of .onion and SHOULD NOT</span>
+    <span class="s2"># perform a DNS lookup.</span>
+    <span class="s4">&quot;onion&quot;</span><span class="s3">,</span>
+
+    <span class="s2"># Although RFC 6761 says that application software should not treat</span>
+    <span class="s2"># these domains as special, it also warns users that the address may</span>
+    <span class="s2"># resolve differently in different systems, and therefore it cannot</span>
+    <span class="s2"># have a globally routable email address, which is an assumption of</span>
+    <span class="s2"># this library, so we reject &quot;@test&quot; and &quot;@*.test&quot; addresses, unless</span>
+    <span class="s2"># the test_environment keyword argument is given, to allow their use</span>
+    <span class="s2"># in application-level test environments. These domains will generally</span>
+    <span class="s2"># fail deliverability checks because &quot;test&quot; is not an actual TLD.</span>
+    <span class="s4">&quot;test&quot;</span><span class="s3">,</span>
+<span class="s3">]</span>
+</pre>
+</body>
+</html>

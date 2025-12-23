@@ -1,0 +1,50 @@
+{% extends "base_dashboard.html" %}
+
+{% block title %}Admin dashboardA{% endblock %}
+
+
+{% block content %}
+
+<div id="content">
+    <h1>Bienvenue sur le tableau de bord Admin</h1>
+    <p>Gérez les users, posts et roles.</p>
+
+    <div class="row g-3 mt-4">
+        <div class="col-auto">
+            <div class="card text-white bg-success" style="width: 10rem;">
+                <div class="card-body p-2 text-center">
+                    <h6 class="card-title mb-1">Animals</h6>
+                    <h4 id="animalCount" class="mb-1">0</h4>
+                    <a href="/animal_click" class="btn btn-light btn-sm">Detail</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-auto">
+            <div class="card text-white bg-success" style="width: 10rem;">
+                <div class="card-body p-2 text-center">
+                    <h6 class="card-title mb-1">Habitat</h6>
+                    <h4 id="animalCount" class="mb-1">0</h4>
+                    <a href="/admin/animals" class="btn btn-light btn-sm">Gérer</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-auto">
+            <div class="card text-white bg-success" style="width: 10rem;">
+                <div class="card-body p-2 text-center">
+                    <h6 class="card-title mb-1">Services</h6>
+                    <h4 id="animalCount" class="mb-1">0</h4>
+                    <a href="/admin/animals" class="btn btn-light btn-sm">Gérer</a>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+<h1>badreddine</h1>
+</div>
+
+{% endblock %}
+
+
+

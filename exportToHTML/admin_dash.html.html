@@ -1,0 +1,75 @@
+<html>
+<head>
+<title>admin_dash.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #bcbec4;}
+.s1 { color: #bcbec4;}
+.s2 { color: #d5b778;}
+.s3 { color: #6aab73;}
+.s4 { color: #bcbec4;}
+.s5 { color: #d5b778;}
+.s6 { color: #bababa;}
+.s7 { color: #6aab73;}
+.s8 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+admin_dash.html</font>
+</center></td></tr></table>
+<pre><span class="s0">{% </span><span class="s2">extends </span><span class="s3">&quot;base_dashboard.html&quot; </span><span class="s0">%}</span>
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">title %}</span><span class="s4">Admin dashboardA</span><span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+
+<span class="s0">{% </span><span class="s2">block </span><span class="s0">content %}</span>
+
+<span class="s5">&lt;div </span><span class="s6">id</span><span class="s7">=&quot;content&quot;</span><span class="s5">&gt;</span>
+    <span class="s5">&lt;h1&gt;</span><span class="s4">Bienvenue sur le tableau de bord Admin</span><span class="s5">&lt;/h1&gt;</span>
+    <span class="s5">&lt;p&gt;</span><span class="s4">Gérez les users, posts et roles.</span><span class="s5">&lt;/p&gt;</span>
+
+    <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;row g-3 mt-4&quot;</span><span class="s5">&gt;</span>
+        <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;col-auto&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card text-white bg-success&quot; </span><span class="s6">style</span><span class="s7">=&quot;</span><span class="s6">width</span><span class="s4">: </span><span class="s8">10</span><span class="s7">rem</span><span class="s4">;</span><span class="s7">&quot;</span><span class="s5">&gt;</span>
+                <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card-body p-2 text-center&quot;</span><span class="s5">&gt;</span>
+                    <span class="s5">&lt;h6 </span><span class="s6">class</span><span class="s7">=&quot;card-title mb-1&quot;</span><span class="s5">&gt;</span><span class="s4">Animals</span><span class="s5">&lt;/h6&gt;</span>
+                    <span class="s5">&lt;h4 </span><span class="s6">id</span><span class="s7">=&quot;animalCount&quot; </span><span class="s6">class</span><span class="s7">=&quot;mb-1&quot;</span><span class="s5">&gt;</span><span class="s4">0</span><span class="s5">&lt;/h4&gt;</span>
+                    <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;/animal_click&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-light btn-sm&quot;</span><span class="s5">&gt;</span><span class="s4">Detail</span><span class="s5">&lt;/a&gt;</span>
+                <span class="s5">&lt;/div&gt;</span>
+            <span class="s5">&lt;/div&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+
+        <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;col-auto&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card text-white bg-success&quot; </span><span class="s6">style</span><span class="s7">=&quot;</span><span class="s6">width</span><span class="s4">: </span><span class="s8">10</span><span class="s7">rem</span><span class="s4">;</span><span class="s7">&quot;</span><span class="s5">&gt;</span>
+                <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card-body p-2 text-center&quot;</span><span class="s5">&gt;</span>
+                    <span class="s5">&lt;h6 </span><span class="s6">class</span><span class="s7">=&quot;card-title mb-1&quot;</span><span class="s5">&gt;</span><span class="s4">Habitat</span><span class="s5">&lt;/h6&gt;</span>
+                    <span class="s5">&lt;h4 </span><span class="s6">id</span><span class="s7">=&quot;animalCount&quot; </span><span class="s6">class</span><span class="s7">=&quot;mb-1&quot;</span><span class="s5">&gt;</span><span class="s4">0</span><span class="s5">&lt;/h4&gt;</span>
+                    <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;/admin/animals&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-light btn-sm&quot;</span><span class="s5">&gt;</span><span class="s4">Gérer</span><span class="s5">&lt;/a&gt;</span>
+                <span class="s5">&lt;/div&gt;</span>
+            <span class="s5">&lt;/div&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+        <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;col-auto&quot;</span><span class="s5">&gt;</span>
+            <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card text-white bg-success&quot; </span><span class="s6">style</span><span class="s7">=&quot;</span><span class="s6">width</span><span class="s4">: </span><span class="s8">10</span><span class="s7">rem</span><span class="s4">;</span><span class="s7">&quot;</span><span class="s5">&gt;</span>
+                <span class="s5">&lt;div </span><span class="s6">class</span><span class="s7">=&quot;card-body p-2 text-center&quot;</span><span class="s5">&gt;</span>
+                    <span class="s5">&lt;h6 </span><span class="s6">class</span><span class="s7">=&quot;card-title mb-1&quot;</span><span class="s5">&gt;</span><span class="s4">Services</span><span class="s5">&lt;/h6&gt;</span>
+                    <span class="s5">&lt;h4 </span><span class="s6">id</span><span class="s7">=&quot;animalCount&quot; </span><span class="s6">class</span><span class="s7">=&quot;mb-1&quot;</span><span class="s5">&gt;</span><span class="s4">0</span><span class="s5">&lt;/h4&gt;</span>
+                    <span class="s5">&lt;a </span><span class="s6">href</span><span class="s7">=&quot;/admin/animals&quot; </span><span class="s6">class</span><span class="s7">=&quot;btn btn-light btn-sm&quot;</span><span class="s5">&gt;</span><span class="s4">Gérer</span><span class="s5">&lt;/a&gt;</span>
+                <span class="s5">&lt;/div&gt;</span>
+            <span class="s5">&lt;/div&gt;</span>
+        <span class="s5">&lt;/div&gt;</span>
+
+    <span class="s5">&lt;/div&gt;</span>
+
+<span class="s5">&lt;h1&gt;</span><span class="s4">badreddine</span><span class="s5">&lt;/h1&gt;</span>
+<span class="s5">&lt;/div&gt;</span>
+
+<span class="s0">{% </span><span class="s2">endblock </span><span class="s0">%}</span>
+
+
+
+</pre>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<html>
+<head>
+<title>user_controller.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+.s6 { color: #7a7e85;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+user_controller.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">flask </span><span class="s0">import </span><span class="s1">render_template</span><span class="s2">, </span><span class="s1">redirect</span><span class="s2">, </span><span class="s1">url_for</span><span class="s2">, </span><span class="s1">flash</span><span class="s2">, </span><span class="s1">request</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">forms</span><span class="s2">.</span><span class="s1">user_forms </span><span class="s0">import </span><span class="s1">UpdateUserForm</span><span class="s2">, </span><span class="s1">CreateUserForm</span>
+<span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">services</span><span class="s2">.</span><span class="s1">user_service </span><span class="s0">import </span><span class="s1">UserService</span>
+
+
+<span class="s0">class </span><span class="s1">UserController</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_users</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Affiche la liste des utilisateurs&quot;&quot;&quot;</span>
+        <span class="s1">users </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">list_all_users</span><span class="s2">()</span>
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">'user/list_all_users.html'</span><span class="s2">, </span><span class="s1">users</span><span class="s2">=</span><span class="s1">users</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">get_user_by_id</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Récupère un utilisateur par son ID via le service métier&quot;&quot;&quot;</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">user </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">get_user_by_id</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+            <span class="s0">if not </span><span class="s1">user</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s4">f&quot;Utilisateur avec ID </span><span class="s0">{</span><span class="s1">user_id</span><span class="s0">} </span><span class="s4">non trouvé.&quot;</span><span class="s2">, </span><span class="s4">&quot;warning&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">user</span>
+        <span class="s0">except </span><span class="s1">Exception </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s1">print</span><span class="s2">(</span><span class="s4">f&quot;[UserController] get_user_by_id error: </span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">&quot;</span><span class="s2">)</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Une erreur est survenue lors de la récupération de l'utilisateur.&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+            <span class="s0">return None</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_user</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Crée un utilisateur via formulaire&quot;&quot;&quot;</span>
+        <span class="s1">form </span><span class="s2">= </span><span class="s1">CreateUserForm</span><span class="s2">()</span>
+        <span class="s1">roles </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">get_roles_excluding_admin</span><span class="s2">()</span>
+        <span class="s1">form</span><span class="s2">.</span><span class="s1">role_name</span><span class="s2">.</span><span class="s1">choices </span><span class="s2">= [(</span><span class="s1">str</span><span class="s2">(</span><span class="s1">r</span><span class="s2">.</span><span class="s1">id</span><span class="s2">), </span><span class="s1">r</span><span class="s2">.</span><span class="s1">name</span><span class="s2">) </span><span class="s0">for </span><span class="s1">r </span><span class="s0">in </span><span class="s1">roles</span><span class="s2">]</span>
+
+        <span class="s0">if </span><span class="s1">form</span><span class="s2">.</span><span class="s1">validate_on_submit</span><span class="s2">():</span>
+            <span class="s1">username </span><span class="s2">= </span><span class="s1">form</span><span class="s2">.</span><span class="s1">username</span><span class="s2">.</span><span class="s1">data</span>
+            <span class="s1">email </span><span class="s2">= </span><span class="s1">form</span><span class="s2">.</span><span class="s1">email</span><span class="s2">.</span><span class="s1">data</span>
+            <span class="s1">password </span><span class="s2">= </span><span class="s1">form</span><span class="s2">.</span><span class="s1">password</span><span class="s2">.</span><span class="s1">data</span>
+            <span class="s1">role_id </span><span class="s2">= </span><span class="s1">int</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">role_name</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+            <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">create_user</span><span class="s2">(</span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">password</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">status </span><span class="s0">in </span><span class="s2">(</span><span class="s5">200</span><span class="s2">, </span><span class="s5">201</span><span class="s2">):</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">[</span><span class="s4">&quot;message&quot;</span><span class="s2">], </span><span class="s4">&quot;success&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;user.list_all_users&quot;</span><span class="s2">))</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">[</span><span class="s4">&quot;error&quot;</span><span class="s2">], </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;user/create_user.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Met à jour un utilisateur via formulaire&quot;&quot;&quot;</span>
+        <span class="s1">form </span><span class="s2">= </span><span class="s1">UpdateUserForm</span><span class="s2">()</span>
+        <span class="s1">user </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">get_user_by_id</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+        <span class="s0">if not </span><span class="s1">user</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s4">&quot;Utilisateur non trouvé&quot;</span><span class="s2">, </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+            <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;user.list_all_users&quot;</span><span class="s2">))</span>
+
+        <span class="s1">roles </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">get_roles_excluding_admin</span><span class="s2">()</span>
+        <span class="s1">form</span><span class="s2">.</span><span class="s1">role_name</span><span class="s2">.</span><span class="s1">choices </span><span class="s2">= [(</span><span class="s1">str</span><span class="s2">(</span><span class="s1">r</span><span class="s2">.</span><span class="s1">id</span><span class="s2">), </span><span class="s1">r</span><span class="s2">.</span><span class="s1">name</span><span class="s2">) </span><span class="s0">for </span><span class="s1">r </span><span class="s0">in </span><span class="s1">roles</span><span class="s2">]</span>
+
+        <span class="s0">if </span><span class="s1">form</span><span class="s2">.</span><span class="s1">validate_on_submit</span><span class="s2">():</span>
+            <span class="s1">username </span><span class="s2">= </span><span class="s1">form</span><span class="s2">.</span><span class="s1">username</span><span class="s2">.</span><span class="s1">data</span>
+            <span class="s1">email </span><span class="s2">= </span><span class="s1">form</span><span class="s2">.</span><span class="s1">email</span><span class="s2">.</span><span class="s1">data</span>
+            <span class="s1">role_id </span><span class="s2">= </span><span class="s1">int</span><span class="s2">(</span><span class="s1">form</span><span class="s2">.</span><span class="s1">role_name</span><span class="s2">.</span><span class="s1">data</span><span class="s2">)</span>
+
+            <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">update_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">, </span><span class="s1">username</span><span class="s2">, </span><span class="s1">email</span><span class="s2">, </span><span class="s1">role_id</span><span class="s2">)</span>
+            <span class="s0">if </span><span class="s1">status </span><span class="s2">== </span><span class="s5">200</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">[</span><span class="s4">&quot;message&quot;</span><span class="s2">], </span><span class="s4">&quot;success&quot;</span><span class="s2">)</span>
+                <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">&quot;user.list_all_users&quot;</span><span class="s2">))</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">[</span><span class="s4">&quot;error&quot;</span><span class="s2">], </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+
+        <span class="s6"># Pré-remplir formulaire GET</span>
+        <span class="s0">if </span><span class="s1">request</span><span class="s2">.</span><span class="s1">method </span><span class="s2">== </span><span class="s4">&quot;GET&quot;</span><span class="s2">:</span>
+            <span class="s1">form</span><span class="s2">.</span><span class="s1">username</span><span class="s2">.</span><span class="s1">data </span><span class="s2">= </span><span class="s1">user</span><span class="s2">.</span><span class="s1">username</span>
+            <span class="s1">form</span><span class="s2">.</span><span class="s1">email</span><span class="s2">.</span><span class="s1">data </span><span class="s2">= </span><span class="s1">user</span><span class="s2">.</span><span class="s1">email</span>
+            <span class="s1">form</span><span class="s2">.</span><span class="s1">role_name</span><span class="s2">.</span><span class="s1">data </span><span class="s2">= </span><span class="s1">str</span><span class="s2">(</span><span class="s1">user</span><span class="s2">.</span><span class="s1">role_id</span><span class="s2">)</span>
+
+        <span class="s0">return </span><span class="s1">render_template</span><span class="s2">(</span><span class="s4">&quot;user/update_user.html&quot;</span><span class="s2">, </span><span class="s1">form</span><span class="s2">=</span><span class="s1">form</span><span class="s2">, </span><span class="s1">user</span><span class="s2">=</span><span class="s1">user</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Supprime un utilisateur&quot;&quot;&quot;</span>
+        <span class="s1">result</span><span class="s2">, </span><span class="s1">status </span><span class="s2">= </span><span class="s1">UserService</span><span class="s2">.</span><span class="s1">delete_user</span><span class="s2">(</span><span class="s1">user_id</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">status </span><span class="s2">== </span><span class="s5">200</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">[</span><span class="s4">&quot;message&quot;</span><span class="s2">], </span><span class="s4">&quot;success&quot;</span><span class="s2">)</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s1">flash</span><span class="s2">(</span><span class="s1">result</span><span class="s2">[</span><span class="s4">&quot;error&quot;</span><span class="s2">], </span><span class="s4">&quot;danger&quot;</span><span class="s2">)</span>
+        <span class="s0">return </span><span class="s1">redirect</span><span class="s2">(</span><span class="s1">url_for</span><span class="s2">(</span><span class="s4">'user.list_all_users'</span><span class="s2">))</span>
+</pre>
+</body>
+</html>

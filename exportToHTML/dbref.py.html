@@ -1,0 +1,158 @@
+<html>
+<head>
+<title>dbref.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+dbref.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-2015 MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for manipulating DBRefs (references to MongoDB documents).&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">copy </span><span class="s3">import </span><span class="s1">deepcopy</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">iteritems</span><span class="s4">, </span><span class="s1">string_type</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+
+
+<span class="s3">class </span><span class="s1">DBRef</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A reference to a document stored in MongoDB. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s0"># DBRef isn't actually a BSON &quot;type&quot; so this number was arbitrarily chosen.</span>
+    <span class="s1">_type_marker </span><span class="s4">= </span><span class="s5">100</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">id</span><span class="s4">, </span><span class="s1">database</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">_extra</span><span class="s4">={}, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Initialize a new :class:`DBRef`. 
+ 
+        Raises :class:`TypeError` if `collection` or `database` is not 
+        an instance of :class:`basestring` (:class:`str` in python 3). 
+        `database` is optional and allows references to documents to work 
+        across databases. Any additional keyword arguments will create 
+        additional fields in the resultant embedded document. 
+ 
+        :Parameters: 
+          - `collection`: name of the collection the document is stored in 
+          - `id`: the value of the document's ``&quot;_id&quot;`` field 
+          - `database` (optional): name of the database to reference 
+          - `**kwargs` (optional): additional keyword arguments will 
+            create additional, custom fields 
+ 
+        .. mongodoc:: dbrefs 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">collection</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;collection must be an &quot;</span>
+                            <span class="s6">&quot;instance of %s&quot; </span><span class="s4">% </span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">database </span><span class="s3">is not None and not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">database</span><span class="s4">, </span><span class="s1">string_type</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;database must be an &quot;</span>
+                            <span class="s6">&quot;instance of %s&quot; </span><span class="s4">% </span><span class="s1">string_type</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">)</span>
+
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__collection </span><span class="s4">= </span><span class="s1">collection</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__id </span><span class="s4">= </span><span class="s1">id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__database </span><span class="s4">= </span><span class="s1">database</span>
+        <span class="s1">kwargs</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">_extra</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs </span><span class="s4">= </span><span class="s1">kwargs</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">collection</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get the name of this DBRef's collection as unicode. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collection</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">id</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get this DBRef's _id. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__id</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">database</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get the name of this DBRef's database. 
+ 
+        Returns None if this DBRef doesn't specify a database. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__database</span>
+
+    <span class="s3">def </span><span class="s1">__getattr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">key</span><span class="s4">):</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">[</span><span class="s1">key</span><span class="s4">]</span>
+        <span class="s3">except </span><span class="s1">KeyError</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">AttributeError</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+
+    <span class="s0"># Have to provide __setstate__ to avoid</span>
+    <span class="s0"># infinite recursion since we override</span>
+    <span class="s0"># __getattr__.</span>
+    <span class="s3">def </span><span class="s1">__setstate__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">state</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__dict__</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">state</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">as_doc</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get the SON document representation of this DBRef. 
+ 
+        Generally not needed by application developers 
+        &quot;&quot;&quot;</span>
+        <span class="s1">doc </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">&quot;$ref&quot;</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">),</span>
+                   <span class="s4">(</span><span class="s6">&quot;$id&quot;</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">id</span><span class="s4">)])</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">database </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;$db&quot;</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">database</span>
+        <span class="s1">doc</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">doc</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">extra </span><span class="s4">= </span><span class="s6">&quot;&quot;</span><span class="s4">.</span><span class="s1">join</span><span class="s4">([</span><span class="s6">&quot;, %s=%r&quot; </span><span class="s4">% (</span><span class="s1">k</span><span class="s4">, </span><span class="s1">v</span><span class="s4">)</span>
+                         <span class="s3">for </span><span class="s1">k</span><span class="s4">, </span><span class="s1">v </span><span class="s3">in </span><span class="s1">iteritems</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">)])</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">database </span><span class="s3">is None</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s6">&quot;DBRef(%r, %r%s)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">id</span><span class="s4">, </span><span class="s1">extra</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s6">&quot;DBRef(%r, %r, %r%s)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">id</span><span class="s4">,</span>
+                                        <span class="s1">self</span><span class="s4">.</span><span class="s1">database</span><span class="s4">, </span><span class="s1">extra</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">DBRef</span><span class="s4">):</span>
+            <span class="s1">us </span><span class="s4">= (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__database</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collection</span><span class="s4">,</span>
+                  <span class="s1">self</span><span class="s4">.</span><span class="s1">__id</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">)</span>
+            <span class="s1">them </span><span class="s4">= (</span><span class="s1">other</span><span class="s4">.</span><span class="s1">__database</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">__collection</span><span class="s4">,</span>
+                    <span class="s1">other</span><span class="s4">.</span><span class="s1">__id</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">)</span>
+            <span class="s3">return </span><span class="s1">us </span><span class="s4">== </span><span class="s1">them</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+    <span class="s3">def </span><span class="s1">__hash__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a hash value for this :class:`DBRef`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">hash</span><span class="s4">((</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collection</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__id</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__database</span><span class="s4">,</span>
+                     <span class="s1">tuple</span><span class="s4">(</span><span class="s1">sorted</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">.</span><span class="s1">items</span><span class="s4">()))))</span>
+
+    <span class="s3">def </span><span class="s1">__deepcopy__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">memo</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Support function for `copy.deepcopy()`.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">DBRef</span><span class="s4">(</span><span class="s1">deepcopy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collection</span><span class="s4">, </span><span class="s1">memo</span><span class="s4">),</span>
+                     <span class="s1">deepcopy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__id</span><span class="s4">, </span><span class="s1">memo</span><span class="s4">),</span>
+                     <span class="s1">deepcopy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__database</span><span class="s4">, </span><span class="s1">memo</span><span class="s4">),</span>
+                     <span class="s1">deepcopy</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__kwargs</span><span class="s4">, </span><span class="s1">memo</span><span class="s4">))</span>
+</pre>
+</body>
+</html>

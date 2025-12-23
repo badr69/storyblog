@@ -1,0 +1,635 @@
+<html>
+<head>
+<title>bulk.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+bulk.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2014-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;The bulk write operations interface. 
+ 
+.. versionadded:: 2.7 
+&quot;&quot;&quot;</span>
+<span class="s3">from </span><span class="s1">itertools </span><span class="s3">import </span><span class="s1">islice</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">objectid </span><span class="s3">import </span><span class="s1">ObjectId</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">raw_bson </span><span class="s3">import </span><span class="s1">RawBSONDocument</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">common </span><span class="s3">import </span><span class="s4">(</span><span class="s1">validate_is_mapping</span><span class="s4">,</span>
+                            <span class="s1">validate_is_document_type</span><span class="s4">,</span>
+                            <span class="s1">validate_ok_for_replace</span><span class="s4">,</span>
+                            <span class="s1">validate_ok_for_update</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">collation </span><span class="s3">import </span><span class="s1">validate_collation_or_none</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">BulkWriteError</span><span class="s4">,</span>
+                            <span class="s1">ConfigurationError</span><span class="s4">,</span>
+                            <span class="s1">ConnectionFailure</span><span class="s4">,</span>
+                            <span class="s1">InvalidOperation</span><span class="s4">,</span>
+                            <span class="s1">OperationFailure</span><span class="s4">,</span>
+                            <span class="s1">ServerSelectionTimeoutError</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">message </span><span class="s3">import </span><span class="s4">(</span><span class="s1">_INSERT</span><span class="s4">, </span><span class="s1">_UPDATE</span><span class="s4">, </span><span class="s1">_DELETE</span><span class="s4">,</span>
+                             <span class="s1">_do_batched_insert</span><span class="s4">,</span>
+                             <span class="s1">_do_batched_write_command</span><span class="s4">,</span>
+                             <span class="s1">_randint</span><span class="s4">,</span>
+                             <span class="s1">_BulkWriteContext</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">write_concern </span><span class="s3">import </span><span class="s1">WriteConcern</span>
+
+
+<span class="s1">_DELETE_ALL </span><span class="s4">= </span><span class="s5">0</span>
+<span class="s1">_DELETE_ONE </span><span class="s4">= </span><span class="s5">1</span>
+
+<span class="s0"># For backwards compatibility. See MongoDB src/mongo/base/error_codes.err</span>
+<span class="s1">_BAD_VALUE </span><span class="s4">= </span><span class="s5">2</span>
+<span class="s1">_UNKNOWN_ERROR </span><span class="s4">= </span><span class="s5">8</span>
+<span class="s1">_WRITE_CONCERN_ERROR </span><span class="s4">= </span><span class="s5">64</span>
+
+<span class="s1">_COMMANDS </span><span class="s4">= (</span><span class="s6">'insert'</span><span class="s4">, </span><span class="s6">'update'</span><span class="s4">, </span><span class="s6">'delete'</span><span class="s4">)</span>
+
+
+<span class="s0"># These string literals are used when we create fake server return</span>
+<span class="s0"># documents client side. We use unicode literals in python 2.x to</span>
+<span class="s0"># match the actual return values from the server.</span>
+<span class="s1">_UOP </span><span class="s4">= </span><span class="s6">u&quot;op&quot;</span>
+
+
+<span class="s3">class </span><span class="s1">_Run</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents a batch of write operations. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">op_type</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Initialize a new Run object. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">= </span><span class="s1">op_type</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">index_map </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">idx_offset </span><span class="s4">= </span><span class="s5">0</span>
+
+    <span class="s3">def </span><span class="s1">index</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">idx</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get the original index of an operation in this run. 
+ 
+        :Parameters: 
+          - `idx`: The Run index that maps to the original index. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">index_map</span><span class="s4">[</span><span class="s1">idx</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">add</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">original_index</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add an operation to this Run instance. 
+ 
+        :Parameters: 
+          - `original_index`: The original index of this operation 
+            within a larger bulk operation. 
+          - `operation`: The operation document. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">index_map</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">original_index</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">operation</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_merge_command</span><span class="s4">(</span><span class="s1">run</span><span class="s4">, </span><span class="s1">full_result</span><span class="s4">, </span><span class="s1">results</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Merge a group of results from write commands into the full result. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">for </span><span class="s1">offset</span><span class="s4">, </span><span class="s1">result </span><span class="s3">in </span><span class="s1">results</span><span class="s4">:</span>
+
+        <span class="s1">affected </span><span class="s4">= </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;n&quot;</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">== </span><span class="s1">_INSERT</span><span class="s4">:</span>
+            <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;nInserted&quot;</span><span class="s4">] += </span><span class="s1">affected</span>
+
+        <span class="s3">elif </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">== </span><span class="s1">_DELETE</span><span class="s4">:</span>
+            <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;nRemoved&quot;</span><span class="s4">] += </span><span class="s1">affected</span>
+
+        <span class="s3">elif </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">== </span><span class="s1">_UPDATE</span><span class="s4">:</span>
+            <span class="s1">upserted </span><span class="s4">= </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;upserted&quot;</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">upserted</span><span class="s4">:</span>
+                <span class="s1">n_upserted </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">upserted</span><span class="s4">)</span>
+                <span class="s3">for </span><span class="s1">doc </span><span class="s3">in </span><span class="s1">upserted</span><span class="s4">:</span>
+                    <span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;index&quot;</span><span class="s4">] = </span><span class="s1">run</span><span class="s4">.</span><span class="s1">index</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;index&quot;</span><span class="s4">] + </span><span class="s1">offset</span><span class="s4">)</span>
+                <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;upserted&quot;</span><span class="s4">].</span><span class="s1">extend</span><span class="s4">(</span><span class="s1">upserted</span><span class="s4">)</span>
+                <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;nUpserted&quot;</span><span class="s4">] += </span><span class="s1">n_upserted</span>
+                <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;nMatched&quot;</span><span class="s4">] += (</span><span class="s1">affected </span><span class="s4">- </span><span class="s1">n_upserted</span><span class="s4">)</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;nMatched&quot;</span><span class="s4">] += </span><span class="s1">affected</span>
+            <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;nModified&quot;</span><span class="s4">] += </span><span class="s1">result</span><span class="s4">[</span><span class="s6">&quot;nModified&quot;</span><span class="s4">]</span>
+
+        <span class="s1">write_errors </span><span class="s4">= </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;writeErrors&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">write_errors</span><span class="s4">:</span>
+            <span class="s3">for </span><span class="s1">doc </span><span class="s3">in </span><span class="s1">write_errors</span><span class="s4">:</span>
+                <span class="s0"># Leave the server response intact for APM.</span>
+                <span class="s1">replacement </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+                <span class="s1">idx </span><span class="s4">= </span><span class="s1">doc</span><span class="s4">[</span><span class="s6">&quot;index&quot;</span><span class="s4">] + </span><span class="s1">offset</span>
+                <span class="s1">replacement</span><span class="s4">[</span><span class="s6">&quot;index&quot;</span><span class="s4">] = </span><span class="s1">run</span><span class="s4">.</span><span class="s1">index</span><span class="s4">(</span><span class="s1">idx</span><span class="s4">)</span>
+                <span class="s0"># Add the failed operation to the error document.</span>
+                <span class="s1">replacement</span><span class="s4">[</span><span class="s1">_UOP</span><span class="s4">] = </span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">[</span><span class="s1">idx</span><span class="s4">]</span>
+                <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;writeErrors&quot;</span><span class="s4">].</span><span class="s1">append</span><span class="s4">(</span><span class="s1">replacement</span><span class="s4">)</span>
+
+        <span class="s1">wc_error </span><span class="s4">= </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s6">&quot;writeConcernError&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">wc_error</span><span class="s4">:</span>
+            <span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;writeConcernErrors&quot;</span><span class="s4">].</span><span class="s1">append</span><span class="s4">(</span><span class="s1">wc_error</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">_Bulk</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The private guts of the bulk write API. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">ordered</span><span class="s4">, </span><span class="s1">bypass_document_validation</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Initialize a _Bulk instance. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">collection </span><span class="s4">= </span><span class="s1">collection</span><span class="s4">.</span><span class="s1">with_options</span><span class="s4">(</span>
+            <span class="s1">codec_options</span><span class="s4">=</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">.</span><span class="s1">_replace</span><span class="s4">(</span>
+                <span class="s1">unicode_decode_error_handler</span><span class="s4">=</span><span class="s6">'replace'</span><span class="s4">,</span>
+                <span class="s1">document_class</span><span class="s4">=</span><span class="s1">dict</span><span class="s4">))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ordered </span><span class="s4">= </span><span class="s1">ordered</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops </span><span class="s4">= []</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">name </span><span class="s4">= </span><span class="s6">&quot;%s.%s&quot; </span><span class="s4">% (</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">name</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">.</span><span class="s1">name</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">namespace </span><span class="s4">= </span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">name </span><span class="s4">+ </span><span class="s6">'.$cmd'</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">executed </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">bypass_doc_val </span><span class="s4">= </span><span class="s1">bypass_document_validation</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">uses_collation </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">uses_array_filters </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">is_retryable </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">retrying </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s0"># Extra state so that we know where to pick up on a retry attempt.</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">current_run </span><span class="s4">= </span><span class="s3">None</span>
+
+    <span class="s3">def </span><span class="s1">add_insert</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">document</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add an insert document to the list of ops. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">validate_is_document_type</span><span class="s4">(</span><span class="s6">&quot;document&quot;</span><span class="s4">, </span><span class="s1">document</span><span class="s4">)</span>
+        <span class="s0"># Generate ObjectId client side.</span>
+        <span class="s3">if not </span><span class="s4">(</span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">document</span><span class="s4">, </span><span class="s1">RawBSONDocument</span><span class="s4">) </span><span class="s3">or </span><span class="s6">'_id' </span><span class="s3">in </span><span class="s1">document</span><span class="s4">):</span>
+            <span class="s1">document</span><span class="s4">[</span><span class="s6">'_id'</span><span class="s4">] = </span><span class="s1">ObjectId</span><span class="s4">()</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">_INSERT</span><span class="s4">, </span><span class="s1">document</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">False</span><span class="s4">,</span>
+                   <span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">, </span><span class="s1">array_filters</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create an update document and add it to the list of ops. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">validate_ok_for_update</span><span class="s4">(</span><span class="s1">update</span><span class="s4">)</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">'q'</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">), (</span><span class="s6">'u'</span><span class="s4">, </span><span class="s1">update</span><span class="s4">),</span>
+                   <span class="s4">(</span><span class="s6">'multi'</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">), (</span><span class="s6">'upsert'</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">)])</span>
+        <span class="s1">collation </span><span class="s4">= </span><span class="s1">validate_collation_or_none</span><span class="s4">(</span><span class="s1">collation</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">collation </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">uses_collation </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'collation'</span><span class="s4">] = </span><span class="s1">collation</span>
+        <span class="s3">if </span><span class="s1">array_filters </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">uses_array_filters </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'arrayFilters'</span><span class="s4">] = </span><span class="s1">array_filters</span>
+        <span class="s3">if </span><span class="s1">multi</span><span class="s4">:</span>
+            <span class="s0"># A bulk_write containing an update_many is not retryable.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">is_retryable </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">_UPDATE</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">add_replace</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">False</span><span class="s4">,</span>
+                    <span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a replace document and add it to the list of ops. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">validate_ok_for_replace</span><span class="s4">(</span><span class="s1">replacement</span><span class="s4">)</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">'q'</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">), (</span><span class="s6">'u'</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">),</span>
+                   <span class="s4">(</span><span class="s6">'multi'</span><span class="s4">, </span><span class="s3">False</span><span class="s4">), (</span><span class="s6">'upsert'</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">)])</span>
+        <span class="s1">collation </span><span class="s4">= </span><span class="s1">validate_collation_or_none</span><span class="s4">(</span><span class="s1">collation</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">collation </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">uses_collation </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'collation'</span><span class="s4">] = </span><span class="s1">collation</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">_UPDATE</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">add_delete</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">limit</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a delete document and add it to the list of ops. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">'q'</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">), (</span><span class="s6">'limit'</span><span class="s4">, </span><span class="s1">limit</span><span class="s4">)])</span>
+        <span class="s1">collation </span><span class="s4">= </span><span class="s1">validate_collation_or_none</span><span class="s4">(</span><span class="s1">collation</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">collation </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">uses_collation </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'collation'</span><span class="s4">] = </span><span class="s1">collation</span>
+        <span class="s3">if </span><span class="s1">limit </span><span class="s4">== </span><span class="s1">_DELETE_ALL</span><span class="s4">:</span>
+            <span class="s0"># A bulk_write containing a delete_many is not retryable.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">is_retryable </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">_DELETE</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">))</span>
+
+    <span class="s3">def </span><span class="s1">gen_ordered</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Generate batches of operations, batched by type of 
+        operation, in the order **provided**. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">run </span><span class="s4">= </span><span class="s3">None</span>
+        <span class="s3">for </span><span class="s1">idx</span><span class="s4">, (</span><span class="s1">op_type</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">) </span><span class="s3">in </span><span class="s1">enumerate</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">):</span>
+            <span class="s3">if </span><span class="s1">run </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s1">run </span><span class="s4">= </span><span class="s1">_Run</span><span class="s4">(</span><span class="s1">op_type</span><span class="s4">)</span>
+            <span class="s3">elif </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">!= </span><span class="s1">op_type</span><span class="s4">:</span>
+                <span class="s3">yield </span><span class="s1">run</span>
+                <span class="s1">run </span><span class="s4">= </span><span class="s1">_Run</span><span class="s4">(</span><span class="s1">op_type</span><span class="s4">)</span>
+            <span class="s1">run</span><span class="s4">.</span><span class="s1">add</span><span class="s4">(</span><span class="s1">idx</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">)</span>
+        <span class="s3">yield </span><span class="s1">run</span>
+
+    <span class="s3">def </span><span class="s1">gen_unordered</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Generate batches of operations, batched by type of 
+        operation, in arbitrary order. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">operations </span><span class="s4">= [</span><span class="s1">_Run</span><span class="s4">(</span><span class="s1">_INSERT</span><span class="s4">), </span><span class="s1">_Run</span><span class="s4">(</span><span class="s1">_UPDATE</span><span class="s4">), </span><span class="s1">_Run</span><span class="s4">(</span><span class="s1">_DELETE</span><span class="s4">)]</span>
+        <span class="s3">for </span><span class="s1">idx</span><span class="s4">, (</span><span class="s1">op_type</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">) </span><span class="s3">in </span><span class="s1">enumerate</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">):</span>
+            <span class="s1">operations</span><span class="s4">[</span><span class="s1">op_type</span><span class="s4">].</span><span class="s1">add</span><span class="s4">(</span><span class="s1">idx</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">)</span>
+
+        <span class="s3">for </span><span class="s1">run </span><span class="s3">in </span><span class="s1">operations</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">:</span>
+                <span class="s3">yield </span><span class="s1">run</span>
+
+    <span class="s3">def </span><span class="s1">_execute_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">generator</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">,</span>
+                         <span class="s1">sock_info</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">, </span><span class="s1">retryable</span><span class="s4">, </span><span class="s1">full_result</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&lt; </span><span class="s5">5 </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">uses_collation</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">'Must be connected to MongoDB 3.4+ to use a collation.'</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&lt; </span><span class="s5">6 </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">uses_array_filters</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">'Must be connected to MongoDB 3.6+ to use arrayFilters.'</span><span class="s4">)</span>
+
+        <span class="s1">db_name </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">name</span>
+        <span class="s1">client </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">client</span>
+        <span class="s1">listeners </span><span class="s4">= </span><span class="s1">client</span><span class="s4">.</span><span class="s1">_event_listeners</span>
+
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_run</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_run </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">generator</span><span class="s4">)</span>
+        <span class="s1">run </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">current_run</span>
+
+        <span class="s0"># sock_info.command validates the session, but we use</span>
+        <span class="s0"># sock_info.write_command.</span>
+        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">validate_session</span><span class="s4">(</span><span class="s1">client</span><span class="s4">, </span><span class="s1">session</span><span class="s4">)</span>
+        <span class="s3">while </span><span class="s1">run</span><span class="s4">:</span>
+            <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s1">_COMMANDS</span><span class="s4">[</span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type</span><span class="s4">], </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">name</span><span class="s4">),</span>
+                       <span class="s4">(</span><span class="s6">'ordered'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">)])</span>
+            <span class="s3">if </span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span><span class="s4">:</span>
+                <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'writeConcern'</span><span class="s4">] = </span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">document</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">bypass_doc_val </span><span class="s3">and </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s5">4</span><span class="s4">:</span>
+                <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'bypassDocumentValidation'</span><span class="s4">] = </span><span class="s3">True</span>
+            <span class="s3">if </span><span class="s1">session</span><span class="s4">:</span>
+                <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'lsid'</span><span class="s4">] = </span><span class="s1">session</span><span class="s4">.</span><span class="s1">_use_lsid</span><span class="s4">()</span>
+            <span class="s1">bwc </span><span class="s4">= </span><span class="s1">_BulkWriteContext</span><span class="s4">(</span><span class="s1">db_name</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">,</span>
+                                    <span class="s1">listeners</span><span class="s4">, </span><span class="s1">session</span><span class="s4">)</span>
+
+            <span class="s1">results </span><span class="s4">= []</span>
+            <span class="s3">while </span><span class="s1">run</span><span class="s4">.</span><span class="s1">idx_offset </span><span class="s4">&lt; </span><span class="s1">len</span><span class="s4">(</span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">):</span>
+                <span class="s3">if </span><span class="s1">session </span><span class="s3">and </span><span class="s1">retryable</span><span class="s4">:</span>
+                    <span class="s1">cmd</span><span class="s4">[</span><span class="s6">'txnNumber'</span><span class="s4">] = </span><span class="s1">session</span><span class="s4">.</span><span class="s1">_transaction_id</span><span class="s4">()</span>
+                <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">send_cluster_time</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">session</span><span class="s4">, </span><span class="s1">client</span><span class="s4">)</span>
+                <span class="s1">check_keys </span><span class="s4">= </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">== </span><span class="s1">_INSERT</span>
+                <span class="s1">ops </span><span class="s4">= </span><span class="s1">islice</span><span class="s4">(</span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">, </span><span class="s1">run</span><span class="s4">.</span><span class="s1">idx_offset</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+                <span class="s0"># Run as many ops as possible.</span>
+                <span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s1">to_send </span><span class="s4">= </span><span class="s1">_do_batched_write_command</span><span class="s4">(</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">namespace</span><span class="s4">, </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">ops</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">,</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">bwc</span><span class="s4">)</span>
+                <span class="s3">if not </span><span class="s1">to_send</span><span class="s4">:</span>
+                    <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s6">&quot;cannot do an empty bulk write&quot;</span><span class="s4">)</span>
+                <span class="s1">result </span><span class="s4">= </span><span class="s1">bwc</span><span class="s4">.</span><span class="s1">write_command</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s1">to_send</span><span class="s4">)</span>
+                <span class="s1">client</span><span class="s4">.</span><span class="s1">_receive_cluster_time</span><span class="s4">(</span><span class="s1">result</span><span class="s4">, </span><span class="s1">session</span><span class="s4">)</span>
+                <span class="s1">results</span><span class="s4">.</span><span class="s1">append</span><span class="s4">((</span><span class="s1">run</span><span class="s4">.</span><span class="s1">idx_offset</span><span class="s4">, </span><span class="s1">result</span><span class="s4">))</span>
+                <span class="s0"># We're no longer in a retry once a command succeeds.</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">retrying </span><span class="s4">= </span><span class="s3">False</span>
+                <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered </span><span class="s3">and </span><span class="s6">&quot;writeErrors&quot; </span><span class="s3">in </span><span class="s1">result</span><span class="s4">:</span>
+                    <span class="s3">break</span>
+                <span class="s1">run</span><span class="s4">.</span><span class="s1">idx_offset </span><span class="s4">+= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">to_send</span><span class="s4">)</span>
+
+            <span class="s1">_merge_command</span><span class="s4">(</span><span class="s1">run</span><span class="s4">, </span><span class="s1">full_result</span><span class="s4">, </span><span class="s1">results</span><span class="s4">)</span>
+
+            <span class="s0"># We're supposed to continue if errors are</span>
+            <span class="s0"># at the write concern level (e.g. wtimeout)</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered </span><span class="s3">and </span><span class="s1">full_result</span><span class="s4">[</span><span class="s6">'writeErrors'</span><span class="s4">]:</span>
+                <span class="s3">break</span>
+            <span class="s0"># Reset our state</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">current_run </span><span class="s4">= </span><span class="s1">run </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">generator</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">execute_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">generator</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute using write commands. 
+        &quot;&quot;&quot;</span>
+        <span class="s0"># nModified is only reported for write commands, not legacy ops.</span>
+        <span class="s1">full_result </span><span class="s4">= {</span>
+            <span class="s6">&quot;writeErrors&quot;</span><span class="s4">: [],</span>
+            <span class="s6">&quot;writeConcernErrors&quot;</span><span class="s4">: [],</span>
+            <span class="s6">&quot;nInserted&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">,</span>
+            <span class="s6">&quot;nUpserted&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">,</span>
+            <span class="s6">&quot;nMatched&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">,</span>
+            <span class="s6">&quot;nModified&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">,</span>
+            <span class="s6">&quot;nRemoved&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">,</span>
+            <span class="s6">&quot;upserted&quot;</span><span class="s4">: [],</span>
+        <span class="s4">}</span>
+        <span class="s1">op_id </span><span class="s4">= </span><span class="s1">_randint</span><span class="s4">()</span>
+
+        <span class="s3">def </span><span class="s1">retryable_bulk</span><span class="s4">(</span><span class="s1">session</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">retryable</span><span class="s4">):</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_execute_command</span><span class="s4">(</span>
+                <span class="s1">generator</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">,</span>
+                <span class="s1">retryable</span><span class="s4">, </span><span class="s1">full_result</span><span class="s4">)</span>
+
+        <span class="s1">client </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">client</span>
+        <span class="s3">with </span><span class="s1">client</span><span class="s4">.</span><span class="s1">_tmp_session</span><span class="s4">(</span><span class="s1">session</span><span class="s4">) </span><span class="s3">as </span><span class="s1">s</span><span class="s4">:</span>
+            <span class="s1">client</span><span class="s4">.</span><span class="s1">_retry_with_session</span><span class="s4">(</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">is_retryable</span><span class="s4">, </span><span class="s1">retryable_bulk</span><span class="s4">, </span><span class="s1">s</span><span class="s4">, </span><span class="s1">self</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;writeErrors&quot;</span><span class="s4">] </span><span class="s3">or </span><span class="s1">full_result</span><span class="s4">[</span><span class="s6">&quot;writeConcernErrors&quot;</span><span class="s4">]:</span>
+            <span class="s3">if </span><span class="s1">full_result</span><span class="s4">[</span><span class="s6">'writeErrors'</span><span class="s4">]:</span>
+                <span class="s1">full_result</span><span class="s4">[</span><span class="s6">'writeErrors'</span><span class="s4">].</span><span class="s1">sort</span><span class="s4">(</span>
+                    <span class="s1">key</span><span class="s4">=</span><span class="s3">lambda </span><span class="s1">error</span><span class="s4">: </span><span class="s1">error</span><span class="s4">[</span><span class="s6">'index'</span><span class="s4">])</span>
+            <span class="s3">raise </span><span class="s1">BulkWriteError</span><span class="s4">(</span><span class="s1">full_result</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">full_result</span>
+
+    <span class="s3">def </span><span class="s1">execute_insert_no_results</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">run</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute insert, returning no results. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">command </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s6">'insert'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">name</span><span class="s4">),</span>
+                       <span class="s4">(</span><span class="s6">'ordered'</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">)])</span>
+        <span class="s1">concern </span><span class="s4">= {</span><span class="s6">'w'</span><span class="s4">: </span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">)}</span>
+        <span class="s1">command</span><span class="s4">[</span><span class="s6">'writeConcern'</span><span class="s4">] = </span><span class="s1">concern</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">bypass_doc_val </span><span class="s3">and </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s5">4</span><span class="s4">:</span>
+            <span class="s1">command</span><span class="s4">[</span><span class="s6">'bypassDocumentValidation'</span><span class="s4">] = </span><span class="s3">True</span>
+        <span class="s1">db </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span>
+        <span class="s1">bwc </span><span class="s4">= </span><span class="s1">_BulkWriteContext</span><span class="s4">(</span>
+            <span class="s1">db</span><span class="s4">.</span><span class="s1">name</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">, </span><span class="s1">db</span><span class="s4">.</span><span class="s1">client</span><span class="s4">.</span><span class="s1">_event_listeners</span><span class="s4">,</span>
+            <span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">)</span>
+        <span class="s0"># Legacy batched OP_INSERT.</span>
+        <span class="s1">_do_batched_insert</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">full_name</span><span class="s4">, </span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">, </span><span class="s3">True</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">, </span><span class="s1">concern</span><span class="s4">,</span>
+            <span class="s3">not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">bwc</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">execute_no_results</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">generator</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute all operations, returning no results (w=0). 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">uses_collation</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">'Collation is unsupported for unacknowledged writes.'</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">uses_array_filters</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s6">'arrayFilters is unsupported for unacknowledged writes.'</span><span class="s4">)</span>
+        <span class="s0"># Cannot have both unacknowledged write and bypass document validation.</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">bypass_doc_val </span><span class="s3">and </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s5">4</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">OperationFailure</span><span class="s4">(</span><span class="s6">&quot;Cannot set bypass_document_validation with&quot;</span>
+                                   <span class="s6">&quot; unacknowledged write concern&quot;</span><span class="s4">)</span>
+        <span class="s1">coll </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span>
+        <span class="s0"># If ordered is True we have to send GLE or use write</span>
+        <span class="s0"># commands so we can abort on the first error.</span>
+        <span class="s1">write_concern </span><span class="s4">= </span><span class="s1">WriteConcern</span><span class="s4">(</span><span class="s1">w</span><span class="s4">=</span><span class="s1">int</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">))</span>
+        <span class="s1">op_id </span><span class="s4">= </span><span class="s1">_randint</span><span class="s4">()</span>
+
+        <span class="s1">next_run </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">generator</span><span class="s4">)</span>
+        <span class="s3">while </span><span class="s1">next_run</span><span class="s4">:</span>
+            <span class="s0"># An ordered bulk write needs to send acknowledged writes to short</span>
+            <span class="s0"># circuit the next run. However, the final message on the final</span>
+            <span class="s0"># run can be unacknowledged.</span>
+            <span class="s1">run </span><span class="s4">= </span><span class="s1">next_run</span>
+            <span class="s1">next_run </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">generator</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+            <span class="s1">needs_ack </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered </span><span class="s3">and </span><span class="s1">next_run </span><span class="s3">is not None</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">== </span><span class="s1">_INSERT</span><span class="s4">:</span>
+                    <span class="s1">self</span><span class="s4">.</span><span class="s1">execute_insert_no_results</span><span class="s4">(</span>
+                        <span class="s1">sock_info</span><span class="s4">, </span><span class="s1">run</span><span class="s4">, </span><span class="s1">op_id</span><span class="s4">, </span><span class="s1">needs_ack</span><span class="s4">)</span>
+                <span class="s3">elif </span><span class="s1">run</span><span class="s4">.</span><span class="s1">op_type </span><span class="s4">== </span><span class="s1">_UPDATE</span><span class="s4">:</span>
+                    <span class="s3">for </span><span class="s1">operation </span><span class="s3">in </span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">:</span>
+                        <span class="s1">doc </span><span class="s4">= </span><span class="s1">operation</span><span class="s4">[</span><span class="s6">'u'</span><span class="s4">]</span>
+                        <span class="s1">check_keys </span><span class="s4">= </span><span class="s3">True</span>
+                        <span class="s3">if </span><span class="s1">doc </span><span class="s3">and </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">)).</span><span class="s1">startswith</span><span class="s4">(</span><span class="s6">'$'</span><span class="s4">):</span>
+                            <span class="s1">check_keys </span><span class="s4">= </span><span class="s3">False</span>
+                        <span class="s1">coll</span><span class="s4">.</span><span class="s1">_update</span><span class="s4">(</span>
+                            <span class="s1">sock_info</span><span class="s4">,</span>
+                            <span class="s1">operation</span><span class="s4">[</span><span class="s6">'q'</span><span class="s4">],</span>
+                            <span class="s1">doc</span><span class="s4">,</span>
+                            <span class="s1">operation</span><span class="s4">[</span><span class="s6">'upsert'</span><span class="s4">],</span>
+                            <span class="s1">check_keys</span><span class="s4">,</span>
+                            <span class="s1">operation</span><span class="s4">[</span><span class="s6">'multi'</span><span class="s4">],</span>
+                            <span class="s1">write_concern</span><span class="s4">=</span><span class="s1">write_concern</span><span class="s4">,</span>
+                            <span class="s1">op_id</span><span class="s4">=</span><span class="s1">op_id</span><span class="s4">,</span>
+                            <span class="s1">ordered</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">,</span>
+                            <span class="s1">bypass_doc_val</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">bypass_doc_val</span><span class="s4">)</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s3">for </span><span class="s1">operation </span><span class="s3">in </span><span class="s1">run</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">:</span>
+                        <span class="s1">coll</span><span class="s4">.</span><span class="s1">_delete</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">,</span>
+                                     <span class="s1">operation</span><span class="s4">[</span><span class="s6">'q'</span><span class="s4">],</span>
+                                     <span class="s3">not </span><span class="s1">operation</span><span class="s4">[</span><span class="s6">'limit'</span><span class="s4">],</span>
+                                     <span class="s1">write_concern</span><span class="s4">,</span>
+                                     <span class="s1">op_id</span><span class="s4">,</span>
+                                     <span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">)</span>
+            <span class="s3">except </span><span class="s1">OperationFailure</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">:</span>
+                    <span class="s3">break</span>
+
+    <span class="s3">def </span><span class="s1">execute</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute operations. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ops</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s6">'No operations to execute'</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">executed</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s6">'Bulk operations can '</span>
+                                   <span class="s6">'only be executed once.'</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">executed </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s1">write_concern </span><span class="s4">= (</span><span class="s1">WriteConcern</span><span class="s4">(**</span><span class="s1">write_concern</span><span class="s4">) </span><span class="s3">if</span>
+                         <span class="s1">write_concern </span><span class="s3">else </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">write_concern</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ordered</span><span class="s4">:</span>
+            <span class="s1">generator </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">gen_ordered</span><span class="s4">()</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">generator </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">gen_unordered</span><span class="s4">()</span>
+
+        <span class="s1">client </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collection</span><span class="s4">.</span><span class="s1">database</span><span class="s4">.</span><span class="s1">client</span>
+        <span class="s3">if not </span><span class="s1">write_concern</span><span class="s4">.</span><span class="s1">acknowledged</span><span class="s4">:</span>
+            <span class="s3">with </span><span class="s1">client</span><span class="s4">.</span><span class="s1">_socket_for_writes</span><span class="s4">() </span><span class="s3">as </span><span class="s1">sock_info</span><span class="s4">:</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">execute_no_results</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">generator</span><span class="s4">)</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">execute_command</span><span class="s4">(</span><span class="s1">generator</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">BulkUpsertOperation</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;An interface for adding upsert operations. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s6">'__selector'</span><span class="s4">, </span><span class="s6">'__bulk'</span><span class="s4">, </span><span class="s6">'__collation'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">bulk</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__selector </span><span class="s4">= </span><span class="s1">selector</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk </span><span class="s4">= </span><span class="s1">bulk</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__collation </span><span class="s4">= </span><span class="s1">collation</span>
+
+    <span class="s3">def </span><span class="s1">update_one</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">update</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Update one document matching the selector. 
+ 
+        :Parameters: 
+          - `update` (dict): the update operations to apply 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">,</span>
+                               <span class="s1">update</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                               <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">update</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Update all documents matching the selector. 
+ 
+        :Parameters: 
+          - `update` (dict): the update operations to apply 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">,</span>
+                               <span class="s1">update</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">=</span><span class="s3">True</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                               <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">replace_one</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Replace one entire document matching the selector criteria. 
+ 
+        :Parameters: 
+          - `replacement` (dict): the replacement document 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_replace</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                                <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">BulkWriteOperation</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;An interface for adding update or remove operations. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s6">'__selector'</span><span class="s4">, </span><span class="s6">'__bulk'</span><span class="s4">, </span><span class="s6">'__collation'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">bulk</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__selector </span><span class="s4">= </span><span class="s1">selector</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk </span><span class="s4">= </span><span class="s1">bulk</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__collation </span><span class="s4">= </span><span class="s1">collation</span>
+
+    <span class="s3">def </span><span class="s1">update_one</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">update</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Update one document matching the selector criteria. 
+ 
+        :Parameters: 
+          - `update` (dict): the update operations to apply 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">=</span><span class="s3">False</span><span class="s4">,</span>
+                               <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">update</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Update all documents matching the selector criteria. 
+ 
+        :Parameters: 
+          - `update` (dict): the update operations to apply 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                               <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">replace_one</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Replace one entire document matching the selector criteria. 
+ 
+        :Parameters: 
+          - `replacement` (dict): the replacement document 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_replace</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">,</span>
+                                <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">remove_one</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Remove a single document matching the selector criteria. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_delete</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">_DELETE_ONE</span><span class="s4">,</span>
+                               <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">remove</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Remove all documents matching the selector criteria. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_delete</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">_DELETE_ALL</span><span class="s4">,</span>
+                               <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">upsert</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Specify that all chained update operations should be 
+        upserts. 
+ 
+        :Returns: 
+          - A :class:`BulkUpsertOperation` instance, used to add 
+            update operations to this bulk operation. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">BulkUpsertOperation</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__selector</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">,</span>
+                                   <span class="s1">self</span><span class="s4">.</span><span class="s1">__collation</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">BulkOperationBuilder</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;**DEPRECATED**: An interface for executing a batch of write operations. 
+    &quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= </span><span class="s6">'__bulk'</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">collection</span><span class="s4">, </span><span class="s1">ordered</span><span class="s4">=</span><span class="s3">True</span><span class="s4">,</span>
+                 <span class="s1">bypass_document_validation</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;**DEPRECATED**: Initialize a new BulkOperationBuilder instance. 
+ 
+        :Parameters: 
+          - `collection`: A :class:`~pymongo.collection.Collection` instance. 
+          - `ordered` (optional): If ``True`` all operations will be executed 
+            serially, in the order provided, and the entire execution will 
+            abort on the first error. If ``False`` operations will be executed 
+            in arbitrary order (possibly in parallel on the server), reporting 
+            any errors that occurred after attempting all operations. Defaults 
+            to ``True``. 
+          - `bypass_document_validation`: (optional) If ``True``, allows the 
+            write to opt-out of document level validation. Default is 
+            ``False``. 
+ 
+        .. note:: `bypass_document_validation` requires server version 
+          **&gt;= 3.2** 
+ 
+        .. versionchanged:: 3.5 
+           Deprecated. Use :meth:`~pymongo.collection.Collection.bulk_write` 
+           instead. 
+ 
+        .. versionchanged:: 3.2 
+          Added bypass_document_validation support 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk </span><span class="s4">= </span><span class="s1">_Bulk</span><span class="s4">(</span><span class="s1">collection</span><span class="s4">, </span><span class="s1">ordered</span><span class="s4">, </span><span class="s1">bypass_document_validation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">find</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Specify selection criteria for bulk operations. 
+ 
+        :Parameters: 
+          - `selector` (dict): the selection criteria for update 
+            and remove operations. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. This option is only 
+            supported on MongoDB 3.4 and above. 
+ 
+        :Returns: 
+          - A :class:`BulkWriteOperation` instance, used to add 
+            update and remove operations to this bulk operation. 
+ 
+        .. versionchanged:: 3.4 
+           Added the `collation` option. 
+ 
+        &quot;&quot;&quot;</span>
+        <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s6">&quot;selector&quot;</span><span class="s4">, </span><span class="s1">selector</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">BulkWriteOperation</span><span class="s4">(</span><span class="s1">selector</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">insert</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">document</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Insert a single document. 
+ 
+        :Parameters: 
+          - `document` (dict): the document to insert 
+ 
+        .. seealso:: :ref:`writes-and-ids` 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">add_insert</span><span class="s4">(</span><span class="s1">document</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">execute</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Execute all provided operations. 
+ 
+        :Parameters: 
+          - write_concern (optional): the write concern for this bulk 
+            execution. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">write_concern </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s6">&quot;write_concern&quot;</span><span class="s4">, </span><span class="s1">write_concern</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__bulk</span><span class="s4">.</span><span class="s1">execute</span><span class="s4">(</span><span class="s1">write_concern</span><span class="s4">, </span><span class="s1">session</span><span class="s4">=</span><span class="s3">None</span><span class="s4">)</span>
+</pre>
+</body>
+</html>

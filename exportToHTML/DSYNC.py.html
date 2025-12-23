@@ -1,0 +1,95 @@
+<html>
+<head>
+<title>DSYNC.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #cf8e6d;}
+.s3 { color: #bcbec4;}
+.s4 { color: #5f826b; font-style: italic;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+DSYNC.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright (C) Dnspython Contributors, see LICENSE for text of ISC license</span>
+
+<span class="s2">import </span><span class="s1">struct</span>
+
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">enum</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">exception</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">immutable</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdata</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span>
+<span class="s2">import </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdtypes</span><span class="s3">.</span><span class="s1">util</span>
+
+
+<span class="s2">class </span><span class="s1">UnknownScheme</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">exception</span><span class="s3">.</span><span class="s1">DNSException</span><span class="s3">):</span>
+    <span class="s4">&quot;&quot;&quot;Unknown DSYNC scheme&quot;&quot;&quot;</span>
+
+
+<span class="s2">class </span><span class="s1">Scheme</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">enum</span><span class="s3">.</span><span class="s1">IntEnum</span><span class="s3">):</span>
+    <span class="s4">&quot;&quot;&quot;DSYNC SCHEME&quot;&quot;&quot;</span>
+
+    <span class="s1">NOTIFY </span><span class="s3">= </span><span class="s5">1</span>
+
+    <span class="s3">@</span><span class="s1">classmethod</span>
+    <span class="s2">def </span><span class="s1">_maximum</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s5">255</span>
+
+    <span class="s3">@</span><span class="s1">classmethod</span>
+    <span class="s2">def </span><span class="s1">_unknown_exception_class</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">):</span>
+        <span class="s2">return </span><span class="s1">UnknownScheme</span>
+
+
+<span class="s3">@</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">immutable</span><span class="s3">.</span><span class="s1">immutable</span>
+<span class="s2">class </span><span class="s1">DSYNC</span><span class="s3">(</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdata</span><span class="s3">.</span><span class="s1">Rdata</span><span class="s3">):</span>
+    <span class="s4">&quot;&quot;&quot;DSYNC record&quot;&quot;&quot;</span>
+
+    <span class="s0"># see: draft-ietf-dnsop-generalized-notify</span>
+
+    <span class="s1">__slots__ </span><span class="s3">= [</span><span class="s6">&quot;rrtype&quot;</span><span class="s3">, </span><span class="s6">&quot;scheme&quot;</span><span class="s3">, </span><span class="s6">&quot;port&quot;</span><span class="s3">, </span><span class="s6">&quot;target&quot;</span><span class="s3">]</span>
+
+    <span class="s2">def </span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">rrtype</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">port</span><span class="s3">, </span><span class="s1">target</span><span class="s3">):</span>
+        <span class="s1">super</span><span class="s3">().</span><span class="s1">__init__</span><span class="s3">(</span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">rrtype </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_as_rdatatype</span><span class="s3">(</span><span class="s1">rrtype</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">scheme </span><span class="s3">= </span><span class="s1">Scheme</span><span class="s3">.</span><span class="s1">make</span><span class="s3">(</span><span class="s1">scheme</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">port </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_as_uint16</span><span class="s3">(</span><span class="s1">port</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">target </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">_as_name</span><span class="s3">(</span><span class="s1">target</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">to_text</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">origin</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">relativize</span><span class="s3">=</span><span class="s2">True</span><span class="s3">, **</span><span class="s1">kw</span><span class="s3">):</span>
+        <span class="s1">target </span><span class="s3">= </span><span class="s1">self</span><span class="s3">.</span><span class="s1">target</span><span class="s3">.</span><span class="s1">choose_relativity</span><span class="s3">(</span><span class="s1">origin</span><span class="s3">, </span><span class="s1">relativize</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s3">(</span>
+            <span class="s6">f&quot;</span><span class="s2">{</span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">to_text</span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">rrtype</span><span class="s3">)</span><span class="s2">} {</span><span class="s1">Scheme</span><span class="s3">.</span><span class="s1">to_text</span><span class="s3">(</span><span class="s1">self</span><span class="s3">.</span><span class="s1">scheme</span><span class="s3">)</span><span class="s2">} </span><span class="s6">&quot;</span>
+            <span class="s6">f&quot;</span><span class="s2">{</span><span class="s1">self</span><span class="s3">.</span><span class="s1">port</span><span class="s2">} {</span><span class="s1">target</span><span class="s2">}</span><span class="s6">&quot;</span>
+        <span class="s3">)</span>
+
+    <span class="s3">@</span><span class="s1">classmethod</span>
+    <span class="s2">def </span><span class="s1">from_text</span><span class="s3">(</span>
+        <span class="s1">cls</span><span class="s3">, </span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">tok</span><span class="s3">, </span><span class="s1">origin</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">relativize</span><span class="s3">=</span><span class="s2">True</span><span class="s3">, </span><span class="s1">relativize_to</span><span class="s3">=</span><span class="s2">None</span>
+    <span class="s3">):</span>
+        <span class="s1">rrtype </span><span class="s3">= </span><span class="s1">dns</span><span class="s3">.</span><span class="s1">rdatatype</span><span class="s3">.</span><span class="s1">from_text</span><span class="s3">(</span><span class="s1">tok</span><span class="s3">.</span><span class="s1">get_string</span><span class="s3">())</span>
+        <span class="s1">scheme </span><span class="s3">= </span><span class="s1">Scheme</span><span class="s3">.</span><span class="s1">make</span><span class="s3">(</span><span class="s1">tok</span><span class="s3">.</span><span class="s1">get_string</span><span class="s3">())</span>
+        <span class="s1">port </span><span class="s3">= </span><span class="s1">tok</span><span class="s3">.</span><span class="s1">get_uint16</span><span class="s3">()</span>
+        <span class="s1">target </span><span class="s3">= </span><span class="s1">tok</span><span class="s3">.</span><span class="s1">get_name</span><span class="s3">(</span><span class="s1">origin</span><span class="s3">, </span><span class="s1">relativize</span><span class="s3">, </span><span class="s1">relativize_to</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">cls</span><span class="s3">(</span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">rrtype</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">port</span><span class="s3">, </span><span class="s1">target</span><span class="s3">)</span>
+
+    <span class="s2">def </span><span class="s1">_to_wire</span><span class="s3">(</span><span class="s1">self</span><span class="s3">, </span><span class="s1">file</span><span class="s3">, </span><span class="s1">compress</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">origin</span><span class="s3">=</span><span class="s2">None</span><span class="s3">, </span><span class="s1">canonicalize</span><span class="s3">=</span><span class="s2">False</span><span class="s3">):</span>
+        <span class="s1">three_ints </span><span class="s3">= </span><span class="s1">struct</span><span class="s3">.</span><span class="s1">pack</span><span class="s3">(</span><span class="s6">&quot;!HBH&quot;</span><span class="s3">, </span><span class="s1">self</span><span class="s3">.</span><span class="s1">rrtype</span><span class="s3">, </span><span class="s1">self</span><span class="s3">.</span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">self</span><span class="s3">.</span><span class="s1">port</span><span class="s3">)</span>
+        <span class="s1">file</span><span class="s3">.</span><span class="s1">write</span><span class="s3">(</span><span class="s1">three_ints</span><span class="s3">)</span>
+        <span class="s1">self</span><span class="s3">.</span><span class="s1">target</span><span class="s3">.</span><span class="s1">to_wire</span><span class="s3">(</span><span class="s1">file</span><span class="s3">, </span><span class="s2">None</span><span class="s3">, </span><span class="s1">origin</span><span class="s3">, </span><span class="s2">False</span><span class="s3">)</span>
+
+    <span class="s3">@</span><span class="s1">classmethod</span>
+    <span class="s2">def </span><span class="s1">from_wire_parser</span><span class="s3">(</span><span class="s1">cls</span><span class="s3">, </span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">parser</span><span class="s3">, </span><span class="s1">origin</span><span class="s3">=</span><span class="s2">None</span><span class="s3">):</span>
+        <span class="s3">(</span><span class="s1">rrtype</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">port</span><span class="s3">) = </span><span class="s1">parser</span><span class="s3">.</span><span class="s1">get_struct</span><span class="s3">(</span><span class="s6">&quot;!HBH&quot;</span><span class="s3">)</span>
+        <span class="s1">target </span><span class="s3">= </span><span class="s1">parser</span><span class="s3">.</span><span class="s1">get_name</span><span class="s3">(</span><span class="s1">origin</span><span class="s3">)</span>
+        <span class="s2">return </span><span class="s1">cls</span><span class="s3">(</span><span class="s1">rdclass</span><span class="s3">, </span><span class="s1">rdtype</span><span class="s3">, </span><span class="s1">rrtype</span><span class="s3">, </span><span class="s1">scheme</span><span class="s3">, </span><span class="s1">port</span><span class="s3">, </span><span class="s1">target</span><span class="s3">)</span>
+</pre>
+</body>
+</html>

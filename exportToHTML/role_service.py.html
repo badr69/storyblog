@@ -1,0 +1,51 @@
+<html>
+<head>
+<title>role_service.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #5f826b; font-style: italic;}
+.s4 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+role_service.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s1">app</span><span class="s2">.</span><span class="s1">models</span><span class="s2">.</span><span class="s1">role_model </span><span class="s0">import </span><span class="s1">RoleModel</span>
+
+<span class="s0">class </span><span class="s1">RoleService</span><span class="s2">:</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">list_all_roles</span><span class="s2">():</span>
+        <span class="s3">&quot;&quot;&quot;Récupère tous les rôles&quot;&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">RoleModel</span><span class="s2">.</span><span class="s1">list_all_roles</span><span class="s2">()</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Récupère un rôle par son ID&quot;&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">RoleModel</span><span class="s2">.</span><span class="s1">get_role_by_id</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">create_role</span><span class="s2">(</span><span class="s1">name</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Crée un rôle&quot;&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">RoleModel</span><span class="s2">.</span><span class="s1">create_role</span><span class="s2">(</span><span class="s1">name</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">update_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">, </span><span class="s1">name</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Met à jour un rôle&quot;&quot;&quot;</span>
+        <span class="s0">return </span><span class="s1">RoleModel</span><span class="s2">.</span><span class="s1">update_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">, </span><span class="s1">name</span><span class="s2">)</span>
+
+    <span class="s2">@</span><span class="s1">staticmethod</span>
+    <span class="s0">def </span><span class="s1">delete_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">):</span>
+        <span class="s3">&quot;&quot;&quot;Supprime un rôle&quot;&quot;&quot;</span>
+        <span class="s0">if </span><span class="s1">role_id </span><span class="s2">== </span><span class="s4">1</span><span class="s2">:</span>
+            <span class="s0">return False</span>
+        <span class="s0">return </span><span class="s1">RoleModel</span><span class="s2">.</span><span class="s1">delete_role</span><span class="s2">(</span><span class="s1">role_id</span><span class="s2">)</span>
+</pre>
+</body>
+</html>

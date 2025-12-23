@@ -1,0 +1,393 @@
+<html>
+<head>
+<title>operations.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #6aab73;}
+.s6 { color: #2aacb8;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+operations.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2015-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Operation class definitions.&quot;&quot;&quot;</span>
+
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">common </span><span class="s3">import </span><span class="s1">validate_boolean</span><span class="s4">, </span><span class="s1">validate_is_mapping</span><span class="s4">, </span><span class="s1">validate_list</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">collation </span><span class="s3">import </span><span class="s1">validate_collation_or_none</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">helpers </span><span class="s3">import </span><span class="s1">_gen_index_name</span><span class="s4">, </span><span class="s1">_index_document</span><span class="s4">, </span><span class="s1">_index_list</span>
+
+
+<span class="s3">class </span><span class="s1">InsertOne</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents an insert_one operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;_doc&quot;</span><span class="s4">,)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">document</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create an InsertOne instance. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.bulk_write`. 
+ 
+        :Parameters: 
+          - `document`: The document to insert. If the document is missing an 
+            _id field one will be added. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_doc </span><span class="s4">= </span><span class="s1">document</span>
+
+    <span class="s3">def </span><span class="s1">_add_to_bulk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulkobj</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add this operation to the _Bulk instance `bulkobj`.&quot;&quot;&quot;</span>
+        <span class="s1">bulkobj</span><span class="s4">.</span><span class="s1">add_insert</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">&quot;InsertOne(%r)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">,)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">type</span><span class="s4">(</span><span class="s1">other</span><span class="s4">) == </span><span class="s1">type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_doc </span><span class="s4">== </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+
+<span class="s3">class </span><span class="s1">DeleteOne</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents a delete_one operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;_filter&quot;</span><span class="s4">, </span><span class="s5">&quot;_collation&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a DeleteOne instance. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.bulk_write`. 
+ 
+        :Parameters: 
+          - `filter`: A query that matches the document to delete. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. This option is only 
+            supported on MongoDB 3.4 and above. 
+ 
+        .. versionchanged:: 3.5 
+           Added the `collation` option. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">filter </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s5">&quot;filter&quot;</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_filter </span><span class="s4">= </span><span class="s1">filter</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation </span><span class="s4">= </span><span class="s1">collation</span>
+
+    <span class="s3">def </span><span class="s1">_add_to_bulk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulkobj</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add this operation to the _Bulk instance `bulkobj`.&quot;&quot;&quot;</span>
+        <span class="s1">bulkobj</span><span class="s4">.</span><span class="s1">add_delete</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s6">1</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">&quot;DeleteOne(%r, %r)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">type</span><span class="s4">(</span><span class="s1">other</span><span class="s4">) == </span><span class="s1">type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">((</span><span class="s1">other</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">) ==</span>
+                    <span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+
+<span class="s3">class </span><span class="s1">DeleteMany</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents a delete_many operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;_filter&quot;</span><span class="s4">, </span><span class="s5">&quot;_collation&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a DeleteMany instance. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.bulk_write`. 
+ 
+        :Parameters: 
+          - `filter`: A query that matches the documents to delete. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. This option is only 
+            supported on MongoDB 3.4 and above. 
+ 
+        .. versionchanged:: 3.5 
+           Added the `collation` option. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">filter </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s5">&quot;filter&quot;</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_filter </span><span class="s4">= </span><span class="s1">filter</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation </span><span class="s4">= </span><span class="s1">collation</span>
+
+    <span class="s3">def </span><span class="s1">_add_to_bulk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulkobj</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add this operation to the _Bulk instance `bulkobj`.&quot;&quot;&quot;</span>
+        <span class="s1">bulkobj</span><span class="s4">.</span><span class="s1">add_delete</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s6">0</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">&quot;DeleteMany(%r, %r)&quot; </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">type</span><span class="s4">(</span><span class="s1">other</span><span class="s4">) == </span><span class="s1">type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">((</span><span class="s1">other</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">) ==</span>
+                    <span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+
+<span class="s3">class </span><span class="s1">ReplaceOne</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents a replace_one operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;_filter&quot;</span><span class="s4">, </span><span class="s5">&quot;_doc&quot;</span><span class="s4">, </span><span class="s5">&quot;_upsert&quot;</span><span class="s4">, </span><span class="s5">&quot;_collation&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">replacement</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create a ReplaceOne instance. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.bulk_write`. 
+ 
+        :Parameters: 
+          - `filter`: A query that matches the document to replace. 
+          - `replacement`: The new document. 
+          - `upsert` (optional): If ``True``, perform an insert if no documents 
+            match the filter. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. This option is only 
+            supported on MongoDB 3.4 and above. 
+ 
+        .. versionchanged:: 3.5 
+           Added the `collation` option. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">filter </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s5">&quot;filter&quot;</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">upsert </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_boolean</span><span class="s4">(</span><span class="s5">&quot;upsert&quot;</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_filter </span><span class="s4">= </span><span class="s1">filter</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_doc </span><span class="s4">= </span><span class="s1">replacement</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert </span><span class="s4">= </span><span class="s1">upsert</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation </span><span class="s4">= </span><span class="s1">collation</span>
+
+    <span class="s3">def </span><span class="s1">_add_to_bulk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulkobj</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add this operation to the _Bulk instance `bulkobj`.&quot;&quot;&quot;</span>
+        <span class="s1">bulkobj</span><span class="s4">.</span><span class="s1">add_replace</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">,</span>
+                            <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">type</span><span class="s4">(</span><span class="s1">other</span><span class="s4">) == </span><span class="s1">type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">(</span>
+                <span class="s4">(</span><span class="s1">other</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">) ==</span>
+                <span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">&quot;%s(%r, %r, %r, %r)&quot; </span><span class="s4">% (</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">_UpdateOp</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Private base class for update operations.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;_filter&quot;</span><span class="s4">, </span><span class="s5">&quot;_doc&quot;</span><span class="s4">, </span><span class="s5">&quot;_upsert&quot;</span><span class="s4">, </span><span class="s5">&quot;_collation&quot;</span><span class="s4">, </span><span class="s5">&quot;_array_filters&quot;</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">doc</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">, </span><span class="s1">array_filters</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">filter </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_is_mapping</span><span class="s4">(</span><span class="s5">&quot;filter&quot;</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">upsert </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_boolean</span><span class="s4">(</span><span class="s5">&quot;upsert&quot;</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">array_filters </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">validate_list</span><span class="s4">(</span><span class="s5">&quot;array_filters&quot;</span><span class="s4">, </span><span class="s1">array_filters</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_filter </span><span class="s4">= </span><span class="s1">filter</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_doc </span><span class="s4">= </span><span class="s1">doc</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert </span><span class="s4">= </span><span class="s1">upsert</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation </span><span class="s4">= </span><span class="s1">collation</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">_array_filters </span><span class="s4">= </span><span class="s1">array_filters</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">type</span><span class="s4">(</span><span class="s1">other</span><span class="s4">) == </span><span class="s1">type</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">(</span>
+                <span class="s4">(</span><span class="s1">other</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">, </span><span class="s1">other</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">,</span>
+                 <span class="s1">other</span><span class="s4">.</span><span class="s1">_array_filters</span><span class="s4">) ==</span>
+                <span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">,</span>
+                 <span class="s1">self</span><span class="s4">.</span><span class="s1">_array_filters</span><span class="s4">))</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s5">&quot;%s(%r, %r, %r, %r, %r)&quot; </span><span class="s4">% (</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_array_filters</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">UpdateOne</span><span class="s4">(</span><span class="s1">_UpdateOp</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents an update_one operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">array_filters</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Represents an update_one operation. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.bulk_write`. 
+ 
+        :Parameters: 
+          - `filter`: A query that matches the document to update. 
+          - `update`: The modifications to apply. 
+          - `upsert` (optional): If ``True``, perform an insert if no documents 
+            match the filter. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. This option is only 
+            supported on MongoDB 3.4 and above. 
+          - `array_filters` (optional): A list of filters specifying which 
+            array elements an update should apply. Requires MongoDB 3.6+. 
+ 
+        .. versionchanged:: 3.6 
+           Added the `array_filters` option. 
+        .. versionchanged:: 3.5 
+           Added the `collation` option. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">UpdateOne</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">filter</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">,</span>
+                                        <span class="s1">array_filters</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_add_to_bulk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulkobj</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add this operation to the _Bulk instance `bulkobj`.&quot;&quot;&quot;</span>
+        <span class="s1">bulkobj</span><span class="s4">.</span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">,</span>
+                           <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">,</span>
+                           <span class="s1">array_filters</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_array_filters</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">UpdateMany</span><span class="s4">(</span><span class="s1">_UpdateOp</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents an update_many operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= ()</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">filter</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">=</span><span class="s3">False</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                 <span class="s1">array_filters</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create an UpdateMany instance. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.bulk_write`. 
+ 
+        :Parameters: 
+          - `filter`: A query that matches the documents to update. 
+          - `update`: The modifications to apply. 
+          - `upsert` (optional): If ``True``, perform an insert if no documents 
+            match the filter. 
+          - `collation` (optional): An instance of 
+            :class:`~pymongo.collation.Collation`. This option is only 
+            supported on MongoDB 3.4 and above. 
+          - `array_filters` (optional): A list of filters specifying which 
+            array elements an update should apply. Requires MongoDB 3.6+. 
+ 
+        .. versionchanged:: 3.6 
+           Added the `array_filters` option. 
+        .. versionchanged:: 3.5 
+           Added the `collation` option. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">UpdateMany</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">filter</span><span class="s4">, </span><span class="s1">update</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">,</span>
+                                         <span class="s1">array_filters</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_add_to_bulk</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">bulkobj</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Add this operation to the _Bulk instance `bulkobj`.&quot;&quot;&quot;</span>
+        <span class="s1">bulkobj</span><span class="s4">.</span><span class="s1">add_update</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_filter</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_doc</span><span class="s4">, </span><span class="s3">True</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_upsert</span><span class="s4">,</span>
+                           <span class="s1">collation</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_collation</span><span class="s4">,</span>
+                           <span class="s1">array_filters</span><span class="s4">=</span><span class="s1">self</span><span class="s4">.</span><span class="s1">_array_filters</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">IndexModel</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Represents an index to create.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s5">&quot;__document&quot;</span><span class="s4">,)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">keys</span><span class="s4">, **</span><span class="s1">kwargs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create an Index instance. 
+ 
+        For use with :meth:`~pymongo.collection.Collection.create_indexes`. 
+ 
+        Takes either a single key or a list of (key, direction) pairs. 
+        The key(s) must be an instance of :class:`basestring` 
+        (:class:`str` in python 3), and the direction(s) must be one of 
+        (:data:`~pymongo.ASCENDING`, :data:`~pymongo.DESCENDING`, 
+        :data:`~pymongo.GEO2D`, :data:`~pymongo.GEOHAYSTACK`, 
+        :data:`~pymongo.GEOSPHERE`, :data:`~pymongo.HASHED`, 
+        :data:`~pymongo.TEXT`). 
+ 
+        Valid options include, but are not limited to: 
+ 
+          - `name`: custom name to use for this index - if none is 
+            given, a name will be generated. 
+          - `unique`: if ``True`` creates a uniqueness constraint on the index. 
+          - `background`: if ``True`` this index should be created in the 
+            background. 
+          - `sparse`: if ``True``, omit from the index any documents that lack 
+            the indexed field. 
+          - `bucketSize`: for use with geoHaystack indexes. 
+            Number of documents to group together within a certain proximity 
+            to a given longitude and latitude. 
+          - `min`: minimum value for keys in a :data:`~pymongo.GEO2D` 
+            index. 
+          - `max`: maximum value for keys in a :data:`~pymongo.GEO2D` 
+            index. 
+          - `expireAfterSeconds`: &lt;int&gt; Used to create an expiring (TTL) 
+            collection. MongoDB will automatically delete documents from 
+            this collection after &lt;int&gt; seconds. The indexed field must 
+            be a UTC datetime or the data will not expire. 
+          - `partialFilterExpression`: A document that specifies a filter for 
+            a partial index. 
+          - `collation`: An instance of :class:`~pymongo.collation.Collation` 
+            that specifies the collation to use in MongoDB &gt;= 3.4. 
+ 
+        See the MongoDB documentation for a full list of supported options by 
+        server version. 
+ 
+        .. note:: `partialFilterExpression` requires server version **&gt;= 3.2** 
+ 
+        :Parameters: 
+          - `keys`: a single key or a list of (key, direction) 
+            pairs specifying the index to create 
+          - `**kwargs` (optional): any additional index creation 
+            options (see the above list) should be passed as keyword 
+            arguments 
+ 
+        .. versionchanged:: 3.2 
+            Added partialFilterExpression to support partial indexes. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">keys </span><span class="s4">= </span><span class="s1">_index_list</span><span class="s4">(</span><span class="s1">keys</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s5">&quot;name&quot; </span><span class="s3">not in </span><span class="s1">kwargs</span><span class="s4">:</span>
+            <span class="s1">kwargs</span><span class="s4">[</span><span class="s5">&quot;name&quot;</span><span class="s4">] = </span><span class="s1">_gen_index_name</span><span class="s4">(</span><span class="s1">keys</span><span class="s4">)</span>
+        <span class="s1">kwargs</span><span class="s4">[</span><span class="s5">&quot;key&quot;</span><span class="s4">] = </span><span class="s1">_index_document</span><span class="s4">(</span><span class="s1">keys</span><span class="s4">)</span>
+        <span class="s1">collation </span><span class="s4">= </span><span class="s1">validate_collation_or_none</span><span class="s4">(</span><span class="s1">kwargs</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s5">'collation'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__document </span><span class="s4">= </span><span class="s1">kwargs</span>
+        <span class="s3">if </span><span class="s1">collation </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span><span class="s4">[</span><span class="s5">'collation'</span><span class="s4">] = </span><span class="s1">collation</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">document</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;An index document suitable for passing to the createIndexes 
+        command. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__document</span>
+</pre>
+</body>
+</html>

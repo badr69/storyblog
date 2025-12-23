@@ -1,0 +1,31 @@
+<html>
+<head>
+<title>__init__.pyi</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #2aacb8;}
+.s4 { color: #a5c261;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+__init__.pyi</font>
+</center></td></tr></table>
+<pre><span class="s0">def </span><span class="s1">gensalt</span><span class="s2">(</span><span class="s1">rounds</span><span class="s2">: </span><span class="s1">int </span><span class="s2">= </span><span class="s3">12</span><span class="s2">, </span><span class="s1">prefix</span><span class="s2">: </span><span class="s1">bytes </span><span class="s2">= </span><span class="s4">b&quot;2b&quot;</span><span class="s2">) </span><span class="s1">-&gt; bytes</span><span class="s2">: ...</span>
+<span class="s0">def </span><span class="s1">hashpw</span><span class="s2">(</span><span class="s1">password</span><span class="s2">: </span><span class="s1">bytes</span><span class="s2">, </span><span class="s1">salt</span><span class="s2">: </span><span class="s1">bytes</span><span class="s2">) </span><span class="s1">-&gt; bytes</span><span class="s2">: ...</span>
+<span class="s0">def </span><span class="s1">checkpw</span><span class="s2">(</span><span class="s1">password</span><span class="s2">: </span><span class="s1">bytes</span><span class="s2">, </span><span class="s1">hashed_password</span><span class="s2">: </span><span class="s1">bytes</span><span class="s2">) </span><span class="s1">-&gt; bool</span><span class="s2">: ...</span>
+<span class="s0">def </span><span class="s1">kdf</span><span class="s2">(</span>
+    <span class="s1">password</span><span class="s2">: </span><span class="s1">bytes</span><span class="s2">,</span>
+    <span class="s1">salt</span><span class="s2">: </span><span class="s1">bytes</span><span class="s2">,</span>
+    <span class="s1">desired_key_bytes</span><span class="s2">: </span><span class="s1">int</span><span class="s2">,</span>
+    <span class="s1">rounds</span><span class="s2">: </span><span class="s1">int</span><span class="s2">,</span>
+    <span class="s1">ignore_few_rounds</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span><span class="s2">,</span>
+<span class="s2">) </span><span class="s1">-&gt; bytes</span><span class="s2">: ...</span>
+</pre>
+</body>
+</html>

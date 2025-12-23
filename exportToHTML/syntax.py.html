@@ -1,0 +1,845 @@
+<html>
+<head>
+<title>syntax.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #cf8e6d;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bcbec4;}
+.s3 { color: #7a7e85;}
+.s4 { color: #6aab73;}
+.s5 { color: #2aacb8;}
+.s6 { color: #5f826b; font-style: italic;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+syntax.py</font>
+</center></td></tr></table>
+<pre><span class="s0">from </span><span class="s2">.</span><span class="s1">exceptions </span><span class="s0">import </span><span class="s1">EmailSyntaxError</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">types </span><span class="s0">import </span><span class="s1">ValidatedEmail</span>
+<span class="s0">from </span><span class="s2">.</span><span class="s1">rfc_constants </span><span class="s0">import </span><span class="s1">EMAIL_MAX_LENGTH</span><span class="s2">, </span><span class="s1">LOCAL_PART_MAX_LENGTH</span><span class="s2">, </span><span class="s1">DOMAIN_MAX_LENGTH</span><span class="s2">, </span><span class="s1">\</span>
+    <span class="s1">DOT_ATOM_TEXT</span><span class="s2">, </span><span class="s1">DOT_ATOM_TEXT_INTL</span><span class="s2">, </span><span class="s1">ATEXT_RE</span><span class="s2">, </span><span class="s1">ATEXT_INTL_DOT_RE</span><span class="s2">, </span><span class="s1">ATEXT_HOSTNAME_INTL</span><span class="s2">, </span><span class="s1">QTEXT_INTL</span><span class="s2">, </span><span class="s1">\</span>
+    <span class="s1">DNS_LABEL_LENGTH_LIMIT</span><span class="s2">, </span><span class="s1">DOT_ATOM_TEXT_HOSTNAME</span><span class="s2">, </span><span class="s1">DOMAIN_NAME_REGEX</span><span class="s2">, </span><span class="s1">DOMAIN_LITERAL_CHARS</span>
+
+<span class="s0">import </span><span class="s1">re</span>
+<span class="s0">import </span><span class="s1">unicodedata</span>
+<span class="s0">import </span><span class="s1">idna  </span><span class="s3"># implements IDNA 2008; Python's codec is only IDNA 2003</span>
+<span class="s0">import </span><span class="s1">ipaddress</span>
+<span class="s0">from </span><span class="s1">typing </span><span class="s0">import </span><span class="s1">Optional</span><span class="s2">, </span><span class="s1">Tuple</span><span class="s2">, </span><span class="s1">TypedDict</span><span class="s2">, </span><span class="s1">Union</span>
+
+
+<span class="s0">def </span><span class="s1">split_email</span><span class="s2">(</span><span class="s1">email</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; Tuple</span><span class="s2">[</span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">], </span><span class="s1">str</span><span class="s2">, </span><span class="s1">str</span><span class="s2">, </span><span class="s1">bool</span><span class="s2">]:</span>
+    <span class="s3"># Return the display name, unescaped local part, and domain part</span>
+    <span class="s3"># of the address, and whether the local part was quoted. If no</span>
+    <span class="s3"># display name was present and angle brackets do not surround</span>
+    <span class="s3"># the address, display name will be None; otherwise, it will be</span>
+    <span class="s3"># set to the display name or the empty string if there were</span>
+    <span class="s3"># angle brackets but no display name.</span>
+
+    <span class="s3"># Typical email addresses have a single @-sign and no quote</span>
+    <span class="s3"># characters, but the awkward &quot;quoted string&quot; local part form</span>
+    <span class="s3"># (RFC 5321 4.1.2) allows @-signs and escaped quotes to appear</span>
+    <span class="s3"># in the local part if the local part is quoted.</span>
+
+    <span class="s3"># A `display name &lt;addr&gt;` format is also present in MIME messages</span>
+    <span class="s3"># (RFC 5322 3.4) and this format is also often recognized in</span>
+    <span class="s3"># mail UIs. It's not allowed in SMTP commands or in typical web</span>
+    <span class="s3"># login forms, but parsing it has been requested, so it's done</span>
+    <span class="s3"># here as a convenience. It's implemented in the spirit but not</span>
+    <span class="s3"># the letter of RFC 5322 3.4 because MIME messages allow newlines</span>
+    <span class="s3"># and comments as a part of the CFWS rule, but this is typically</span>
+    <span class="s3"># not allowed in mail UIs (although comment syntax was requested</span>
+    <span class="s3"># once too).</span>
+    <span class="s3">#</span>
+    <span class="s3"># Display names are either basic characters (the same basic characters</span>
+    <span class="s3"># permitted in email addresses, but periods are not allowed and spaces</span>
+    <span class="s3"># are allowed; see RFC 5322 Appendix A.1.2), or or a quoted string with</span>
+    <span class="s3"># the same rules as a quoted local part. (Multiple quoted strings might</span>
+    <span class="s3"># be allowed? Unclear.) Optional space (RFC 5322 3.4 CFWS) and then the</span>
+    <span class="s3"># email address follows in angle brackets.</span>
+    <span class="s3">#</span>
+    <span class="s3"># An initial quote is ambiguous between starting a display name or</span>
+    <span class="s3"># a quoted local part --- fun.</span>
+    <span class="s3">#</span>
+    <span class="s3"># We assume the input string is already stripped of leading and</span>
+    <span class="s3"># trailing CFWS.</span>
+
+    <span class="s0">def </span><span class="s1">split_string_at_unquoted_special</span><span class="s2">(</span><span class="s1">text</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">specials</span><span class="s2">: </span><span class="s1">Tuple</span><span class="s2">[</span><span class="s1">str</span><span class="s2">, ...]) </span><span class="s1">-&gt; Tuple</span><span class="s2">[</span><span class="s1">str</span><span class="s2">, </span><span class="s1">str</span><span class="s2">]:</span>
+        <span class="s3"># Split the string at the first character in specials (an @-sign</span>
+        <span class="s3"># or left angle bracket) that does not occur within quotes and</span>
+        <span class="s3"># is not followed by a Unicode combining character.</span>
+        <span class="s3"># If no special character is found, raise an error.</span>
+        <span class="s1">inside_quote </span><span class="s2">= </span><span class="s0">False</span>
+        <span class="s1">escaped </span><span class="s2">= </span><span class="s0">False</span>
+        <span class="s1">left_part </span><span class="s2">= </span><span class="s4">&quot;&quot;</span>
+        <span class="s0">for </span><span class="s1">i</span><span class="s2">, </span><span class="s1">c </span><span class="s0">in </span><span class="s1">enumerate</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+            <span class="s3"># &lt; plus U+0338 (Combining Long Solidus Overlay) normalizes to</span>
+            <span class="s3"># ≮ U+226E (Not Less-Than), and  it would be confusing to treat</span>
+            <span class="s3"># the &lt; as the start of &quot;&lt;email&gt;&quot; syntax in that case. Likewise,</span>
+            <span class="s3"># if anything combines with an @ or &quot;, we should probably not</span>
+            <span class="s3"># treat it as a special character.</span>
+            <span class="s0">if </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">normalize</span><span class="s2">(</span><span class="s4">&quot;NFC&quot;</span><span class="s2">, </span><span class="s1">text</span><span class="s2">[</span><span class="s1">i</span><span class="s2">:])[</span><span class="s5">0</span><span class="s2">] != </span><span class="s1">c</span><span class="s2">:</span>
+                <span class="s1">left_part </span><span class="s2">+= </span><span class="s1">c</span>
+
+            <span class="s0">elif </span><span class="s1">inside_quote</span><span class="s2">:</span>
+                <span class="s1">left_part </span><span class="s2">+= </span><span class="s1">c</span>
+                <span class="s0">if </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'</span><span class="s0">\\</span><span class="s4">' </span><span class="s0">and not </span><span class="s1">escaped</span><span class="s2">:</span>
+                    <span class="s1">escaped </span><span class="s2">= </span><span class="s0">True</span>
+                <span class="s0">elif </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'&quot;' </span><span class="s0">and not </span><span class="s1">escaped</span><span class="s2">:</span>
+                    <span class="s3"># The only way to exit the quote is an unescaped quote.</span>
+                    <span class="s1">inside_quote </span><span class="s2">= </span><span class="s0">False</span>
+                    <span class="s1">escaped </span><span class="s2">= </span><span class="s0">False</span>
+                <span class="s0">else</span><span class="s2">:</span>
+                    <span class="s1">escaped </span><span class="s2">= </span><span class="s0">False</span>
+            <span class="s0">elif </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'&quot;'</span><span class="s2">:</span>
+                <span class="s1">left_part </span><span class="s2">+= </span><span class="s1">c</span>
+                <span class="s1">inside_quote </span><span class="s2">= </span><span class="s0">True</span>
+            <span class="s0">elif </span><span class="s1">c </span><span class="s0">in </span><span class="s1">specials</span><span class="s2">:</span>
+                <span class="s3"># When unquoted, stop before a special character.</span>
+                <span class="s0">break</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">left_part </span><span class="s2">+= </span><span class="s1">c</span>
+
+        <span class="s3"># No special symbol found. The special symbols always</span>
+        <span class="s3"># include an at-sign, so this always indicates a missing</span>
+        <span class="s3"># at-sign. The other symbol is optional.</span>
+        <span class="s0">if </span><span class="s1">len</span><span class="s2">(</span><span class="s1">left_part</span><span class="s2">) == </span><span class="s1">len</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+            <span class="s3"># The full-width at-sign might occur in CJK contexts.</span>
+            <span class="s3"># We can't accept it because we only accept addresess</span>
+            <span class="s3"># that are actually valid. But if this is common we</span>
+            <span class="s3"># may want to consider accepting and normalizing full-</span>
+            <span class="s3"># width characters for the other special symbols (and</span>
+            <span class="s3"># full-width dot is already accepted in internationalized</span>
+            <span class="s3"># domains) with a new option.</span>
+            <span class="s3"># See https://news.ycombinator.com/item?id=42235268.</span>
+            <span class="s0">if </span><span class="s4">&quot;＠&quot; </span><span class="s0">in </span><span class="s1">text</span><span class="s2">:</span>
+                <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address has the </span><span class="s0">\&quot;</span><span class="s4">full-width</span><span class="s0">\&quot; </span><span class="s4">at-sign (@) character instead of a regular at-sign.&quot;</span><span class="s2">)</span>
+
+            <span class="s3"># Check another near-homoglyph for good measure because</span>
+            <span class="s3"># homoglyphs in place of required characters could be</span>
+            <span class="s3"># very confusing. We may want to consider checking for</span>
+            <span class="s3"># homoglyphs anywhere we look for a special symbol.</span>
+            <span class="s0">if </span><span class="s4">&quot;﹫&quot; </span><span class="s0">in </span><span class="s1">text</span><span class="s2">:</span>
+                <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">'The email address has the &quot;small commercial at&quot; character instead of a regular at-sign.'</span><span class="s2">)</span>
+
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;An email address must have an @-sign.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># The right part is whatever is left.</span>
+        <span class="s1">right_part </span><span class="s2">= </span><span class="s1">text</span><span class="s2">[</span><span class="s1">len</span><span class="s2">(</span><span class="s1">left_part</span><span class="s2">):]</span>
+
+        <span class="s0">return </span><span class="s1">left_part</span><span class="s2">, </span><span class="s1">right_part</span>
+
+    <span class="s0">def </span><span class="s1">unquote_quoted_string</span><span class="s2">(</span><span class="s1">text</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; Tuple</span><span class="s2">[</span><span class="s1">str</span><span class="s2">, </span><span class="s1">bool</span><span class="s2">]:</span>
+        <span class="s3"># Remove surrounding quotes and unescape escaped backslashes</span>
+        <span class="s3"># and quotes. Escapes are parsed liberally. I think only</span>
+        <span class="s3"># backslashes and quotes can be escaped but we'll allow anything</span>
+        <span class="s3"># to be.</span>
+        <span class="s1">quoted </span><span class="s2">= </span><span class="s0">False</span>
+        <span class="s1">escaped </span><span class="s2">= </span><span class="s0">False</span>
+        <span class="s1">value </span><span class="s2">= </span><span class="s4">&quot;&quot;</span>
+        <span class="s0">for </span><span class="s1">i</span><span class="s2">, </span><span class="s1">c </span><span class="s0">in </span><span class="s1">enumerate</span><span class="s2">(</span><span class="s1">text</span><span class="s2">):</span>
+            <span class="s0">if </span><span class="s1">quoted</span><span class="s2">:</span>
+                <span class="s0">if </span><span class="s1">escaped</span><span class="s2">:</span>
+                    <span class="s1">value </span><span class="s2">+= </span><span class="s1">c</span>
+                    <span class="s1">escaped </span><span class="s2">= </span><span class="s0">False</span>
+                <span class="s0">elif </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'</span><span class="s0">\\</span><span class="s4">'</span><span class="s2">:</span>
+                    <span class="s1">escaped </span><span class="s2">= </span><span class="s0">True</span>
+                <span class="s0">elif </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'&quot;'</span><span class="s2">:</span>
+                    <span class="s0">if </span><span class="s1">i </span><span class="s2">!= </span><span class="s1">len</span><span class="s2">(</span><span class="s1">text</span><span class="s2">) - </span><span class="s5">1</span><span class="s2">:</span>
+                        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;Extra character(s) found after close quote: &quot;</span>
+                                               <span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">) </span><span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">text</span><span class="s2">[</span><span class="s1">i </span><span class="s2">+ </span><span class="s5">1</span><span class="s2">:]))</span>
+                    <span class="s0">break</span>
+                <span class="s0">else</span><span class="s2">:</span>
+                    <span class="s1">value </span><span class="s2">+= </span><span class="s1">c</span>
+            <span class="s0">elif </span><span class="s1">i </span><span class="s2">== </span><span class="s5">0 </span><span class="s0">and </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'&quot;'</span><span class="s2">:</span>
+                <span class="s1">quoted </span><span class="s2">= </span><span class="s0">True</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s1">value </span><span class="s2">+= </span><span class="s1">c</span>
+
+        <span class="s0">return </span><span class="s1">value</span><span class="s2">, </span><span class="s1">quoted</span>
+
+    <span class="s3"># Split the string at the first unquoted @-sign or left angle bracket.</span>
+    <span class="s1">left_part</span><span class="s2">, </span><span class="s1">right_part </span><span class="s2">= </span><span class="s1">split_string_at_unquoted_special</span><span class="s2">(</span><span class="s1">email</span><span class="s2">, (</span><span class="s4">&quot;@&quot;</span><span class="s2">, </span><span class="s4">&quot;&lt;&quot;</span><span class="s2">))</span>
+
+    <span class="s3"># If the right part starts with an angle bracket,</span>
+    <span class="s3"># then the left part is a display name and the rest</span>
+    <span class="s3"># of the right part up to the final right angle bracket</span>
+    <span class="s3"># is the email address, .</span>
+    <span class="s0">if </span><span class="s1">right_part</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;&lt;&quot;</span><span class="s2">):</span>
+        <span class="s3"># Remove space between the display name and angle bracket.</span>
+        <span class="s1">left_part </span><span class="s2">= </span><span class="s1">left_part</span><span class="s2">.</span><span class="s1">rstrip</span><span class="s2">()</span>
+
+        <span class="s3"># Unquote and unescape the display name.</span>
+        <span class="s1">display_name</span><span class="s2">, </span><span class="s1">display_name_quoted </span><span class="s2">= </span><span class="s1">unquote_quoted_string</span><span class="s2">(</span><span class="s1">left_part</span><span class="s2">)</span>
+
+        <span class="s3"># Check that only basic characters are present in a</span>
+        <span class="s3"># non-quoted display name.</span>
+        <span class="s0">if not </span><span class="s1">display_name_quoted</span><span class="s2">:</span>
+            <span class="s1">bad_chars </span><span class="s2">= {</span>
+                <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+                <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">display_name</span>
+                <span class="s0">if </span><span class="s2">(</span><span class="s0">not </span><span class="s1">ATEXT_RE</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">) </span><span class="s0">and </span><span class="s1">c </span><span class="s2">!= </span><span class="s4">' '</span><span class="s2">) </span><span class="s0">or </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'.'</span>
+            <span class="s2">}</span>
+            <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+                <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The display name contains invalid characters when not quoted: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># Check for other unsafe characters.</span>
+        <span class="s1">check_unsafe_chars</span><span class="s2">(</span><span class="s1">display_name</span><span class="s2">, </span><span class="s1">allow_space</span><span class="s2">=</span><span class="s0">True</span><span class="s2">)</span>
+
+        <span class="s3"># Check that the right part ends with an angle bracket</span>
+        <span class="s3"># but allow spaces after it, I guess.</span>
+        <span class="s0">if </span><span class="s4">&quot;&gt;&quot; </span><span class="s0">not in </span><span class="s1">right_part</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;An open angle bracket at the start of the email address has to be followed by a close angle bracket at the end.&quot;</span><span class="s2">)</span>
+        <span class="s1">right_part </span><span class="s2">= </span><span class="s1">right_part</span><span class="s2">.</span><span class="s1">rstrip</span><span class="s2">(</span><span class="s4">&quot; &quot;</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">right_part</span><span class="s2">[-</span><span class="s5">1</span><span class="s2">] != </span><span class="s4">&quot;&gt;&quot;</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;There can't be anything after the email address.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># Remove the initial and trailing angle brackets.</span>
+        <span class="s1">addr_spec </span><span class="s2">= </span><span class="s1">right_part</span><span class="s2">[</span><span class="s5">1</span><span class="s2">:].</span><span class="s1">rstrip</span><span class="s2">(</span><span class="s4">&quot;&gt;&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># Split the email address at the first unquoted @-sign.</span>
+        <span class="s1">local_part</span><span class="s2">, </span><span class="s1">domain_part </span><span class="s2">= </span><span class="s1">split_string_at_unquoted_special</span><span class="s2">(</span><span class="s1">addr_spec</span><span class="s2">, (</span><span class="s4">&quot;@&quot;</span><span class="s2">,))</span>
+
+    <span class="s3"># Otherwise there is no display name. The left part is the local</span>
+    <span class="s3"># part and the right part is the domain.</span>
+    <span class="s0">else</span><span class="s2">:</span>
+        <span class="s1">display_name </span><span class="s2">= </span><span class="s0">None</span>
+        <span class="s1">local_part</span><span class="s2">, </span><span class="s1">domain_part </span><span class="s2">= </span><span class="s1">left_part</span><span class="s2">, </span><span class="s1">right_part</span>
+
+    <span class="s0">if </span><span class="s1">domain_part</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;@&quot;</span><span class="s2">):</span>
+        <span class="s1">domain_part </span><span class="s2">= </span><span class="s1">domain_part</span><span class="s2">[</span><span class="s5">1</span><span class="s2">:]</span>
+
+    <span class="s3"># Unquote the local part if it is quoted.</span>
+    <span class="s1">local_part</span><span class="s2">, </span><span class="s1">is_quoted_local_part </span><span class="s2">= </span><span class="s1">unquote_quoted_string</span><span class="s2">(</span><span class="s1">local_part</span><span class="s2">)</span>
+
+    <span class="s0">return </span><span class="s1">display_name</span><span class="s2">, </span><span class="s1">local_part</span><span class="s2">, </span><span class="s1">domain_part</span><span class="s2">, </span><span class="s1">is_quoted_local_part</span>
+
+
+<span class="s0">def </span><span class="s1">get_length_reason</span><span class="s2">(</span><span class="s1">addr</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">limit</span><span class="s2">: </span><span class="s1">int</span><span class="s2">) </span><span class="s1">-&gt; str</span><span class="s2">:</span>
+    <span class="s6">&quot;&quot;&quot;Helper function to return an error message related to invalid length.&quot;&quot;&quot;</span>
+    <span class="s1">diff </span><span class="s2">= </span><span class="s1">len</span><span class="s2">(</span><span class="s1">addr</span><span class="s2">) - </span><span class="s1">limit</span>
+    <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;s&quot; </span><span class="s0">if </span><span class="s1">diff </span><span class="s2">&gt; </span><span class="s5">1 </span><span class="s0">else </span><span class="s4">&quot;&quot;</span>
+    <span class="s0">return </span><span class="s4">f&quot;(</span><span class="s0">{</span><span class="s1">diff</span><span class="s0">} </span><span class="s4">character</span><span class="s0">{</span><span class="s1">suffix</span><span class="s0">} </span><span class="s4">too many)&quot;</span>
+
+
+<span class="s0">def </span><span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; str</span><span class="s2">:</span>
+    <span class="s3"># Return safely displayable characters in quotes.</span>
+    <span class="s0">if </span><span class="s1">c </span><span class="s2">== </span><span class="s4">'</span><span class="s0">\\</span><span class="s4">'</span><span class="s2">:</span>
+        <span class="s0">return </span><span class="s4">f&quot;</span><span class="s0">\&quot;{</span><span class="s1">c</span><span class="s0">}\&quot;</span><span class="s4">&quot;  </span><span class="s3"># can't use repr because it escapes it</span>
+    <span class="s0">if </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">category</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)[</span><span class="s5">0</span><span class="s2">] </span><span class="s0">in </span><span class="s2">(</span><span class="s4">&quot;L&quot;</span><span class="s2">, </span><span class="s4">&quot;N&quot;</span><span class="s2">, </span><span class="s4">&quot;P&quot;</span><span class="s2">, </span><span class="s4">&quot;S&quot;</span><span class="s2">):</span>
+        <span class="s0">return </span><span class="s1">repr</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+
+    <span class="s3"># Construct a hex string in case the unicode name doesn't exist.</span>
+    <span class="s0">if </span><span class="s1">ord</span><span class="s2">(</span><span class="s1">c</span><span class="s2">) &lt; </span><span class="s5">0xFFFF</span><span class="s2">:</span>
+        <span class="s1">h </span><span class="s2">= </span><span class="s4">f&quot;U+</span><span class="s0">{</span><span class="s1">ord</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span><span class="s0">:</span><span class="s4">04x</span><span class="s0">}</span><span class="s4">&quot;</span><span class="s2">.</span><span class="s1">upper</span><span class="s2">()</span>
+    <span class="s0">else</span><span class="s2">:</span>
+        <span class="s1">h </span><span class="s2">= </span><span class="s4">f&quot;U+</span><span class="s0">{</span><span class="s1">ord</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span><span class="s0">:</span><span class="s4">08x</span><span class="s0">}</span><span class="s4">&quot;</span><span class="s2">.</span><span class="s1">upper</span><span class="s2">()</span>
+
+    <span class="s3"># Return the character name or, if it has no name, the hex string.</span>
+    <span class="s0">return </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">name</span><span class="s2">(</span><span class="s1">c</span><span class="s2">, </span><span class="s1">h</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">LocalPartValidationResult</span><span class="s2">(</span><span class="s1">TypedDict</span><span class="s2">):</span>
+    <span class="s1">local_part</span><span class="s2">: </span><span class="s1">str</span>
+    <span class="s1">ascii_local_part</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">]</span>
+    <span class="s1">smtputf8</span><span class="s2">: </span><span class="s1">bool</span>
+
+
+<span class="s0">def </span><span class="s1">validate_email_local_part</span><span class="s2">(</span><span class="s1">local</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">allow_smtputf8</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">True</span><span class="s2">, </span><span class="s1">allow_empty_local</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span><span class="s2">,</span>
+                              <span class="s1">quoted_local_part</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span><span class="s2">, </span><span class="s1">strict</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span><span class="s2">) </span><span class="s1">-&gt; LocalPartValidationResult</span><span class="s2">:</span>
+    <span class="s6">&quot;&quot;&quot;Validates the syntax of the local part of an email address.&quot;&quot;&quot;</span>
+
+    <span class="s0">if </span><span class="s1">len</span><span class="s2">(</span><span class="s1">local</span><span class="s2">) == </span><span class="s5">0</span><span class="s2">:</span>
+        <span class="s0">if not </span><span class="s1">allow_empty_local</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;There must be something before the @-sign.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># The caller allows an empty local part. Useful for validating certain</span>
+        <span class="s3"># Postfix aliases.</span>
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;local_part&quot;</span><span class="s2">: </span><span class="s1">local</span><span class="s2">,</span>
+            <span class="s4">&quot;ascii_local_part&quot;</span><span class="s2">: </span><span class="s1">local</span><span class="s2">,</span>
+            <span class="s4">&quot;smtputf8&quot;</span><span class="s2">: </span><span class="s0">False</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s3"># Check the length of the local part by counting characters.</span>
+    <span class="s3"># (RFC 5321 4.5.3.1.1)</span>
+    <span class="s3"># We're checking the number of characters here. If the local part</span>
+    <span class="s3"># is ASCII-only, then that's the same as bytes (octets). If it's</span>
+    <span class="s3"># internationalized, then the UTF-8 encoding may be longer, but</span>
+    <span class="s3"># that may not be relevant. We will check the total address length</span>
+    <span class="s3"># instead.</span>
+    <span class="s0">if </span><span class="s1">strict </span><span class="s0">and </span><span class="s1">len</span><span class="s2">(</span><span class="s1">local</span><span class="s2">) &gt; </span><span class="s1">LOCAL_PART_MAX_LENGTH</span><span class="s2">:</span>
+        <span class="s1">reason </span><span class="s2">= </span><span class="s1">get_length_reason</span><span class="s2">(</span><span class="s1">local</span><span class="s2">, </span><span class="s1">limit</span><span class="s2">=</span><span class="s1">LOCAL_PART_MAX_LENGTH</span><span class="s2">)</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The email address is too long before the @-sign </span><span class="s0">{</span><span class="s1">reason</span><span class="s0">}</span><span class="s4">.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Check the local part against the non-internationalized regular expression.</span>
+    <span class="s3"># Most email addresses match this regex so it's probably fastest to check this first.</span>
+    <span class="s3"># (RFC 5322 3.2.3)</span>
+    <span class="s3"># All local parts matching the dot-atom rule are also valid as a quoted string</span>
+    <span class="s3"># so if it was originally quoted (quoted_local_part is True) and this regex matches,</span>
+    <span class="s3"># it's ok.</span>
+    <span class="s3"># (RFC 5321 4.1.2 / RFC 5322 3.2.4).</span>
+    <span class="s0">if </span><span class="s1">DOT_ATOM_TEXT</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">local</span><span class="s2">):</span>
+        <span class="s3"># It's valid. And since it's just the permitted ASCII characters,</span>
+        <span class="s3"># it's normalized and safe. If the local part was originally quoted,</span>
+        <span class="s3"># the quoting was unnecessary and it'll be returned as normalized to</span>
+        <span class="s3"># non-quoted form.</span>
+
+        <span class="s3"># Return the local part and flag that SMTPUTF8 is not needed.</span>
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;local_part&quot;</span><span class="s2">: </span><span class="s1">local</span><span class="s2">,</span>
+            <span class="s4">&quot;ascii_local_part&quot;</span><span class="s2">: </span><span class="s1">local</span><span class="s2">,</span>
+            <span class="s4">&quot;smtputf8&quot;</span><span class="s2">: </span><span class="s0">False</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s3"># The local part failed the basic dot-atom check. Try the extended character set</span>
+    <span class="s3"># for internationalized addresses. It's the same pattern but with additional</span>
+    <span class="s3"># characters permitted.</span>
+    <span class="s3"># RFC 6531 section 3.3.</span>
+    <span class="s1">valid</span><span class="s2">: </span><span class="s1">Optional</span><span class="s2">[</span><span class="s1">str</span><span class="s2">] = </span><span class="s0">None</span>
+    <span class="s1">requires_smtputf8 </span><span class="s2">= </span><span class="s0">False</span>
+    <span class="s0">if </span><span class="s1">DOT_ATOM_TEXT_INTL</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">local</span><span class="s2">):</span>
+        <span class="s3"># But international characters in the local part may not be permitted.</span>
+        <span class="s0">if not </span><span class="s1">allow_smtputf8</span><span class="s2">:</span>
+            <span class="s3"># Check for invalid characters against the non-internationalized</span>
+            <span class="s3"># permitted character set.</span>
+            <span class="s3"># (RFC 5322 3.2.3)</span>
+            <span class="s1">bad_chars </span><span class="s2">= {</span>
+                <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+                <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">local</span>
+                <span class="s0">if not </span><span class="s1">ATEXT_RE</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+            <span class="s2">}</span>
+            <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+                <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;Internationalized characters before the @-sign are not supported: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+            <span class="s3"># Although the check above should always find something, fall back to this just in case.</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;Internationalized characters before the @-sign are not supported.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># It's valid.</span>
+        <span class="s1">valid </span><span class="s2">= </span><span class="s4">&quot;dot-atom&quot;</span>
+        <span class="s1">requires_smtputf8 </span><span class="s2">= </span><span class="s0">True</span>
+
+    <span class="s3"># There are no dot-atom syntax restrictions on quoted local parts, so</span>
+    <span class="s3"># if it was originally quoted, it is probably valid. More characters</span>
+    <span class="s3"># are allowed, like @-signs, spaces, and quotes, and there are no</span>
+    <span class="s3"># restrictions on the placement of dots, as in dot-atom local parts.</span>
+    <span class="s0">elif </span><span class="s1">quoted_local_part</span><span class="s2">:</span>
+        <span class="s3"># Check for invalid characters in a quoted string local part.</span>
+        <span class="s3"># (RFC 5321 4.1.2. RFC 5322 lists additional permitted *obsolete*</span>
+        <span class="s3"># characters which are *not* allowed here. RFC 6531 section 3.3</span>
+        <span class="s3"># extends the range to UTF8 strings.)</span>
+        <span class="s1">bad_chars </span><span class="s2">= {</span>
+            <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+            <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">local</span>
+            <span class="s0">if not </span><span class="s1">QTEXT_INTL</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s2">}</span>
+        <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address contains invalid characters in quotes before the @-sign: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># See if any characters are outside of the ASCII range.</span>
+        <span class="s1">bad_chars </span><span class="s2">= {</span>
+            <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+            <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">local</span>
+            <span class="s0">if not </span><span class="s2">(</span><span class="s5">32 </span><span class="s2">&lt;= </span><span class="s1">ord</span><span class="s2">(</span><span class="s1">c</span><span class="s2">) &lt;= </span><span class="s5">126</span><span class="s2">)</span>
+        <span class="s2">}</span>
+        <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+            <span class="s1">requires_smtputf8 </span><span class="s2">= </span><span class="s0">True</span>
+
+            <span class="s3"># International characters in the local part may not be permitted.</span>
+            <span class="s0">if not </span><span class="s1">allow_smtputf8</span><span class="s2">:</span>
+                <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;Internationalized characters before the @-sign are not supported: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># It's valid.</span>
+        <span class="s1">valid </span><span class="s2">= </span><span class="s4">&quot;quoted&quot;</span>
+
+    <span class="s3"># If the local part matches the internationalized dot-atom form or was quoted,</span>
+    <span class="s3"># perform additional checks for Unicode strings.</span>
+    <span class="s0">if </span><span class="s1">valid</span><span class="s2">:</span>
+        <span class="s3"># Check that the local part is a valid, safe, and sensible Unicode string.</span>
+        <span class="s3"># Some of this may be redundant with the range U+0080 to U+10FFFF that is checked</span>
+        <span class="s3"># by DOT_ATOM_TEXT_INTL and QTEXT_INTL. Other characters may be permitted by the</span>
+        <span class="s3"># email specs, but they may not be valid, safe, or sensible Unicode strings.</span>
+        <span class="s3"># See the function for rationale.</span>
+        <span class="s1">check_unsafe_chars</span><span class="s2">(</span><span class="s1">local</span><span class="s2">, </span><span class="s1">allow_space</span><span class="s2">=(</span><span class="s1">valid </span><span class="s2">== </span><span class="s4">&quot;quoted&quot;</span><span class="s2">))</span>
+
+        <span class="s3"># Try encoding to UTF-8. Failure is possible with some characters like</span>
+        <span class="s3"># surrogate code points, but those are checked above. Still, we don't</span>
+        <span class="s3"># want to have an unhandled exception later.</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">local</span><span class="s2">.</span><span class="s1">encode</span><span class="s2">(</span><span class="s4">&quot;utf8&quot;</span><span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">ValueError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address contains an invalid character.&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+        <span class="s3"># If this address passes only by the quoted string form, re-quote it</span>
+        <span class="s3"># and backslash-escape quotes and backslashes (removing any unnecessary</span>
+        <span class="s3"># escapes). Per RFC 5321 4.1.2, &quot;all quoted forms MUST be treated as equivalent,</span>
+        <span class="s3"># and the sending system SHOULD transmit the form that uses the minimum quoting possible.&quot;</span>
+        <span class="s0">if </span><span class="s1">valid </span><span class="s2">== </span><span class="s4">&quot;quoted&quot;</span><span class="s2">:</span>
+            <span class="s1">local </span><span class="s2">= </span><span class="s4">'&quot;' </span><span class="s2">+ </span><span class="s1">re</span><span class="s2">.</span><span class="s1">sub</span><span class="s2">(</span><span class="s4">r'([&quot;\\])'</span><span class="s2">, </span><span class="s4">r'\\\1'</span><span class="s2">, </span><span class="s1">local</span><span class="s2">) + </span><span class="s4">'&quot;'</span>
+
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;local_part&quot;</span><span class="s2">: </span><span class="s1">local</span><span class="s2">,</span>
+            <span class="s4">&quot;ascii_local_part&quot;</span><span class="s2">: </span><span class="s1">local </span><span class="s0">if not </span><span class="s1">requires_smtputf8 </span><span class="s0">else None</span><span class="s2">,</span>
+            <span class="s4">&quot;smtputf8&quot;</span><span class="s2">: </span><span class="s1">requires_smtputf8</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s3"># It's not a valid local part. Let's find out why.</span>
+    <span class="s3"># (Since quoted local parts are all valid or handled above, these checks</span>
+    <span class="s3"># don't apply in those cases.)</span>
+
+    <span class="s3"># Check for invalid characters.</span>
+    <span class="s3"># (RFC 5322 3.2.3, plus RFC 6531 3.3)</span>
+    <span class="s1">bad_chars </span><span class="s2">= {</span>
+        <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">local</span>
+        <span class="s0">if not </span><span class="s1">ATEXT_INTL_DOT_RE</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s2">}</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address contains invalid characters before the @-sign: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Check for dot errors imposted by the dot-atom rule.</span>
+    <span class="s3"># (RFC 5322 3.2.3)</span>
+    <span class="s1">check_dot_atom</span><span class="s2">(</span><span class="s1">local</span><span class="s2">, </span><span class="s4">'An email address cannot start with a {}.'</span><span class="s2">, </span><span class="s4">'An email address cannot have a {} immediately before the @-sign.'</span><span class="s2">, </span><span class="s1">is_hostname</span><span class="s2">=</span><span class="s0">False</span><span class="s2">)</span>
+
+    <span class="s3"># All of the reasons should already have been checked, but just in case</span>
+    <span class="s3"># we have a fallback message.</span>
+    <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address contains invalid characters before the @-sign.&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">check_unsafe_chars</span><span class="s2">(</span><span class="s1">s</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">allow_space</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s0">None</span><span class="s2">:</span>
+    <span class="s3"># Check for unsafe characters or characters that would make the string</span>
+    <span class="s3"># invalid or non-sensible Unicode.</span>
+    <span class="s1">bad_chars </span><span class="s2">= </span><span class="s1">set</span><span class="s2">()</span>
+    <span class="s0">for </span><span class="s1">i</span><span class="s2">, </span><span class="s1">c </span><span class="s0">in </span><span class="s1">enumerate</span><span class="s2">(</span><span class="s1">s</span><span class="s2">):</span>
+        <span class="s1">category </span><span class="s2">= </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">category</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">if </span><span class="s1">category</span><span class="s2">[</span><span class="s5">0</span><span class="s2">] </span><span class="s0">in </span><span class="s2">(</span><span class="s4">&quot;L&quot;</span><span class="s2">, </span><span class="s4">&quot;N&quot;</span><span class="s2">, </span><span class="s4">&quot;P&quot;</span><span class="s2">, </span><span class="s4">&quot;S&quot;</span><span class="s2">):</span>
+            <span class="s3"># Letters, numbers, punctuation, and symbols are permitted.</span>
+            <span class="s0">pass</span>
+        <span class="s0">elif </span><span class="s1">category</span><span class="s2">[</span><span class="s5">0</span><span class="s2">] == </span><span class="s4">&quot;M&quot;</span><span class="s2">:</span>
+            <span class="s3"># Combining character in first position would combine with something</span>
+            <span class="s3"># outside of the email address if concatenated, so they are not safe.</span>
+            <span class="s3"># We also check if this occurs after the @-sign, which would not be</span>
+            <span class="s3"># sensible because it would modify the @-sign.</span>
+            <span class="s0">if </span><span class="s1">i </span><span class="s2">== </span><span class="s5">0</span><span class="s2">:</span>
+                <span class="s1">bad_chars</span><span class="s2">.</span><span class="s1">add</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">elif </span><span class="s1">category </span><span class="s2">== </span><span class="s4">&quot;Zs&quot;</span><span class="s2">:</span>
+            <span class="s3"># Spaces outside of the ASCII range are not specifically disallowed in</span>
+            <span class="s3"># internationalized addresses as far as I can tell, but they violate</span>
+            <span class="s3"># the spirit of the non-internationalized specification that email</span>
+            <span class="s3"># addresses do not contain ASCII spaces when not quoted. Excluding</span>
+            <span class="s3"># ASCII spaces when not quoted is handled directly by the atom regex.</span>
+            <span class="s3">#</span>
+            <span class="s3"># In quoted-string local parts, spaces are explicitly permitted, and</span>
+            <span class="s3"># the ASCII space has category Zs, so we must allow it here, and we'll</span>
+            <span class="s3"># allow all Unicode spaces to be consistent.</span>
+            <span class="s0">if not </span><span class="s1">allow_space</span><span class="s2">:</span>
+                <span class="s1">bad_chars</span><span class="s2">.</span><span class="s1">add</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">elif </span><span class="s1">category</span><span class="s2">[</span><span class="s5">0</span><span class="s2">] == </span><span class="s4">&quot;Z&quot;</span><span class="s2">:</span>
+            <span class="s3"># The two line and paragraph separator characters (in categories Zl and Zp)</span>
+            <span class="s3"># are not specifically disallowed in internationalized addresses</span>
+            <span class="s3"># as far as I can tell, but they violate the spirit of the non-internationalized</span>
+            <span class="s3"># specification that email addresses do not contain line breaks when not quoted.</span>
+            <span class="s1">bad_chars</span><span class="s2">.</span><span class="s1">add</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">elif </span><span class="s1">category</span><span class="s2">[</span><span class="s5">0</span><span class="s2">] == </span><span class="s4">&quot;C&quot;</span><span class="s2">:</span>
+            <span class="s3"># Control, format, surrogate, private use, and unassigned code points (C)</span>
+            <span class="s3"># are all unsafe in various ways. Control and format characters can affect</span>
+            <span class="s3"># text rendering if the email address is concatenated with other text.</span>
+            <span class="s3"># Bidirectional format characters are unsafe, even if used properly, because</span>
+            <span class="s3"># they cause an email address to render as a different email address.</span>
+            <span class="s3"># Private use characters do not make sense for publicly deliverable</span>
+            <span class="s3"># email addresses.</span>
+            <span class="s1">bad_chars</span><span class="s2">.</span><span class="s1">add</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s3"># All categories should be handled above, but in case there is something new</span>
+            <span class="s3"># to the Unicode specification in the future, reject all other categories.</span>
+            <span class="s1">bad_chars</span><span class="s2">.</span><span class="s1">add</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address contains unsafe characters: &quot;</span>
+                               <span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">) </span><span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">check_dot_atom</span><span class="s2">(</span><span class="s1">label</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">start_descr</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">end_descr</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">is_hostname</span><span class="s2">: </span><span class="s1">bool</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s0">None</span><span class="s2">:</span>
+    <span class="s3"># RFC 5322 3.2.3</span>
+    <span class="s0">if </span><span class="s1">label</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;.&quot;</span><span class="s2">):</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s1">end_descr</span><span class="s2">.</span><span class="s1">format</span><span class="s2">(</span><span class="s4">&quot;period&quot;</span><span class="s2">))</span>
+    <span class="s0">if </span><span class="s1">label</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;.&quot;</span><span class="s2">):</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s1">start_descr</span><span class="s2">.</span><span class="s1">format</span><span class="s2">(</span><span class="s4">&quot;period&quot;</span><span class="s2">))</span>
+    <span class="s0">if </span><span class="s4">&quot;..&quot; </span><span class="s0">in </span><span class="s1">label</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;An email address cannot have two periods in a row.&quot;</span><span class="s2">)</span>
+
+    <span class="s0">if </span><span class="s1">is_hostname</span><span class="s2">:</span>
+        <span class="s3"># RFC 952</span>
+        <span class="s0">if </span><span class="s1">label</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;-&quot;</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s1">end_descr</span><span class="s2">.</span><span class="s1">format</span><span class="s2">(</span><span class="s4">&quot;hyphen&quot;</span><span class="s2">))</span>
+        <span class="s0">if </span><span class="s1">label</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;-&quot;</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s1">start_descr</span><span class="s2">.</span><span class="s1">format</span><span class="s2">(</span><span class="s4">&quot;hyphen&quot;</span><span class="s2">))</span>
+        <span class="s0">if </span><span class="s4">&quot;.-&quot; </span><span class="s0">in </span><span class="s1">label </span><span class="s0">or </span><span class="s4">&quot;-.&quot; </span><span class="s0">in </span><span class="s1">label</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;An email address cannot have a period and a hyphen next to each other.&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">def </span><span class="s1">uts46_valid_char</span><span class="s2">(</span><span class="s1">char</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; bool</span><span class="s2">:</span>
+    <span class="s3"># By exhaustively searching for characters rejected by</span>
+    <span class="s3"># for c in (chr(i) for i in range(0x110000)):</span>
+    <span class="s3">#   idna.uts46_remap(c, std3_rules=False, transitional=False)</span>
+    <span class="s3"># I found the following rules are pretty close.</span>
+    <span class="s1">c </span><span class="s2">= </span><span class="s1">ord</span><span class="s2">(</span><span class="s1">char</span><span class="s2">)</span>
+    <span class="s0">if </span><span class="s5">0x80 </span><span class="s2">&lt;= </span><span class="s1">c </span><span class="s2">&lt;= </span><span class="s5">0x9f</span><span class="s2">:</span>
+        <span class="s3"># 8-bit ASCII range.</span>
+        <span class="s0">return False</span>
+    <span class="s0">elif </span><span class="s2">((</span><span class="s5">0x2010 </span><span class="s2">&lt;= </span><span class="s1">c </span><span class="s2">&lt;= </span><span class="s5">0x2060 </span><span class="s0">and not </span><span class="s2">(</span><span class="s5">0x2024 </span><span class="s2">&lt;= </span><span class="s1">c </span><span class="s2">&lt;= </span><span class="s5">0x2026</span><span class="s2">) </span><span class="s0">and not </span><span class="s2">(</span><span class="s5">0x2028 </span><span class="s2">&lt;= </span><span class="s1">c </span><span class="s2">&lt;= </span><span class="s5">0x202E</span><span class="s2">))</span>
+          <span class="s0">or </span><span class="s1">c </span><span class="s0">in </span><span class="s2">(</span><span class="s5">0x00AD</span><span class="s2">, </span><span class="s5">0x2064</span><span class="s2">, </span><span class="s5">0xFF0E</span><span class="s2">)</span>
+          <span class="s0">or </span><span class="s5">0x200B </span><span class="s2">&lt;= </span><span class="s1">c </span><span class="s2">&lt;= </span><span class="s5">0x200D</span>
+          <span class="s0">or </span><span class="s5">0x1BCA0 </span><span class="s2">&lt;= </span><span class="s1">c </span><span class="s2">&lt;= </span><span class="s5">0x1BCA3</span><span class="s2">):</span>
+        <span class="s3"># Characters that are permitted but fall into one of the</span>
+        <span class="s3"># tests below.</span>
+        <span class="s0">return True</span>
+    <span class="s0">elif </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">category</span><span class="s2">(</span><span class="s1">chr</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)) </span><span class="s0">in </span><span class="s2">(</span><span class="s4">&quot;Cf&quot;</span><span class="s2">, </span><span class="s4">&quot;Cn&quot;</span><span class="s2">, </span><span class="s4">&quot;Co&quot;</span><span class="s2">, </span><span class="s4">&quot;Cs&quot;</span><span class="s2">, </span><span class="s4">&quot;Zs&quot;</span><span class="s2">, </span><span class="s4">&quot;Zl&quot;</span><span class="s2">, </span><span class="s4">&quot;Zp&quot;</span><span class="s2">):</span>
+        <span class="s3"># There are a bunch of Zs characters including regular space</span>
+        <span class="s3"># that are allowed by UTS46 but are not allowed in domain</span>
+        <span class="s3"># names anyway.</span>
+        <span class="s3">#</span>
+        <span class="s3"># There are some Cn (unassigned) characters that the idna</span>
+        <span class="s3"># package doesn't reject but we can, I think.</span>
+        <span class="s0">return False</span>
+    <span class="s0">elif </span><span class="s4">&quot;002E&quot; </span><span class="s0">in </span><span class="s1">unicodedata</span><span class="s2">.</span><span class="s1">decomposition</span><span class="s2">(</span><span class="s1">chr</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)).</span><span class="s1">split</span><span class="s2">(</span><span class="s4">&quot; &quot;</span><span class="s2">):</span>
+        <span class="s3"># Characters that decompose into a sequence with a dot.</span>
+        <span class="s0">return False</span>
+    <span class="s0">return True</span>
+
+
+<span class="s0">class </span><span class="s1">DomainNameValidationResult</span><span class="s2">(</span><span class="s1">TypedDict</span><span class="s2">):</span>
+    <span class="s1">ascii_domain</span><span class="s2">: </span><span class="s1">str</span>
+    <span class="s1">domain</span><span class="s2">: </span><span class="s1">str</span>
+
+
+<span class="s0">def </span><span class="s1">validate_email_domain_name</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">: </span><span class="s1">str</span><span class="s2">, </span><span class="s1">test_environment</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">False</span><span class="s2">, </span><span class="s1">globally_deliverable</span><span class="s2">: </span><span class="s1">bool </span><span class="s2">= </span><span class="s0">True</span><span class="s2">) </span><span class="s1">-&gt; DomainNameValidationResult</span><span class="s2">:</span>
+    <span class="s6">&quot;&quot;&quot;Validates the syntax of the domain part of an email address.&quot;&quot;&quot;</span>
+
+    <span class="s3"># Check for invalid characters.</span>
+    <span class="s3"># (RFC 952 plus RFC 6531 section 3.3 for internationalized addresses)</span>
+    <span class="s1">bad_chars </span><span class="s2">= {</span>
+        <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">domain</span>
+        <span class="s0">if not </span><span class="s1">ATEXT_HOSTNAME_INTL</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s2">}</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign contains invalid characters: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Check for unsafe characters.</span>
+    <span class="s3"># Some of this may be redundant with the range U+0080 to U+10FFFF that is checked</span>
+    <span class="s3"># by DOT_ATOM_TEXT_INTL. Other characters may be permitted by the email specs, but</span>
+    <span class="s3"># they may not be valid, safe, or sensible Unicode strings.</span>
+    <span class="s1">check_unsafe_chars</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">)</span>
+
+    <span class="s3"># Reject characters that would be rejected by UTS-46 normalization next but</span>
+    <span class="s3"># with an error message under our control.</span>
+    <span class="s1">bad_chars </span><span class="s2">= {</span>
+        <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">) </span><span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">domain</span>
+        <span class="s0">if not </span><span class="s1">uts46_valid_char</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s2">}</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign contains invalid characters: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Perform UTS-46 normalization, which includes casefolding, NFC normalization,</span>
+    <span class="s3"># and converting all label separators (the period/full stop, fullwidth full stop,</span>
+    <span class="s3"># ideographic full stop, and halfwidth ideographic full stop) to regular dots.</span>
+    <span class="s3"># It will also raise an exception if there is an invalid character in the input,</span>
+    <span class="s3"># such as &quot;⒈&quot; which is invalid because it would expand to include a dot and</span>
+    <span class="s3"># U+1FEF which normalizes to a backtick, which is not an allowed hostname character.</span>
+    <span class="s3"># Since several characters *are* normalized to a dot, this has to come before</span>
+    <span class="s3"># checks related to dots, like check_dot_atom which comes next.</span>
+    <span class="s1">original_domain </span><span class="s2">= </span><span class="s1">domain</span>
+    <span class="s0">try</span><span class="s2">:</span>
+        <span class="s1">domain </span><span class="s2">= </span><span class="s1">idna</span><span class="s2">.</span><span class="s1">uts46_remap</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">, </span><span class="s1">std3_rules</span><span class="s2">=</span><span class="s0">False</span><span class="s2">, </span><span class="s1">transitional</span><span class="s2">=</span><span class="s0">False</span><span class="s2">)</span>
+    <span class="s0">except </span><span class="s1">idna</span><span class="s2">.</span><span class="s1">IDNAError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The part after the @-sign contains invalid characters (</span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">).&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+    <span class="s3"># Check for invalid characters after Unicode normalization which are not caught</span>
+    <span class="s3"># by uts46_remap (see tests for examples).</span>
+    <span class="s1">bad_chars </span><span class="s2">= {</span>
+        <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">domain</span>
+        <span class="s0">if not </span><span class="s1">ATEXT_HOSTNAME_INTL</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s2">}</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign contains invalid characters after Unicode normalization: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># The domain part is made up dot-separated &quot;labels.&quot; Each label must</span>
+    <span class="s3"># have at least one character and cannot start or end with dashes, which</span>
+    <span class="s3"># means there are some surprising restrictions on periods and dashes.</span>
+    <span class="s3"># Check that before we do IDNA encoding because the IDNA library gives</span>
+    <span class="s3"># unfriendly errors for these cases, but after UTS-46 normalization because</span>
+    <span class="s3"># it can insert periods and hyphens (from fullwidth characters).</span>
+    <span class="s3"># (RFC 952, RFC 1123 2.1, RFC 5322 3.2.3)</span>
+    <span class="s1">check_dot_atom</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">, </span><span class="s4">'An email address cannot have a {} immediately after the @-sign.'</span><span class="s2">, </span><span class="s4">'An email address cannot end with a {}.'</span><span class="s2">, </span><span class="s1">is_hostname</span><span class="s2">=</span><span class="s0">True</span><span class="s2">)</span>
+
+    <span class="s3"># Check for RFC 5890's invalid R-LDH labels, which are labels that start</span>
+    <span class="s3"># with two characters other than &quot;xn&quot; and two dashes.</span>
+    <span class="s0">for </span><span class="s1">label </span><span class="s0">in </span><span class="s1">domain</span><span class="s2">.</span><span class="s1">split</span><span class="s2">(</span><span class="s4">&quot;.&quot;</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">re</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s4">r&quot;(?!xn)..--&quot;</span><span class="s2">, </span><span class="s1">label</span><span class="s2">, </span><span class="s1">re</span><span class="s2">.</span><span class="s1">I</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;An email address cannot have two letters followed by two dashes immediately after the @-sign or after a period, except Punycode.&quot;</span><span class="s2">)</span>
+
+    <span class="s0">if </span><span class="s1">DOT_ATOM_TEXT_HOSTNAME</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">domain</span><span class="s2">):</span>
+        <span class="s3"># This is a valid non-internationalized domain.</span>
+        <span class="s1">ascii_domain </span><span class="s2">= </span><span class="s1">domain</span>
+    <span class="s0">else</span><span class="s2">:</span>
+        <span class="s3"># If international characters are present in the domain name, convert</span>
+        <span class="s3"># the domain to IDNA ASCII. If internationalized characters are present,</span>
+        <span class="s3"># the MTA must either support SMTPUTF8 or the mail client must convert the</span>
+        <span class="s3"># domain name to IDNA before submission.</span>
+        <span class="s3">#</span>
+        <span class="s3"># For ASCII-only domains, the transformation does nothing and is safe to</span>
+        <span class="s3"># apply. However, to ensure we don't rely on the idna library for basic</span>
+        <span class="s3"># syntax checks, we don't use it if it's not needed.</span>
+        <span class="s3">#</span>
+        <span class="s3"># idna.encode also checks the domain name length after encoding but it</span>
+        <span class="s3"># doesn't give a nice error, so we call the underlying idna.alabel method</span>
+        <span class="s3"># directly. idna.alabel checks label length and doesn't give great messages,</span>
+        <span class="s3"># but we can't easily go to lower level methods.</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">ascii_domain </span><span class="s2">= </span><span class="s4">&quot;.&quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span>
+                <span class="s1">idna</span><span class="s2">.</span><span class="s1">alabel</span><span class="s2">(</span><span class="s1">label</span><span class="s2">).</span><span class="s1">decode</span><span class="s2">(</span><span class="s4">&quot;ascii&quot;</span><span class="s2">)</span>
+                <span class="s0">for </span><span class="s1">label </span><span class="s0">in </span><span class="s1">domain</span><span class="s2">.</span><span class="s1">split</span><span class="s2">(</span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+            <span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">idna</span><span class="s2">.</span><span class="s1">IDNAError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s3"># Some errors would have already been raised by idna.uts46_remap.</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The part after the @-sign is invalid (</span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">).&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+        <span class="s3"># Check the syntax of the string returned by idna.encode.</span>
+        <span class="s3"># It should never fail.</span>
+        <span class="s0">if not </span><span class="s1">DOT_ATOM_TEXT_HOSTNAME</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">ascii_domain</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The email address contains invalid characters after the @-sign after IDNA encoding.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Check the length of the domain name in bytes.</span>
+    <span class="s3"># (RFC 1035 2.3.4 and RFC 5321 4.5.3.1.2)</span>
+    <span class="s3"># We're checking the number of bytes (&quot;octets&quot;) here, which can be much</span>
+    <span class="s3"># higher than the number of characters in internationalized domains,</span>
+    <span class="s3"># on the assumption that the domain may be transmitted without SMTPUTF8</span>
+    <span class="s3"># as IDNA ASCII. (This is also checked by idna.encode, so this exception</span>
+    <span class="s3"># is never reached for internationalized domains.)</span>
+    <span class="s0">if </span><span class="s1">len</span><span class="s2">(</span><span class="s1">ascii_domain</span><span class="s2">) &gt; </span><span class="s1">DOMAIN_MAX_LENGTH</span><span class="s2">:</span>
+        <span class="s0">if </span><span class="s1">ascii_domain </span><span class="s2">== </span><span class="s1">original_domain</span><span class="s2">:</span>
+            <span class="s1">reason </span><span class="s2">= </span><span class="s1">get_length_reason</span><span class="s2">(</span><span class="s1">ascii_domain</span><span class="s2">, </span><span class="s1">limit</span><span class="s2">=</span><span class="s1">DOMAIN_MAX_LENGTH</span><span class="s2">)</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The email address is too long after the @-sign </span><span class="s0">{</span><span class="s1">reason</span><span class="s0">}</span><span class="s4">.&quot;</span><span class="s2">)</span>
+        <span class="s0">else</span><span class="s2">:</span>
+            <span class="s1">diff </span><span class="s2">= </span><span class="s1">len</span><span class="s2">(</span><span class="s1">ascii_domain</span><span class="s2">) - </span><span class="s1">DOMAIN_MAX_LENGTH</span>
+            <span class="s1">s </span><span class="s2">= </span><span class="s4">&quot;&quot; </span><span class="s0">if </span><span class="s1">diff </span><span class="s2">== </span><span class="s5">1 </span><span class="s0">else </span><span class="s4">&quot;s&quot;</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The email address is too long after the @-sign (</span><span class="s0">{</span><span class="s1">diff</span><span class="s0">} </span><span class="s4">byte</span><span class="s0">{</span><span class="s1">s</span><span class="s0">} </span><span class="s4">too many after IDNA encoding).&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Also check the label length limit.</span>
+    <span class="s3"># (RFC 1035 2.3.1)</span>
+    <span class="s0">for </span><span class="s1">label </span><span class="s0">in </span><span class="s1">ascii_domain</span><span class="s2">.</span><span class="s1">split</span><span class="s2">(</span><span class="s4">&quot;.&quot;</span><span class="s2">):</span>
+        <span class="s0">if </span><span class="s1">len</span><span class="s2">(</span><span class="s1">label</span><span class="s2">) &gt; </span><span class="s1">DNS_LABEL_LENGTH_LIMIT</span><span class="s2">:</span>
+            <span class="s1">reason </span><span class="s2">= </span><span class="s1">get_length_reason</span><span class="s2">(</span><span class="s1">label</span><span class="s2">, </span><span class="s1">limit</span><span class="s2">=</span><span class="s1">DNS_LABEL_LENGTH_LIMIT</span><span class="s2">)</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;After the @-sign, periods cannot be separated by so many characters </span><span class="s0">{</span><span class="s1">reason</span><span class="s0">}</span><span class="s4">.&quot;</span><span class="s2">)</span>
+
+    <span class="s0">if </span><span class="s1">globally_deliverable</span><span class="s2">:</span>
+        <span class="s3"># All publicly deliverable addresses have domain names with at least</span>
+        <span class="s3"># one period, at least for gTLDs created since 2013 (per the ICANN Board</span>
+        <span class="s3"># New gTLD Program Committee, https://www.icann.org/en/announcements/details/new-gtld-dotless-domain-names-prohibited-30-8-2013-en).</span>
+        <span class="s3"># We'll consider the lack of a period a syntax error</span>
+        <span class="s3"># since that will match people's sense of what an email address looks</span>
+        <span class="s3"># like. We'll skip this in test environments to allow '@test' email</span>
+        <span class="s3"># addresses.</span>
+        <span class="s0">if </span><span class="s4">&quot;.&quot; </span><span class="s0">not in </span><span class="s1">ascii_domain </span><span class="s0">and not </span><span class="s2">(</span><span class="s1">ascii_domain </span><span class="s2">== </span><span class="s4">&quot;test&quot; </span><span class="s0">and </span><span class="s1">test_environment</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign is not valid. It should have a period.&quot;</span><span class="s2">)</span>
+
+        <span class="s3"># We also know that all TLDs currently end with a letter.</span>
+        <span class="s0">if not </span><span class="s1">DOMAIN_NAME_REGEX</span><span class="s2">.</span><span class="s1">search</span><span class="s2">(</span><span class="s1">ascii_domain</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign is not valid. It is not within a valid top-level domain.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># Check special-use and reserved domain names.</span>
+    <span class="s3"># Some might fail DNS-based deliverability checks, but that</span>
+    <span class="s3"># can be turned off, so we should fail them all sooner.</span>
+    <span class="s3"># See the references in __init__.py.</span>
+    <span class="s0">from </span><span class="s2">. </span><span class="s0">import </span><span class="s1">SPECIAL_USE_DOMAIN_NAMES</span>
+    <span class="s0">for </span><span class="s1">d </span><span class="s0">in </span><span class="s1">SPECIAL_USE_DOMAIN_NAMES</span><span class="s2">:</span>
+        <span class="s3"># See the note near the definition of SPECIAL_USE_DOMAIN_NAMES.</span>
+        <span class="s0">if </span><span class="s1">d </span><span class="s2">== </span><span class="s4">&quot;test&quot; </span><span class="s0">and </span><span class="s1">test_environment</span><span class="s2">:</span>
+            <span class="s0">continue</span>
+
+        <span class="s0">if </span><span class="s1">ascii_domain </span><span class="s2">== </span><span class="s1">d </span><span class="s0">or </span><span class="s1">ascii_domain</span><span class="s2">.</span><span class="s1">endswith</span><span class="s2">(</span><span class="s4">&quot;.&quot; </span><span class="s2">+ </span><span class="s1">d</span><span class="s2">):</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign is a special-use or reserved name that cannot be used with email.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># We may have been given an IDNA ASCII domain to begin with. Check</span>
+    <span class="s3"># that the domain actually conforms to IDNA. It could look like IDNA</span>
+    <span class="s3"># but not be actual IDNA. For ASCII-only domains, the conversion out</span>
+    <span class="s3"># of IDNA just gives the same thing back.</span>
+    <span class="s3">#</span>
+    <span class="s3"># This gives us the canonical internationalized form of the domain,</span>
+    <span class="s3"># which we return to the caller as a part of the normalized email</span>
+    <span class="s3"># address.</span>
+    <span class="s0">try</span><span class="s2">:</span>
+        <span class="s1">domain_i18n </span><span class="s2">= </span><span class="s1">idna</span><span class="s2">.</span><span class="s1">decode</span><span class="s2">(</span><span class="s1">ascii_domain</span><span class="s2">.</span><span class="s1">encode</span><span class="s2">(</span><span class="s4">'ascii'</span><span class="s2">))</span>
+    <span class="s0">except </span><span class="s1">idna</span><span class="s2">.</span><span class="s1">IDNAError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The part after the @-sign is not valid IDNA (</span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">).&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+    <span class="s3"># Check that this normalized domain name has not somehow become</span>
+    <span class="s3"># an invalid domain name. All of the checks before this point</span>
+    <span class="s3"># using the idna package probably guarantee that we now have</span>
+    <span class="s3"># a valid international domain name in most respects. But it</span>
+    <span class="s3"># doesn't hurt to re-apply some tests to be sure. See the similar</span>
+    <span class="s3"># tests above.</span>
+
+    <span class="s3"># Check for invalid and unsafe characters. We have no test</span>
+    <span class="s3"># case for this.</span>
+    <span class="s1">bad_chars </span><span class="s2">= {</span>
+        <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">domain_i18n</span>
+        <span class="s0">if not </span><span class="s1">ATEXT_HOSTNAME_INTL</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s2">}</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign contains invalid characters: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+    <span class="s1">check_unsafe_chars</span><span class="s2">(</span><span class="s1">domain_i18n</span><span class="s2">)</span>
+
+    <span class="s3"># Check that it can be encoded back to IDNA ASCII. We have no test</span>
+    <span class="s3"># case for this.</span>
+    <span class="s0">try</span><span class="s2">:</span>
+        <span class="s1">idna</span><span class="s2">.</span><span class="s1">encode</span><span class="s2">(</span><span class="s1">domain_i18n</span><span class="s2">)</span>
+    <span class="s0">except </span><span class="s1">idna</span><span class="s2">.</span><span class="s1">IDNAError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The part after the @-sign became invalid after normalizing to international characters (</span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">).&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+    <span class="s3"># Return the IDNA ASCII-encoded form of the domain, which is how it</span>
+    <span class="s3"># would be transmitted on the wire (except when used with SMTPUTF8</span>
+    <span class="s3"># possibly), as well as the canonical Unicode form of the domain,</span>
+    <span class="s3"># which is better for display purposes. This should also take care</span>
+    <span class="s3"># of RFC 6532 section 3.1's suggestion to apply Unicode NFC</span>
+    <span class="s3"># normalization to addresses.</span>
+    <span class="s0">return </span><span class="s2">{</span>
+        <span class="s4">&quot;ascii_domain&quot;</span><span class="s2">: </span><span class="s1">ascii_domain</span><span class="s2">,</span>
+        <span class="s4">&quot;domain&quot;</span><span class="s2">: </span><span class="s1">domain_i18n</span><span class="s2">,</span>
+    <span class="s2">}</span>
+
+
+<span class="s0">def </span><span class="s1">validate_email_length</span><span class="s2">(</span><span class="s1">addrinfo</span><span class="s2">: </span><span class="s1">ValidatedEmail</span><span class="s2">) </span><span class="s1">-&gt; </span><span class="s0">None</span><span class="s2">:</span>
+    <span class="s3"># There are three forms of the email address whose length must be checked:</span>
+    <span class="s3">#</span>
+    <span class="s3"># 1) The original email address string. Since callers may continue to use</span>
+    <span class="s3">#    this string, even though we recommend using the normalized form, we</span>
+    <span class="s3">#    should not pass validation when the original input is not valid. This</span>
+    <span class="s3">#    form is checked first because it is the original input.</span>
+    <span class="s3"># 2) The normalized email address. We perform Unicode NFC normalization of</span>
+    <span class="s3">#    the local part, we normalize the domain to internationalized characters</span>
+    <span class="s3">#    (if originally IDNA ASCII) which also includes Unicode normalization,</span>
+    <span class="s3">#    and we may remove quotes in quoted local parts. We recommend that</span>
+    <span class="s3">#    callers use this string, so it must be valid.</span>
+    <span class="s3"># 3) The email address with the IDNA ASCII representation of the domain</span>
+    <span class="s3">#    name, since this string may be used with email stacks that don't</span>
+    <span class="s3">#    support UTF-8. Since this is the least likely to be used by callers,</span>
+    <span class="s3">#    it is checked last. Note that ascii_email will only be set if the</span>
+    <span class="s3">#    local part is ASCII, but conceivably the caller may combine a</span>
+    <span class="s3">#    internationalized local part with an ASCII domain, so we check this</span>
+    <span class="s3">#    on that combination also. Since we only return the normalized local</span>
+    <span class="s3">#    part, we use that (and not the unnormalized local part).</span>
+    <span class="s3">#</span>
+    <span class="s3"># In all cases, the length is checked in UTF-8 because the SMTPUTF8</span>
+    <span class="s3"># extension to SMTP validates the length in bytes.</span>
+
+    <span class="s1">addresses_to_check </span><span class="s2">= [</span>
+        <span class="s2">(</span><span class="s1">addrinfo</span><span class="s2">.</span><span class="s1">original</span><span class="s2">, </span><span class="s0">None</span><span class="s2">),</span>
+        <span class="s2">(</span><span class="s1">addrinfo</span><span class="s2">.</span><span class="s1">normalized</span><span class="s2">, </span><span class="s4">&quot;after normalization&quot;</span><span class="s2">),</span>
+        <span class="s2">((</span><span class="s1">addrinfo</span><span class="s2">.</span><span class="s1">ascii_local_part </span><span class="s0">or </span><span class="s1">addrinfo</span><span class="s2">.</span><span class="s1">local_part </span><span class="s0">or </span><span class="s4">&quot;&quot;</span><span class="s2">) + </span><span class="s4">&quot;@&quot; </span><span class="s2">+ </span><span class="s1">addrinfo</span><span class="s2">.</span><span class="s1">ascii_domain</span><span class="s2">, </span><span class="s4">&quot;when the part after the @-sign is converted to IDNA ASCII&quot;</span><span class="s2">),</span>
+    <span class="s2">]</span>
+
+    <span class="s0">for </span><span class="s1">addr</span><span class="s2">, </span><span class="s1">reason </span><span class="s0">in </span><span class="s1">addresses_to_check</span><span class="s2">:</span>
+        <span class="s1">addr_len </span><span class="s2">= </span><span class="s1">len</span><span class="s2">(</span><span class="s1">addr</span><span class="s2">)</span>
+        <span class="s1">addr_utf8_len </span><span class="s2">= </span><span class="s1">len</span><span class="s2">(</span><span class="s1">addr</span><span class="s2">.</span><span class="s1">encode</span><span class="s2">(</span><span class="s4">&quot;utf8&quot;</span><span class="s2">))</span>
+        <span class="s1">diff </span><span class="s2">= </span><span class="s1">addr_utf8_len </span><span class="s2">- </span><span class="s1">EMAIL_MAX_LENGTH</span>
+        <span class="s0">if </span><span class="s1">diff </span><span class="s2">&gt; </span><span class="s5">0</span><span class="s2">:</span>
+            <span class="s0">if </span><span class="s1">reason </span><span class="s0">is None and </span><span class="s1">addr_len </span><span class="s2">== </span><span class="s1">addr_utf8_len</span><span class="s2">:</span>
+                <span class="s3"># If there is no normalization or transcoding,</span>
+                <span class="s3"># we can give a simple count of the number of</span>
+                <span class="s3"># characters over the limit.</span>
+                <span class="s1">reason </span><span class="s2">= </span><span class="s1">get_length_reason</span><span class="s2">(</span><span class="s1">addr</span><span class="s2">, </span><span class="s1">limit</span><span class="s2">=</span><span class="s1">EMAIL_MAX_LENGTH</span><span class="s2">)</span>
+            <span class="s0">elif </span><span class="s1">reason </span><span class="s0">is None</span><span class="s2">:</span>
+                <span class="s3"># If there is no normalization but there is</span>
+                <span class="s3"># some transcoding to UTF-8, we can compute</span>
+                <span class="s3"># the minimum number of characters over the</span>
+                <span class="s3"># limit by dividing the number of bytes over</span>
+                <span class="s3"># the limit by the maximum number of bytes</span>
+                <span class="s3"># per character.</span>
+                <span class="s1">mbpc </span><span class="s2">= </span><span class="s1">max</span><span class="s2">(</span><span class="s1">len</span><span class="s2">(</span><span class="s1">c</span><span class="s2">.</span><span class="s1">encode</span><span class="s2">(</span><span class="s4">&quot;utf8&quot;</span><span class="s2">)) </span><span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">addr</span><span class="s2">)</span>
+                <span class="s1">mchars </span><span class="s2">= </span><span class="s1">max</span><span class="s2">(</span><span class="s5">1</span><span class="s2">, </span><span class="s1">diff </span><span class="s2">// </span><span class="s1">mbpc</span><span class="s2">)</span>
+                <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;s&quot; </span><span class="s0">if </span><span class="s1">diff </span><span class="s2">&gt; </span><span class="s5">1 </span><span class="s0">else </span><span class="s4">&quot;&quot;</span>
+                <span class="s0">if </span><span class="s1">mchars </span><span class="s2">== </span><span class="s1">diff</span><span class="s2">:</span>
+                    <span class="s1">reason </span><span class="s2">= </span><span class="s4">f&quot;(</span><span class="s0">{</span><span class="s1">diff</span><span class="s0">} </span><span class="s4">character</span><span class="s0">{</span><span class="s1">suffix</span><span class="s0">} </span><span class="s4">too many)&quot;</span>
+                <span class="s0">else</span><span class="s2">:</span>
+                    <span class="s1">reason </span><span class="s2">= </span><span class="s4">f&quot;(</span><span class="s0">{</span><span class="s1">mchars</span><span class="s0">}</span><span class="s4">-</span><span class="s0">{</span><span class="s1">diff</span><span class="s0">} </span><span class="s4">character</span><span class="s0">{</span><span class="s1">suffix</span><span class="s0">} </span><span class="s4">too many)&quot;</span>
+            <span class="s0">else</span><span class="s2">:</span>
+                <span class="s3"># Since there is normalization, the number of</span>
+                <span class="s3"># characters in the input that need to change is</span>
+                <span class="s3"># impossible to know.</span>
+                <span class="s1">suffix </span><span class="s2">= </span><span class="s4">&quot;s&quot; </span><span class="s0">if </span><span class="s1">diff </span><span class="s2">&gt; </span><span class="s5">1 </span><span class="s0">else </span><span class="s4">&quot;&quot;</span>
+                <span class="s1">reason </span><span class="s2">+= </span><span class="s4">f&quot; (</span><span class="s0">{</span><span class="s1">diff</span><span class="s0">} </span><span class="s4">byte</span><span class="s0">{</span><span class="s1">suffix</span><span class="s0">} </span><span class="s4">too many)&quot;</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The email address is too long </span><span class="s0">{</span><span class="s1">reason</span><span class="s0">}</span><span class="s4">.&quot;</span><span class="s2">)</span>
+
+
+<span class="s0">class </span><span class="s1">DomainLiteralValidationResult</span><span class="s2">(</span><span class="s1">TypedDict</span><span class="s2">):</span>
+    <span class="s1">domain_address</span><span class="s2">: </span><span class="s1">Union</span><span class="s2">[</span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">IPv4Address</span><span class="s2">, </span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">IPv6Address</span><span class="s2">]</span>
+    <span class="s1">domain</span><span class="s2">: </span><span class="s1">str</span>
+
+
+<span class="s0">def </span><span class="s1">validate_email_domain_literal</span><span class="s2">(</span><span class="s1">domain_literal</span><span class="s2">: </span><span class="s1">str</span><span class="s2">) </span><span class="s1">-&gt; DomainLiteralValidationResult</span><span class="s2">:</span>
+    <span class="s3"># This is obscure domain-literal syntax. Parse it and return</span>
+    <span class="s3"># a compressed/normalized address.</span>
+    <span class="s3"># RFC 5321 4.1.3 and RFC 5322 3.4.1.</span>
+
+    <span class="s1">addr</span><span class="s2">: </span><span class="s1">Union</span><span class="s2">[</span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">IPv4Address</span><span class="s2">, </span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">IPv6Address</span><span class="s2">]</span>
+
+    <span class="s3"># Try to parse the domain literal as an IPv4 address.</span>
+    <span class="s3"># There is no tag for IPv4 addresses, so we can never</span>
+    <span class="s3"># be sure if the user intends an IPv4 address.</span>
+    <span class="s0">if </span><span class="s1">re</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s4">r&quot;^[0-9\.]+$&quot;</span><span class="s2">, </span><span class="s1">domain_literal</span><span class="s2">):</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">addr </span><span class="s2">= </span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">IPv4Address</span><span class="s2">(</span><span class="s1">domain_literal</span><span class="s2">)</span>
+        <span class="s0">except </span><span class="s1">ValueError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The address in brackets after the @-sign is not valid: It is not an IPv4 address (</span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">) or is missing an address literal tag.&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+        <span class="s3"># Return the IPv4Address object and the domain back unchanged.</span>
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;domain_address&quot;</span><span class="s2">: </span><span class="s1">addr</span><span class="s2">,</span>
+            <span class="s4">&quot;domain&quot;</span><span class="s2">: </span><span class="s4">f&quot;[</span><span class="s0">{</span><span class="s1">addr</span><span class="s0">}</span><span class="s4">]&quot;</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s3"># If it begins with &quot;IPv6:&quot; it's an IPv6 address.</span>
+    <span class="s0">if </span><span class="s1">domain_literal</span><span class="s2">.</span><span class="s1">startswith</span><span class="s2">(</span><span class="s4">&quot;IPv6:&quot;</span><span class="s2">):</span>
+        <span class="s0">try</span><span class="s2">:</span>
+            <span class="s1">addr </span><span class="s2">= </span><span class="s1">ipaddress</span><span class="s2">.</span><span class="s1">IPv6Address</span><span class="s2">(</span><span class="s1">domain_literal</span><span class="s2">[</span><span class="s5">5</span><span class="s2">:])</span>
+        <span class="s0">except </span><span class="s1">ValueError </span><span class="s0">as </span><span class="s1">e</span><span class="s2">:</span>
+            <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">f&quot;The IPv6 address in brackets after the @-sign is not valid (</span><span class="s0">{</span><span class="s1">e</span><span class="s0">}</span><span class="s4">).&quot;</span><span class="s2">) </span><span class="s0">from </span><span class="s1">e</span>
+
+        <span class="s3"># Return the IPv6Address object and construct a normalized</span>
+        <span class="s3"># domain literal.</span>
+        <span class="s0">return </span><span class="s2">{</span>
+            <span class="s4">&quot;domain_address&quot;</span><span class="s2">: </span><span class="s1">addr</span><span class="s2">,</span>
+            <span class="s4">&quot;domain&quot;</span><span class="s2">: </span><span class="s4">f&quot;[IPv6:</span><span class="s0">{</span><span class="s1">addr</span><span class="s2">.</span><span class="s1">compressed</span><span class="s0">}</span><span class="s4">]&quot;</span><span class="s2">,</span>
+        <span class="s2">}</span>
+
+    <span class="s3"># Nothing else is valid.</span>
+
+    <span class="s0">if </span><span class="s4">&quot;:&quot; </span><span class="s0">not in </span><span class="s1">domain_literal</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign in brackets is not an IPv4 address and has no address literal tag.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># The tag (the part before the colon) has character restrictions,</span>
+    <span class="s3"># but since it must come from a registry of tags (in which only &quot;IPv6&quot; is defined),</span>
+    <span class="s3"># there's no need to check the syntax of the tag. See RFC 5321 4.1.2.</span>
+
+    <span class="s3"># Check for permitted ASCII characters. This actually doesn't matter</span>
+    <span class="s3"># since there will be an exception after anyway.</span>
+    <span class="s1">bad_chars </span><span class="s2">= {</span>
+        <span class="s1">safe_character_display</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+        <span class="s0">for </span><span class="s1">c </span><span class="s0">in </span><span class="s1">domain_literal</span>
+        <span class="s0">if not </span><span class="s1">DOMAIN_LITERAL_CHARS</span><span class="s2">.</span><span class="s1">match</span><span class="s2">(</span><span class="s1">c</span><span class="s2">)</span>
+    <span class="s2">}</span>
+    <span class="s0">if </span><span class="s1">bad_chars</span><span class="s2">:</span>
+        <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign contains invalid characters in brackets: &quot; </span><span class="s2">+ </span><span class="s4">&quot;, &quot;</span><span class="s2">.</span><span class="s1">join</span><span class="s2">(</span><span class="s1">sorted</span><span class="s2">(</span><span class="s1">bad_chars</span><span class="s2">)) + </span><span class="s4">&quot;.&quot;</span><span class="s2">)</span>
+
+    <span class="s3"># There are no other domain literal tags.</span>
+    <span class="s3"># https://www.iana.org/assignments/address-literal-tags/address-literal-tags.xhtml</span>
+    <span class="s0">raise </span><span class="s1">EmailSyntaxError</span><span class="s2">(</span><span class="s4">&quot;The part after the @-sign contains an invalid address literal tag in brackets.&quot;</span><span class="s2">)</span>
+</pre>
+</body>
+</html>

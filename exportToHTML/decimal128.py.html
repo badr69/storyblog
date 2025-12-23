@@ -1,0 +1,374 @@
+<html>
+<head>
+<title>decimal128.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+decimal128.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2016-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for working with the BSON decimal128 type. 
+ 
+.. versionadded:: 3.4 
+ 
+.. note:: The Decimal128 BSON type requires MongoDB 3.4+. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">decimal</span>
+<span class="s3">import </span><span class="s1">struct</span>
+<span class="s3">import </span><span class="s1">sys</span>
+
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s4">(</span><span class="s1">PY3 </span><span class="s3">as </span><span class="s1">_PY3</span><span class="s4">,</span>
+                            <span class="s1">string_type </span><span class="s3">as </span><span class="s1">_string_type</span><span class="s4">)</span>
+
+
+<span class="s3">if </span><span class="s1">_PY3</span><span class="s4">:</span>
+    <span class="s1">_from_bytes </span><span class="s4">= </span><span class="s1">int</span><span class="s4">.</span><span class="s1">from_bytes  </span><span class="s0"># pylint: disable=no-member, invalid-name</span>
+<span class="s3">else</span><span class="s4">:</span>
+    <span class="s3">import </span><span class="s1">binascii</span>
+    <span class="s3">def </span><span class="s1">_from_bytes</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">dummy</span><span class="s4">, </span><span class="s1">_int</span><span class="s4">=</span><span class="s1">int</span><span class="s4">, </span><span class="s1">_hexlify</span><span class="s4">=</span><span class="s1">binascii</span><span class="s4">.</span><span class="s1">hexlify</span><span class="s4">):</span>
+        <span class="s2">&quot;An implementation of int.from_bytes for python 2.x.&quot;</span>
+        <span class="s3">return </span><span class="s1">_int</span><span class="s4">(</span><span class="s1">_hexlify</span><span class="s4">(</span><span class="s1">value</span><span class="s4">), </span><span class="s5">16</span><span class="s4">)</span>
+
+<span class="s3">if </span><span class="s1">sys</span><span class="s4">.</span><span class="s1">version_info</span><span class="s4">[:</span><span class="s5">2</span><span class="s4">] == (</span><span class="s5">2</span><span class="s4">, </span><span class="s5">6</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">_bit_length</span><span class="s4">(</span><span class="s1">num</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;bit_length for python 2.6&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">num</span><span class="s4">:</span>
+            <span class="s0"># bin() was new in 2.6. Note that this won't work</span>
+            <span class="s0"># for values less than 0, which we never have here.</span>
+            <span class="s3">return </span><span class="s1">len</span><span class="s4">(</span><span class="s1">bin</span><span class="s4">(</span><span class="s1">num</span><span class="s4">)) - </span><span class="s5">2</span>
+        <span class="s0"># bit_length(0) is 0, but len(bin(0)) - 2 is 1</span>
+        <span class="s3">return </span><span class="s5">0</span>
+<span class="s3">else</span><span class="s4">:</span>
+    <span class="s3">def </span><span class="s1">_bit_length</span><span class="s4">(</span><span class="s1">num</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;bit_length for python &gt;= 2.7&quot;&quot;&quot;</span>
+        <span class="s0"># num could be int or long in python 2.7</span>
+        <span class="s3">return </span><span class="s1">num</span><span class="s4">.</span><span class="s1">bit_length</span><span class="s4">()</span>
+
+
+<span class="s1">_PACK_64 </span><span class="s4">= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">Struct</span><span class="s4">(</span><span class="s6">&quot;&lt;Q&quot;</span><span class="s4">).</span><span class="s1">pack</span>
+<span class="s1">_UNPACK_64 </span><span class="s4">= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">Struct</span><span class="s4">(</span><span class="s6">&quot;&lt;Q&quot;</span><span class="s4">).</span><span class="s1">unpack</span>
+
+<span class="s1">_EXPONENT_MASK </span><span class="s4">= </span><span class="s5">3 </span><span class="s4">&lt;&lt; </span><span class="s5">61</span>
+<span class="s1">_EXPONENT_BIAS </span><span class="s4">= </span><span class="s5">6176</span>
+<span class="s1">_EXPONENT_MAX </span><span class="s4">= </span><span class="s5">6144</span>
+<span class="s1">_EXPONENT_MIN </span><span class="s4">= -</span><span class="s5">6143</span>
+<span class="s1">_MAX_DIGITS </span><span class="s4">= </span><span class="s5">34</span>
+
+<span class="s1">_INF </span><span class="s4">= </span><span class="s5">0x7800000000000000</span>
+<span class="s1">_NAN </span><span class="s4">= </span><span class="s5">0x7c00000000000000</span>
+<span class="s1">_SNAN </span><span class="s4">= </span><span class="s5">0x7e00000000000000</span>
+<span class="s1">_SIGN </span><span class="s4">= </span><span class="s5">0x8000000000000000</span>
+
+<span class="s1">_NINF </span><span class="s4">= (</span><span class="s1">_INF </span><span class="s4">+ </span><span class="s1">_SIGN</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+<span class="s1">_PINF </span><span class="s4">= (</span><span class="s1">_INF</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+<span class="s1">_NNAN </span><span class="s4">= (</span><span class="s1">_NAN </span><span class="s4">+ </span><span class="s1">_SIGN</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+<span class="s1">_PNAN </span><span class="s4">= (</span><span class="s1">_NAN</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+<span class="s1">_NSNAN </span><span class="s4">= (</span><span class="s1">_SNAN </span><span class="s4">+ </span><span class="s1">_SIGN</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+<span class="s1">_PSNAN </span><span class="s4">= (</span><span class="s1">_SNAN</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+
+<span class="s1">_CTX_OPTIONS </span><span class="s4">= {</span>
+    <span class="s6">'prec'</span><span class="s4">: </span><span class="s1">_MAX_DIGITS</span><span class="s4">,</span>
+    <span class="s6">'rounding'</span><span class="s4">: </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">ROUND_HALF_EVEN</span><span class="s4">,</span>
+    <span class="s6">'Emin'</span><span class="s4">: </span><span class="s1">_EXPONENT_MIN</span><span class="s4">,</span>
+    <span class="s6">'Emax'</span><span class="s4">: </span><span class="s1">_EXPONENT_MAX</span><span class="s4">,</span>
+    <span class="s6">'capitals'</span><span class="s4">: </span><span class="s5">1</span><span class="s4">,</span>
+    <span class="s6">'flags'</span><span class="s4">: [],</span>
+    <span class="s6">'traps'</span><span class="s4">: [</span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">InvalidOperation</span><span class="s4">,</span>
+              <span class="s1">decimal</span><span class="s4">.</span><span class="s1">Overflow</span><span class="s4">,</span>
+              <span class="s1">decimal</span><span class="s4">.</span><span class="s1">Inexact</span><span class="s4">]</span>
+<span class="s4">}</span>
+
+<span class="s3">try</span><span class="s4">:</span>
+    <span class="s0"># Python &gt;= 3.3, cdecimal</span>
+    <span class="s1">decimal</span><span class="s4">.</span><span class="s1">Context</span><span class="s4">(</span><span class="s1">clamp</span><span class="s4">=</span><span class="s5">1</span><span class="s4">)  </span><span class="s0"># pylint: disable=unexpected-keyword-arg</span>
+    <span class="s1">_CTX_OPTIONS</span><span class="s4">[</span><span class="s6">'clamp'</span><span class="s4">] = </span><span class="s5">1</span>
+<span class="s3">except </span><span class="s1">TypeError</span><span class="s4">:</span>
+    <span class="s0"># Python &lt; 3.3</span>
+    <span class="s1">_CTX_OPTIONS</span><span class="s4">[</span><span class="s6">'_clamp'</span><span class="s4">] = </span><span class="s5">1</span>
+
+<span class="s1">_DEC128_CTX </span><span class="s4">= </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Context</span><span class="s4">(**</span><span class="s1">_CTX_OPTIONS</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">())</span>
+
+
+<span class="s3">def </span><span class="s1">create_decimal128_context</span><span class="s4">():</span>
+    <span class="s2">&quot;&quot;&quot;Returns an instance of :class:`decimal.Context` appropriate 
+    for working with IEEE-754 128-bit decimal floating point values. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">opts </span><span class="s4">= </span><span class="s1">_CTX_OPTIONS</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+    <span class="s1">opts</span><span class="s4">[</span><span class="s6">'traps'</span><span class="s4">] = []</span>
+    <span class="s3">return </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Context</span><span class="s4">(**</span><span class="s1">opts</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_decimal_to_128</span><span class="s4">(</span><span class="s1">value</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Converts a decimal.Decimal to BID (high bits, low bits). 
+ 
+    :Parameters: 
+      - `value`: An instance of decimal.Decimal 
+    &quot;&quot;&quot;</span>
+    <span class="s3">with </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">localcontext</span><span class="s4">(</span><span class="s1">_DEC128_CTX</span><span class="s4">) </span><span class="s3">as </span><span class="s1">ctx</span><span class="s4">:</span>
+        <span class="s1">value </span><span class="s4">= </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">create_decimal</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+
+    <span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">is_infinite</span><span class="s4">():</span>
+        <span class="s3">return </span><span class="s1">_NINF </span><span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">is_signed</span><span class="s4">() </span><span class="s3">else </span><span class="s1">_PINF</span>
+
+    <span class="s1">sign</span><span class="s4">, </span><span class="s1">digits</span><span class="s4">, </span><span class="s1">exponent </span><span class="s4">= </span><span class="s1">value</span><span class="s4">.</span><span class="s1">as_tuple</span><span class="s4">()</span>
+
+    <span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">is_nan</span><span class="s4">():</span>
+        <span class="s3">if </span><span class="s1">digits</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;NaN with debug payload is not supported&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">is_snan</span><span class="s4">():</span>
+            <span class="s3">return </span><span class="s1">_NSNAN </span><span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">is_signed</span><span class="s4">() </span><span class="s3">else </span><span class="s1">_PSNAN</span>
+        <span class="s3">return </span><span class="s1">_NNAN </span><span class="s3">if </span><span class="s1">value</span><span class="s4">.</span><span class="s1">is_signed</span><span class="s4">() </span><span class="s3">else </span><span class="s1">_PNAN</span>
+
+    <span class="s1">significand </span><span class="s4">= </span><span class="s1">int</span><span class="s4">(</span><span class="s6">&quot;&quot;</span><span class="s4">.</span><span class="s1">join</span><span class="s4">([</span><span class="s1">str</span><span class="s4">(</span><span class="s1">digit</span><span class="s4">) </span><span class="s3">for </span><span class="s1">digit </span><span class="s3">in </span><span class="s1">digits</span><span class="s4">]))</span>
+    <span class="s1">bit_length </span><span class="s4">= </span><span class="s1">_bit_length</span><span class="s4">(</span><span class="s1">significand</span><span class="s4">)</span>
+
+    <span class="s1">high </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s1">low </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">range</span><span class="s4">(</span><span class="s1">min</span><span class="s4">(</span><span class="s5">64</span><span class="s4">, </span><span class="s1">bit_length</span><span class="s4">)):</span>
+        <span class="s3">if </span><span class="s1">significand </span><span class="s4">&amp; (</span><span class="s5">1 </span><span class="s4">&lt;&lt; </span><span class="s1">i</span><span class="s4">):</span>
+            <span class="s1">low </span><span class="s4">|= </span><span class="s5">1 </span><span class="s4">&lt;&lt; </span><span class="s1">i</span>
+
+    <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">range</span><span class="s4">(</span><span class="s5">64</span><span class="s4">, </span><span class="s1">bit_length</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">significand </span><span class="s4">&amp; (</span><span class="s5">1 </span><span class="s4">&lt;&lt; </span><span class="s1">i</span><span class="s4">):</span>
+            <span class="s1">high </span><span class="s4">|= </span><span class="s5">1 </span><span class="s4">&lt;&lt; (</span><span class="s1">i </span><span class="s4">- </span><span class="s5">64</span><span class="s4">)</span>
+
+    <span class="s1">biased_exponent </span><span class="s4">= </span><span class="s1">exponent </span><span class="s4">+ </span><span class="s1">_EXPONENT_BIAS</span>
+
+    <span class="s3">if </span><span class="s1">high </span><span class="s4">&gt;&gt; </span><span class="s5">49 </span><span class="s4">== </span><span class="s5">1</span><span class="s4">:</span>
+        <span class="s1">high </span><span class="s4">= </span><span class="s1">high </span><span class="s4">&amp; </span><span class="s5">0x7fffffffffff</span>
+        <span class="s1">high </span><span class="s4">|= </span><span class="s1">_EXPONENT_MASK</span>
+        <span class="s1">high </span><span class="s4">|= (</span><span class="s1">biased_exponent </span><span class="s4">&amp; </span><span class="s5">0x3fff</span><span class="s4">) &lt;&lt; </span><span class="s5">47</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s1">high </span><span class="s4">|= </span><span class="s1">biased_exponent </span><span class="s4">&lt;&lt; </span><span class="s5">49</span>
+
+    <span class="s3">if </span><span class="s1">sign</span><span class="s4">:</span>
+        <span class="s1">high </span><span class="s4">|= </span><span class="s1">_SIGN</span>
+
+    <span class="s3">return </span><span class="s1">high</span><span class="s4">, </span><span class="s1">low</span>
+
+
+<span class="s3">class </span><span class="s1">Decimal128</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;BSON Decimal128 type:: 
+ 
+      &gt;&gt;&gt; Decimal128(Decimal(&quot;0.0005&quot;)) 
+      Decimal128('0.0005') 
+      &gt;&gt;&gt; Decimal128(&quot;0.0005&quot;) 
+      Decimal128('0.0005') 
+      &gt;&gt;&gt; Decimal128((3474527112516337664, 5)) 
+      Decimal128('0.0005') 
+ 
+    :Parameters: 
+      - `value`: An instance of :class:`decimal.Decimal`, string, or tuple of 
+        (high bits, low bits) from Binary Integer Decimal (BID) format. 
+ 
+    .. note:: :class:`~Decimal128` uses an instance of :class:`decimal.Context` 
+      configured for IEEE-754 Decimal128 when validating parameters. 
+      Signals like :class:`decimal.InvalidOperation`, :class:`decimal.Inexact`, 
+      and :class:`decimal.Overflow` are trapped and raised as exceptions:: 
+ 
+        &gt;&gt;&gt; Decimal128(&quot;.13.1&quot;) 
+        Traceback (most recent call last): 
+          File &quot;&lt;stdin&gt;&quot;, line 1, in &lt;module&gt; 
+          ... 
+        decimal.InvalidOperation: [&lt;class 'decimal.ConversionSyntax'&gt;] 
+        &gt;&gt;&gt; 
+        &gt;&gt;&gt; Decimal128(&quot;1E-6177&quot;) 
+        Traceback (most recent call last): 
+          File &quot;&lt;stdin&gt;&quot;, line 1, in &lt;module&gt; 
+          ... 
+        decimal.Inexact: [&lt;class 'decimal.Inexact'&gt;] 
+        &gt;&gt;&gt; 
+        &gt;&gt;&gt; Decimal128(&quot;1E6145&quot;) 
+        Traceback (most recent call last): 
+          File &quot;&lt;stdin&gt;&quot;, line 1, in &lt;module&gt; 
+          ... 
+        decimal.Overflow: [&lt;class 'decimal.Overflow'&gt;, &lt;class 'decimal.Rounded'&gt;] 
+ 
+      To ensure the result of a calculation can always be stored as BSON 
+      Decimal128 use the context returned by 
+      :func:`create_decimal128_context`:: 
+ 
+        &gt;&gt;&gt; import decimal 
+        &gt;&gt;&gt; decimal128_ctx = create_decimal128_context() 
+        &gt;&gt;&gt; with decimal.localcontext(decimal128_ctx) as ctx: 
+        ...     Decimal128(ctx.create_decimal(&quot;.13.3&quot;)) 
+        ... 
+        Decimal128('NaN') 
+        &gt;&gt;&gt; 
+        &gt;&gt;&gt; with decimal.localcontext(decimal128_ctx) as ctx: 
+        ...     Decimal128(ctx.create_decimal(&quot;1E-6177&quot;)) 
+        ... 
+        Decimal128('0E-6176') 
+        &gt;&gt;&gt; 
+        &gt;&gt;&gt; with decimal.localcontext(DECIMAL128_CTX) as ctx: 
+        ...     Decimal128(ctx.create_decimal(&quot;1E6145&quot;)) 
+        ... 
+        Decimal128('Infinity') 
+ 
+      To match the behavior of MongoDB's Decimal128 implementation 
+      str(Decimal(value)) may not match str(Decimal128(value)) for NaN values:: 
+ 
+        &gt;&gt;&gt; Decimal128(Decimal('NaN')) 
+        Decimal128('NaN') 
+        &gt;&gt;&gt; Decimal128(Decimal('-NaN')) 
+        Decimal128('NaN') 
+        &gt;&gt;&gt; Decimal128(Decimal('sNaN')) 
+        Decimal128('NaN') 
+        &gt;&gt;&gt; Decimal128(Decimal('-sNaN')) 
+        Decimal128('NaN') 
+ 
+      However, :meth:`~Decimal128.to_decimal` will return the exact value:: 
+ 
+        &gt;&gt;&gt; Decimal128(Decimal('NaN')).to_decimal() 
+        Decimal('NaN') 
+        &gt;&gt;&gt; Decimal128(Decimal('-NaN')).to_decimal() 
+        Decimal('-NaN') 
+        &gt;&gt;&gt; Decimal128(Decimal('sNaN')).to_decimal() 
+        Decimal('sNaN') 
+        &gt;&gt;&gt; Decimal128(Decimal('-sNaN')).to_decimal() 
+        Decimal('-sNaN') 
+ 
+      Two instances of :class:`Decimal128` compare equal if their Binary 
+      Integer Decimal encodings are equal:: 
+ 
+        &gt;&gt;&gt; Decimal128('NaN') == Decimal128('NaN') 
+        True 
+        &gt;&gt;&gt; Decimal128('NaN').bid == Decimal128('NaN').bid 
+        True 
+ 
+      This differs from :class:`decimal.Decimal` comparisons for NaN:: 
+ 
+        &gt;&gt;&gt; Decimal('NaN') == Decimal('NaN') 
+        False 
+    &quot;&quot;&quot;</span>
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s6">'__high'</span><span class="s4">, </span><span class="s6">'__low'</span><span class="s4">)</span>
+
+    <span class="s1">_type_marker </span><span class="s4">= </span><span class="s5">19</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, (</span><span class="s1">_string_type</span><span class="s4">, </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Decimal</span><span class="s4">)):</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__high</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__low </span><span class="s4">= </span><span class="s1">_decimal_to_128</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s3">elif </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, (</span><span class="s1">list</span><span class="s4">, </span><span class="s1">tuple</span><span class="s4">)):</span>
+            <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">value</span><span class="s4">) != </span><span class="s5">2</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">'Invalid size for creation of Decimal128 '</span>
+                                 <span class="s6">'from list or tuple. Must have exactly 2 '</span>
+                                 <span class="s6">'elements.'</span><span class="s4">)</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">__high</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__low </span><span class="s4">= </span><span class="s1">value</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;Cannot convert %r to Decimal128&quot; </span><span class="s4">% (</span><span class="s1">value</span><span class="s4">,))</span>
+
+    <span class="s3">def </span><span class="s1">to_decimal</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Returns an instance of :class:`decimal.Decimal` for this 
+        :class:`Decimal128`. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">high </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__high</span>
+        <span class="s1">low </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__low</span>
+        <span class="s1">sign </span><span class="s4">= </span><span class="s5">1 </span><span class="s3">if </span><span class="s4">(</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">_SIGN</span><span class="s4">) </span><span class="s3">else </span><span class="s5">0</span>
+
+        <span class="s3">if </span><span class="s4">(</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">_SNAN</span><span class="s4">) == </span><span class="s1">_SNAN</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Decimal</span><span class="s4">((</span><span class="s1">sign</span><span class="s4">, (), </span><span class="s6">'N'</span><span class="s4">))</span>
+        <span class="s3">elif </span><span class="s4">(</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">_NAN</span><span class="s4">) == </span><span class="s1">_NAN</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Decimal</span><span class="s4">((</span><span class="s1">sign</span><span class="s4">, (), </span><span class="s6">'n'</span><span class="s4">))</span>
+        <span class="s3">elif </span><span class="s4">(</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">_INF</span><span class="s4">) == </span><span class="s1">_INF</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Decimal</span><span class="s4">((</span><span class="s1">sign</span><span class="s4">, (), </span><span class="s6">'F'</span><span class="s4">))</span>
+
+        <span class="s3">if </span><span class="s4">(</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">_EXPONENT_MASK</span><span class="s4">) == </span><span class="s1">_EXPONENT_MASK</span><span class="s4">:</span>
+            <span class="s1">exponent </span><span class="s4">= ((</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s5">0x1fffe00000000000</span><span class="s4">) &gt;&gt; </span><span class="s5">47</span><span class="s4">) - </span><span class="s1">_EXPONENT_BIAS</span>
+            <span class="s3">return </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">Decimal</span><span class="s4">((</span><span class="s1">sign</span><span class="s4">, (</span><span class="s5">0</span><span class="s4">,), </span><span class="s1">exponent</span><span class="s4">))</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">exponent </span><span class="s4">= ((</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s5">0x7fff800000000000</span><span class="s4">) &gt;&gt; </span><span class="s5">49</span><span class="s4">) - </span><span class="s1">_EXPONENT_BIAS</span>
+
+        <span class="s1">arr </span><span class="s4">= </span><span class="s1">bytearray</span><span class="s4">(</span><span class="s5">15</span><span class="s4">)</span>
+        <span class="s1">mask </span><span class="s4">= </span><span class="s5">0x00000000000000ff</span>
+        <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">range</span><span class="s4">(</span><span class="s5">14</span><span class="s4">, </span><span class="s5">6</span><span class="s4">, -</span><span class="s5">1</span><span class="s4">):</span>
+            <span class="s1">arr</span><span class="s4">[</span><span class="s1">i</span><span class="s4">] = (</span><span class="s1">low </span><span class="s4">&amp; </span><span class="s1">mask</span><span class="s4">) &gt;&gt; ((</span><span class="s5">14 </span><span class="s4">- </span><span class="s1">i</span><span class="s4">) &lt;&lt; </span><span class="s5">3</span><span class="s4">)</span>
+            <span class="s1">mask </span><span class="s4">= </span><span class="s1">mask </span><span class="s4">&lt;&lt; </span><span class="s5">8</span>
+
+        <span class="s1">mask </span><span class="s4">= </span><span class="s5">0x00000000000000ff</span>
+        <span class="s3">for </span><span class="s1">i </span><span class="s3">in </span><span class="s1">range</span><span class="s4">(</span><span class="s5">6</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, -</span><span class="s5">1</span><span class="s4">):</span>
+            <span class="s1">arr</span><span class="s4">[</span><span class="s1">i</span><span class="s4">] = (</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">mask</span><span class="s4">) &gt;&gt; ((</span><span class="s5">6 </span><span class="s4">- </span><span class="s1">i</span><span class="s4">) &lt;&lt; </span><span class="s5">3</span><span class="s4">)</span>
+            <span class="s1">mask </span><span class="s4">= </span><span class="s1">mask </span><span class="s4">&lt;&lt; </span><span class="s5">8</span>
+
+        <span class="s1">mask </span><span class="s4">= </span><span class="s5">0x0001000000000000</span>
+        <span class="s1">arr</span><span class="s4">[</span><span class="s5">0</span><span class="s4">] = (</span><span class="s1">high </span><span class="s4">&amp; </span><span class="s1">mask</span><span class="s4">) &gt;&gt; </span><span class="s5">48</span>
+
+        <span class="s0"># Have to convert bytearray to bytes for python 2.6.</span>
+        <span class="s0"># cdecimal only accepts a tuple for digits.</span>
+        <span class="s1">digits </span><span class="s4">= </span><span class="s1">tuple</span><span class="s4">(</span>
+            <span class="s1">int</span><span class="s4">(</span><span class="s1">digit</span><span class="s4">) </span><span class="s3">for </span><span class="s1">digit </span><span class="s3">in </span><span class="s1">str</span><span class="s4">(</span><span class="s1">_from_bytes</span><span class="s4">(</span><span class="s1">bytes</span><span class="s4">(</span><span class="s1">arr</span><span class="s4">), </span><span class="s6">'big'</span><span class="s4">)))</span>
+
+        <span class="s3">with </span><span class="s1">decimal</span><span class="s4">.</span><span class="s1">localcontext</span><span class="s4">(</span><span class="s1">_DEC128_CTX</span><span class="s4">) </span><span class="s3">as </span><span class="s1">ctx</span><span class="s4">:</span>
+            <span class="s3">return </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">create_decimal</span><span class="s4">((</span><span class="s1">sign</span><span class="s4">, </span><span class="s1">digits</span><span class="s4">, </span><span class="s1">exponent</span><span class="s4">))</span>
+
+    <span class="s4">@</span><span class="s1">classmethod</span>
+    <span class="s3">def </span><span class="s1">from_bid</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Create an instance of :class:`Decimal128` from Binary Integer 
+        Decimal string. 
+ 
+        :Parameters: 
+          - `value`: 16 byte string (128-bit IEEE 754-2008 decimal floating 
+            point in Binary Integer Decimal (BID) format). 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if not </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">value</span><span class="s4">, </span><span class="s1">bytes</span><span class="s4">):</span>
+            <span class="s3">raise </span><span class="s1">TypeError</span><span class="s4">(</span><span class="s6">&quot;value must be an instance of bytes&quot;</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">len</span><span class="s4">(</span><span class="s1">value</span><span class="s4">) != </span><span class="s5">16</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ValueError</span><span class="s4">(</span><span class="s6">&quot;value must be exactly 16 bytes&quot;</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">cls</span><span class="s4">((</span><span class="s1">_UNPACK_64</span><span class="s4">(</span><span class="s1">value</span><span class="s4">[</span><span class="s5">8</span><span class="s4">:])[</span><span class="s5">0</span><span class="s4">], </span><span class="s1">_UNPACK_64</span><span class="s4">(</span><span class="s1">value</span><span class="s4">[:</span><span class="s5">8</span><span class="s4">])[</span><span class="s5">0</span><span class="s4">]))</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">bid</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The Binary Integer Decimal (BID) encoding of this instance.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">_PACK_64</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__low</span><span class="s4">) + </span><span class="s1">_PACK_64</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__high</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__str__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s1">dec </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">to_decimal</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">dec</span><span class="s4">.</span><span class="s1">is_nan</span><span class="s4">():</span>
+            <span class="s0"># Required by the drivers spec to match MongoDB behavior.</span>
+            <span class="s3">return </span><span class="s6">&quot;NaN&quot;</span>
+        <span class="s3">return </span><span class="s1">str</span><span class="s4">(</span><span class="s1">dec</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__repr__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s6">&quot;Decimal128('%s')&quot; </span><span class="s4">% (</span><span class="s1">str</span><span class="s4">(</span><span class="s1">self</span><span class="s4">),)</span>
+
+    <span class="s3">def </span><span class="s1">__setstate__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">value</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__high</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__low </span><span class="s4">= </span><span class="s1">value</span>
+
+    <span class="s3">def </span><span class="s1">__getstate__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__high</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__low</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">Decimal128</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">bid </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">bid</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+</pre>
+</body>
+</html>

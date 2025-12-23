@@ -1,0 +1,1039 @@
+<html>
+<head>
+<title>message.py</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #7a7e85;}
+.s1 { color: #bcbec4;}
+.s2 { color: #5f826b; font-style: italic;}
+.s3 { color: #cf8e6d;}
+.s4 { color: #bcbec4;}
+.s5 { color: #2aacb8;}
+.s6 { color: #a5c261;}
+.s7 { color: #6aab73;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+message.py</font>
+</center></td></tr></table>
+<pre><span class="s0"># Copyright 2009-present MongoDB, Inc.</span>
+<span class="s0">#</span>
+<span class="s0"># Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);</span>
+<span class="s0"># you may not use this file except in compliance with the License.</span>
+<span class="s0"># You may obtain a copy of the License at</span>
+<span class="s0">#</span>
+<span class="s0"># http://www.apache.org/licenses/LICENSE-2.0</span>
+<span class="s0">#</span>
+<span class="s0"># Unless required by applicable law or agreed to in writing, software</span>
+<span class="s0"># distributed under the License is distributed on an &quot;AS IS&quot; BASIS,</span>
+<span class="s0"># WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</span>
+<span class="s0"># See the License for the specific language governing permissions and</span>
+<span class="s0"># limitations under the License.</span>
+
+<span class="s2">&quot;&quot;&quot;Tools for creating `messages 
+&lt;http://www.mongodb.org/display/DOCS/Mongo+Wire+Protocol&gt;`_ to be sent to 
+MongoDB. 
+ 
+.. note:: This module is for internal use and is generally not needed by 
+   application developers. 
+&quot;&quot;&quot;</span>
+
+<span class="s3">import </span><span class="s1">datetime</span>
+<span class="s3">import </span><span class="s1">random</span>
+<span class="s3">import </span><span class="s1">struct</span>
+
+<span class="s3">import </span><span class="s1">bson</span>
+<span class="s3">from </span><span class="s1">bson </span><span class="s3">import </span><span class="s1">CodecOptions</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s3">import </span><span class="s1">DEFAULT_CODEC_OPTIONS</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">py3compat </span><span class="s3">import </span><span class="s1">b</span><span class="s4">, </span><span class="s1">StringIO</span>
+<span class="s3">from </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">son </span><span class="s3">import </span><span class="s1">SON</span>
+
+<span class="s3">try</span><span class="s4">:</span>
+    <span class="s3">from </span><span class="s1">pymongo </span><span class="s3">import </span><span class="s1">_cmessage</span>
+    <span class="s1">_use_c </span><span class="s4">= </span><span class="s3">True</span>
+<span class="s3">except </span><span class="s1">ImportError</span><span class="s4">:</span>
+    <span class="s1">_use_c </span><span class="s4">= </span><span class="s3">False</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">errors </span><span class="s3">import </span><span class="s4">(</span><span class="s1">ConfigurationError</span><span class="s4">,</span>
+                            <span class="s1">CursorNotFound</span><span class="s4">,</span>
+                            <span class="s1">DocumentTooLarge</span><span class="s4">,</span>
+                            <span class="s1">ExecutionTimeout</span><span class="s4">,</span>
+                            <span class="s1">InvalidOperation</span><span class="s4">,</span>
+                            <span class="s1">NotMasterError</span><span class="s4">,</span>
+                            <span class="s1">OperationFailure</span><span class="s4">,</span>
+                            <span class="s1">ProtocolError</span><span class="s4">)</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_concern </span><span class="s3">import </span><span class="s1">DEFAULT_READ_CONCERN</span>
+<span class="s3">from </span><span class="s1">pymongo</span><span class="s4">.</span><span class="s1">read_preferences </span><span class="s3">import </span><span class="s1">ReadPreference</span>
+
+
+<span class="s1">MAX_INT32 </span><span class="s4">= </span><span class="s5">2147483647</span>
+<span class="s1">MIN_INT32 </span><span class="s4">= -</span><span class="s5">2147483648</span>
+
+<span class="s0"># Overhead allowed for encoded command documents.</span>
+<span class="s1">_COMMAND_OVERHEAD </span><span class="s4">= </span><span class="s5">16382</span>
+
+<span class="s1">_INSERT </span><span class="s4">= </span><span class="s5">0</span>
+<span class="s1">_UPDATE </span><span class="s4">= </span><span class="s5">1</span>
+<span class="s1">_DELETE </span><span class="s4">= </span><span class="s5">2</span>
+
+<span class="s1">_EMPTY   </span><span class="s4">= </span><span class="s6">b''</span>
+<span class="s1">_BSONOBJ </span><span class="s4">= </span><span class="s6">b'</span><span class="s3">\x03</span><span class="s6">'</span>
+<span class="s1">_ZERO_8  </span><span class="s4">= </span><span class="s6">b'</span><span class="s3">\x00</span><span class="s6">'</span>
+<span class="s1">_ZERO_16 </span><span class="s4">= </span><span class="s6">b'</span><span class="s3">\x00\x00</span><span class="s6">'</span>
+<span class="s1">_ZERO_32 </span><span class="s4">= </span><span class="s6">b'</span><span class="s3">\x00\x00\x00\x00</span><span class="s6">'</span>
+<span class="s1">_ZERO_64 </span><span class="s4">= </span><span class="s6">b'</span><span class="s3">\x00\x00\x00\x00\x00\x00\x00\x00</span><span class="s6">'</span>
+<span class="s1">_SKIPLIM </span><span class="s4">= </span><span class="s6">b'</span><span class="s3">\x00\x00\x00\x00\xff\xff\xff\xff</span><span class="s6">'</span>
+<span class="s1">_OP_MAP </span><span class="s4">= {</span>
+    <span class="s1">_INSERT</span><span class="s4">: </span><span class="s6">b'</span><span class="s3">\x04</span><span class="s6">documents</span><span class="s3">\x00\x00\x00\x00\x00</span><span class="s6">'</span><span class="s4">,</span>
+    <span class="s1">_UPDATE</span><span class="s4">: </span><span class="s6">b'</span><span class="s3">\x04</span><span class="s6">updates</span><span class="s3">\x00\x00\x00\x00\x00</span><span class="s6">'</span><span class="s4">,</span>
+    <span class="s1">_DELETE</span><span class="s4">: </span><span class="s6">b'</span><span class="s3">\x04</span><span class="s6">deletes</span><span class="s3">\x00\x00\x00\x00\x00</span><span class="s6">'</span><span class="s4">,</span>
+<span class="s4">}</span>
+
+<span class="s1">_UJOIN </span><span class="s4">= </span><span class="s7">u&quot;%s.%s&quot;</span>
+
+<span class="s1">_UNICODE_REPLACE_CODEC_OPTIONS </span><span class="s4">= </span><span class="s1">CodecOptions</span><span class="s4">(</span>
+    <span class="s1">unicode_decode_error_handler</span><span class="s4">=</span><span class="s7">'replace'</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_randint</span><span class="s4">():</span>
+    <span class="s2">&quot;&quot;&quot;Generate a pseudo random 32 bit integer.&quot;&quot;&quot;</span>
+    <span class="s3">return </span><span class="s1">random</span><span class="s4">.</span><span class="s1">randint</span><span class="s4">(</span><span class="s1">MIN_INT32</span><span class="s4">, </span><span class="s1">MAX_INT32</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_maybe_add_read_preference</span><span class="s4">(</span><span class="s1">spec</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Add $readPreference to spec when appropriate.&quot;&quot;&quot;</span>
+    <span class="s1">mode </span><span class="s4">= </span><span class="s1">read_preference</span><span class="s4">.</span><span class="s1">mode</span>
+    <span class="s1">tag_sets </span><span class="s4">= </span><span class="s1">read_preference</span><span class="s4">.</span><span class="s1">tag_sets</span>
+    <span class="s1">max_staleness </span><span class="s4">= </span><span class="s1">read_preference</span><span class="s4">.</span><span class="s1">max_staleness</span>
+    <span class="s0"># Only add $readPreference if it's something other than primary to avoid</span>
+    <span class="s0"># problems with mongos versions that don't support read preferences. Also,</span>
+    <span class="s0"># for maximum backwards compatibility, don't add $readPreference for</span>
+    <span class="s0"># secondaryPreferred unless tags or maxStalenessSeconds are in use (setting</span>
+    <span class="s0"># the slaveOkay bit has the same effect).</span>
+    <span class="s3">if </span><span class="s1">mode </span><span class="s3">and </span><span class="s4">(</span>
+        <span class="s1">mode </span><span class="s4">!= </span><span class="s1">ReadPreference</span><span class="s4">.</span><span class="s1">SECONDARY_PREFERRED</span><span class="s4">.</span><span class="s1">mode</span>
+        <span class="s3">or </span><span class="s1">tag_sets </span><span class="s4">!= [{}]</span>
+        <span class="s3">or </span><span class="s1">max_staleness </span><span class="s4">!= -</span><span class="s5">1</span><span class="s4">):</span>
+
+        <span class="s3">if </span><span class="s7">&quot;$query&quot; </span><span class="s3">not in </span><span class="s1">spec</span><span class="s4">:</span>
+            <span class="s1">spec </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">&quot;$query&quot;</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">)])</span>
+        <span class="s1">spec</span><span class="s4">[</span><span class="s7">&quot;$readPreference&quot;</span><span class="s4">] = </span><span class="s1">read_preference</span><span class="s4">.</span><span class="s1">document</span>
+    <span class="s3">return </span><span class="s1">spec</span>
+
+
+<span class="s3">def </span><span class="s1">_convert_exception</span><span class="s4">(</span><span class="s1">exception</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Convert an Exception into a failure document for publishing.&quot;&quot;&quot;</span>
+    <span class="s3">return </span><span class="s4">{</span><span class="s7">'errmsg'</span><span class="s4">: </span><span class="s1">str</span><span class="s4">(</span><span class="s1">exception</span><span class="s4">),</span>
+            <span class="s7">'errtype'</span><span class="s4">: </span><span class="s1">exception</span><span class="s4">.</span><span class="s1">__class__</span><span class="s4">.</span><span class="s1">__name__</span><span class="s4">}</span>
+
+
+<span class="s3">def </span><span class="s1">_convert_write_result</span><span class="s4">(</span><span class="s1">operation</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">result</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Convert a legacy write result to write commmand format.&quot;&quot;&quot;</span>
+
+    <span class="s0"># Based on _merge_legacy from bulk.py</span>
+    <span class="s1">affected </span><span class="s4">= </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;n&quot;</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+    <span class="s1">res </span><span class="s4">= {</span><span class="s7">&quot;ok&quot;</span><span class="s4">: </span><span class="s5">1</span><span class="s4">, </span><span class="s7">&quot;n&quot;</span><span class="s4">: </span><span class="s1">affected</span><span class="s4">}</span>
+    <span class="s1">errmsg </span><span class="s4">= </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;errmsg&quot;</span><span class="s4">, </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;err&quot;</span><span class="s4">, </span><span class="s7">&quot;&quot;</span><span class="s4">))</span>
+    <span class="s3">if </span><span class="s1">errmsg</span><span class="s4">:</span>
+        <span class="s0"># The write was successful on at least the primary so don't return.</span>
+        <span class="s3">if </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;wtimeout&quot;</span><span class="s4">):</span>
+            <span class="s1">res</span><span class="s4">[</span><span class="s7">&quot;writeConcernError&quot;</span><span class="s4">] = {</span><span class="s7">&quot;errmsg&quot;</span><span class="s4">: </span><span class="s1">errmsg</span><span class="s4">,</span>
+                                        <span class="s7">&quot;code&quot;</span><span class="s4">: </span><span class="s5">64</span><span class="s4">,</span>
+                                        <span class="s7">&quot;errInfo&quot;</span><span class="s4">: {</span><span class="s7">&quot;wtimeout&quot;</span><span class="s4">: </span><span class="s3">True</span><span class="s4">}}</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># The write failed.</span>
+            <span class="s1">error </span><span class="s4">= {</span><span class="s7">&quot;index&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">,</span>
+                     <span class="s7">&quot;code&quot;</span><span class="s4">: </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;code&quot;</span><span class="s4">, </span><span class="s5">8</span><span class="s4">),</span>
+                     <span class="s7">&quot;errmsg&quot;</span><span class="s4">: </span><span class="s1">errmsg</span><span class="s4">}</span>
+            <span class="s3">if </span><span class="s7">&quot;errInfo&quot; </span><span class="s3">in </span><span class="s1">result</span><span class="s4">:</span>
+                <span class="s1">error</span><span class="s4">[</span><span class="s7">&quot;errInfo&quot;</span><span class="s4">] = </span><span class="s1">result</span><span class="s4">[</span><span class="s7">&quot;errInfo&quot;</span><span class="s4">]</span>
+            <span class="s1">res</span><span class="s4">[</span><span class="s7">&quot;writeErrors&quot;</span><span class="s4">] = [</span><span class="s1">error</span><span class="s4">]</span>
+            <span class="s3">return </span><span class="s1">res</span>
+    <span class="s3">if </span><span class="s1">operation </span><span class="s4">== </span><span class="s7">&quot;insert&quot;</span><span class="s4">:</span>
+        <span class="s0"># GLE result for insert is always 0 in most MongoDB versions.</span>
+        <span class="s1">res</span><span class="s4">[</span><span class="s7">&quot;n&quot;</span><span class="s4">] = </span><span class="s1">len</span><span class="s4">(</span><span class="s1">command</span><span class="s4">[</span><span class="s7">'documents'</span><span class="s4">])</span>
+    <span class="s3">elif </span><span class="s1">operation </span><span class="s4">== </span><span class="s7">&quot;update&quot;</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s7">&quot;upserted&quot; </span><span class="s3">in </span><span class="s1">result</span><span class="s4">:</span>
+            <span class="s1">res</span><span class="s4">[</span><span class="s7">&quot;upserted&quot;</span><span class="s4">] = [{</span><span class="s7">&quot;index&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">, </span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">result</span><span class="s4">[</span><span class="s7">&quot;upserted&quot;</span><span class="s4">]}]</span>
+        <span class="s0"># Versions of MongoDB before 2.6 don't return the _id for an</span>
+        <span class="s0"># upsert if _id is not an ObjectId.</span>
+        <span class="s3">elif </span><span class="s1">result</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;updatedExisting&quot;</span><span class="s4">) </span><span class="s3">is False and </span><span class="s1">affected </span><span class="s4">== </span><span class="s5">1</span><span class="s4">:</span>
+            <span class="s0"># If _id is in both the update document *and* the query spec</span>
+            <span class="s0"># the update document _id takes precedence.</span>
+            <span class="s1">update </span><span class="s4">= </span><span class="s1">command</span><span class="s4">[</span><span class="s7">'updates'</span><span class="s4">][</span><span class="s5">0</span><span class="s4">]</span>
+            <span class="s1">_id </span><span class="s4">= </span><span class="s1">update</span><span class="s4">[</span><span class="s7">&quot;u&quot;</span><span class="s4">].</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;_id&quot;</span><span class="s4">, </span><span class="s1">update</span><span class="s4">[</span><span class="s7">&quot;q&quot;</span><span class="s4">].</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;_id&quot;</span><span class="s4">))</span>
+            <span class="s1">res</span><span class="s4">[</span><span class="s7">&quot;upserted&quot;</span><span class="s4">] = [{</span><span class="s7">&quot;index&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">, </span><span class="s7">&quot;_id&quot;</span><span class="s4">: </span><span class="s1">_id</span><span class="s4">}]</span>
+    <span class="s3">return </span><span class="s1">res</span>
+
+
+<span class="s1">_OPTIONS </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([</span>
+    <span class="s4">(</span><span class="s7">'tailable'</span><span class="s4">, </span><span class="s5">2</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'oplogReplay'</span><span class="s4">, </span><span class="s5">8</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'noCursorTimeout'</span><span class="s4">, </span><span class="s5">16</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'awaitData'</span><span class="s4">, </span><span class="s5">32</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'allowPartialResults'</span><span class="s4">, </span><span class="s5">128</span><span class="s4">)])</span>
+
+
+<span class="s1">_MODIFIERS </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([</span>
+    <span class="s4">(</span><span class="s7">'$query'</span><span class="s4">, </span><span class="s7">'filter'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$orderby'</span><span class="s4">, </span><span class="s7">'sort'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$hint'</span><span class="s4">, </span><span class="s7">'hint'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$comment'</span><span class="s4">, </span><span class="s7">'comment'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$maxScan'</span><span class="s4">, </span><span class="s7">'maxScan'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$maxTimeMS'</span><span class="s4">, </span><span class="s7">'maxTimeMS'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$max'</span><span class="s4">, </span><span class="s7">'max'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$min'</span><span class="s4">, </span><span class="s7">'min'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$returnKey'</span><span class="s4">, </span><span class="s7">'returnKey'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$showRecordId'</span><span class="s4">, </span><span class="s7">'showRecordId'</span><span class="s4">),</span>
+    <span class="s4">(</span><span class="s7">'$showDiskLoc'</span><span class="s4">, </span><span class="s7">'showRecordId'</span><span class="s4">),  </span><span class="s0"># &lt;= MongoDb 3.0</span>
+    <span class="s4">(</span><span class="s7">'$snapshot'</span><span class="s4">, </span><span class="s7">'snapshot'</span><span class="s4">)])</span>
+
+
+<span class="s3">def </span><span class="s1">_gen_find_command</span><span class="s4">(</span><span class="s1">coll</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s1">projection</span><span class="s4">, </span><span class="s1">skip</span><span class="s4">, </span><span class="s1">limit</span><span class="s4">, </span><span class="s1">batch_size</span><span class="s4">, </span><span class="s1">options</span><span class="s4">,</span>
+                      <span class="s1">read_concern</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Generate a find command document.&quot;&quot;&quot;</span>
+    <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">'find'</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">)])</span>
+    <span class="s3">if </span><span class="s7">'$query' </span><span class="s3">in </span><span class="s1">spec</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">.</span><span class="s1">update</span><span class="s4">([(</span><span class="s1">_MODIFIERS</span><span class="s4">[</span><span class="s1">key</span><span class="s4">], </span><span class="s1">val</span><span class="s4">) </span><span class="s3">if </span><span class="s1">key </span><span class="s3">in </span><span class="s1">_MODIFIERS </span><span class="s3">else </span><span class="s4">(</span><span class="s1">key</span><span class="s4">, </span><span class="s1">val</span><span class="s4">)</span>
+                    <span class="s3">for </span><span class="s1">key</span><span class="s4">, </span><span class="s1">val </span><span class="s3">in </span><span class="s1">spec</span><span class="s4">.</span><span class="s1">items</span><span class="s4">()])</span>
+        <span class="s3">if </span><span class="s7">'$explain' </span><span class="s3">in </span><span class="s1">cmd</span><span class="s4">:</span>
+            <span class="s1">cmd</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s7">'$explain'</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s7">'$readPreference' </span><span class="s3">in </span><span class="s1">cmd</span><span class="s4">:</span>
+            <span class="s1">cmd</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s7">'$readPreference'</span><span class="s4">)</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'filter'</span><span class="s4">] = </span><span class="s1">spec</span>
+
+    <span class="s3">if </span><span class="s1">projection</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'projection'</span><span class="s4">] = </span><span class="s1">projection</span>
+    <span class="s3">if </span><span class="s1">skip</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'skip'</span><span class="s4">] = </span><span class="s1">skip</span>
+    <span class="s3">if </span><span class="s1">limit</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'limit'</span><span class="s4">] = </span><span class="s1">abs</span><span class="s4">(</span><span class="s1">limit</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">limit </span><span class="s4">&lt; </span><span class="s5">0</span><span class="s4">:</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'singleBatch'</span><span class="s4">] = </span><span class="s3">True</span>
+    <span class="s3">if </span><span class="s1">batch_size</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'batchSize'</span><span class="s4">] = </span><span class="s1">batch_size</span>
+    <span class="s3">if </span><span class="s1">read_concern</span><span class="s4">.</span><span class="s1">level</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'readConcern'</span><span class="s4">] = </span><span class="s1">read_concern</span><span class="s4">.</span><span class="s1">document</span>
+    <span class="s3">if </span><span class="s1">collation</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'collation'</span><span class="s4">] = </span><span class="s1">collation</span>
+    <span class="s3">if </span><span class="s1">options</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">.</span><span class="s1">update</span><span class="s4">([(</span><span class="s1">opt</span><span class="s4">, </span><span class="s3">True</span><span class="s4">)</span>
+                    <span class="s3">for </span><span class="s1">opt</span><span class="s4">, </span><span class="s1">val </span><span class="s3">in </span><span class="s1">_OPTIONS</span><span class="s4">.</span><span class="s1">items</span><span class="s4">()</span>
+                    <span class="s3">if </span><span class="s1">options </span><span class="s4">&amp; </span><span class="s1">val</span><span class="s4">])</span>
+    <span class="s3">return </span><span class="s1">cmd</span>
+
+
+<span class="s3">def </span><span class="s1">_gen_get_more_command</span><span class="s4">(</span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">, </span><span class="s1">batch_size</span><span class="s4">, </span><span class="s1">max_await_time_ms</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Generate a getMore command document.&quot;&quot;&quot;</span>
+    <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">'getMore'</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">),</span>
+               <span class="s4">(</span><span class="s7">'collection'</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">)])</span>
+    <span class="s3">if </span><span class="s1">batch_size</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'batchSize'</span><span class="s4">] = </span><span class="s1">batch_size</span>
+    <span class="s3">if </span><span class="s1">max_await_time_ms </span><span class="s3">is not None</span><span class="s4">:</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'maxTimeMS'</span><span class="s4">] = </span><span class="s1">max_await_time_ms</span>
+    <span class="s3">return </span><span class="s1">cmd</span>
+
+
+<span class="s3">class </span><span class="s1">_Query</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A query operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s7">'flags'</span><span class="s4">, </span><span class="s7">'db'</span><span class="s4">, </span><span class="s7">'coll'</span><span class="s4">, </span><span class="s7">'ntoskip'</span><span class="s4">, </span><span class="s7">'spec'</span><span class="s4">,</span>
+                 <span class="s7">'fields'</span><span class="s4">, </span><span class="s7">'codec_options'</span><span class="s4">, </span><span class="s7">'read_preference'</span><span class="s4">, </span><span class="s7">'limit'</span><span class="s4">,</span>
+                 <span class="s7">'batch_size'</span><span class="s4">, </span><span class="s7">'name'</span><span class="s4">, </span><span class="s7">'read_concern'</span><span class="s4">, </span><span class="s7">'collation'</span><span class="s4">,</span>
+                 <span class="s7">'session'</span><span class="s4">, </span><span class="s7">'client'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">, </span><span class="s1">db</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">, </span><span class="s1">ntoskip</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s1">fields</span><span class="s4">,</span>
+                 <span class="s1">codec_options</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">, </span><span class="s1">limit</span><span class="s4">,</span>
+                 <span class="s1">batch_size</span><span class="s4">, </span><span class="s1">read_concern</span><span class="s4">, </span><span class="s1">collation</span><span class="s4">, </span><span class="s1">session</span><span class="s4">, </span><span class="s1">client</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">= </span><span class="s1">flags</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">db </span><span class="s4">= </span><span class="s1">db</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">coll </span><span class="s4">= </span><span class="s1">coll</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ntoskip </span><span class="s4">= </span><span class="s1">ntoskip</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">spec </span><span class="s4">= </span><span class="s1">spec</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">fields </span><span class="s4">= </span><span class="s1">fields</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s4">= </span><span class="s1">codec_options</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">read_preference </span><span class="s4">= </span><span class="s1">read_preference</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">read_concern </span><span class="s4">= </span><span class="s1">read_concern</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">limit </span><span class="s4">= </span><span class="s1">limit</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">batch_size </span><span class="s4">= </span><span class="s1">batch_size</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">collation </span><span class="s4">= </span><span class="s1">collation</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">session </span><span class="s4">= </span><span class="s1">session</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">client </span><span class="s4">= </span><span class="s1">client</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">name </span><span class="s4">= </span><span class="s7">'find'</span>
+
+    <span class="s3">def </span><span class="s1">use_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">):</span>
+        <span class="s1">use_find_cmd </span><span class="s4">= </span><span class="s3">False</span>
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s5">4</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">exhaust</span><span class="s4">:</span>
+                <span class="s1">use_find_cmd </span><span class="s4">= </span><span class="s3">True</span>
+        <span class="s3">elif not </span><span class="s1">self</span><span class="s4">.</span><span class="s1">read_concern</span><span class="s4">.</span><span class="s1">ok_for_legacy</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s7">'read concern level of %s is not valid '</span>
+                <span class="s7">'with a max wire version of %d.'</span>
+                <span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">read_concern</span><span class="s4">.</span><span class="s1">level</span><span class="s4">,</span>
+                   <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version</span><span class="s4">))</span>
+
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&lt; </span><span class="s5">5 </span><span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">collation </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s3">raise </span><span class="s1">ConfigurationError</span><span class="s4">(</span>
+                <span class="s7">'Specifying a collation is unsupported with a max wire '</span>
+                <span class="s7">'version of %d.' </span><span class="s4">% (</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version</span><span class="s4">,))</span>
+
+        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">validate_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">use_find_cmd</span>
+
+    <span class="s3">def </span><span class="s1">as_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return a find command document for this query. 
+ 
+        Should be called *after* get_message. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">explain </span><span class="s4">= </span><span class="s7">'$explain' </span><span class="s3">in </span><span class="s1">self</span><span class="s4">.</span><span class="s1">spec</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">_gen_find_command</span><span class="s4">(</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">coll</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">spec</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">fields</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ntoskip</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">limit</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">batch_size</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">read_concern</span><span class="s4">,</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">collation</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">explain</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">name </span><span class="s4">= </span><span class="s7">'explain'</span>
+            <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">'explain'</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">)])</span>
+        <span class="s1">session </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span>
+        <span class="s3">if </span><span class="s1">session</span><span class="s4">:</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'lsid'</span><span class="s4">] = </span><span class="s1">session</span><span class="s4">.</span><span class="s1">_use_lsid</span><span class="s4">()</span>
+            <span class="s0"># Explain does not support readConcern.</span>
+            <span class="s3">if </span><span class="s4">(</span><span class="s3">not </span><span class="s1">explain </span><span class="s3">and </span><span class="s1">session</span><span class="s4">.</span><span class="s1">options</span><span class="s4">.</span><span class="s1">causal_consistency</span>
+                    <span class="s3">and </span><span class="s1">session</span><span class="s4">.</span><span class="s1">operation_time </span><span class="s3">is not None</span><span class="s4">):</span>
+                <span class="s1">cmd</span><span class="s4">.</span><span class="s1">setdefault</span><span class="s4">(</span>
+                    <span class="s7">'readConcern'</span><span class="s4">, {})[</span>
+                    <span class="s7">'afterClusterTime'</span><span class="s4">] = </span><span class="s1">session</span><span class="s4">.</span><span class="s1">operation_time</span>
+        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">send_cluster_time</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">session</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">db</span>
+
+    <span class="s3">def </span><span class="s1">get_message</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">set_slave_ok</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">use_cmd</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a query message, possibly setting the slaveOk bit.&quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">set_slave_ok</span><span class="s4">:</span>
+            <span class="s0"># Set the slaveOk bit.</span>
+            <span class="s1">flags </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">| </span><span class="s5">4</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s1">flags </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags</span>
+
+        <span class="s1">ns </span><span class="s4">= </span><span class="s1">_UJOIN </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">db</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">coll</span><span class="s4">)</span>
+        <span class="s1">spec </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">spec</span>
+
+        <span class="s3">if </span><span class="s1">use_cmd</span><span class="s4">:</span>
+            <span class="s1">ns </span><span class="s4">= </span><span class="s1">_UJOIN </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">db</span><span class="s4">, </span><span class="s7">&quot;$cmd&quot;</span><span class="s4">)</span>
+            <span class="s1">spec </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">as_command</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">)[</span><span class="s5">0</span><span class="s4">]</span>
+            <span class="s1">ntoreturn </span><span class="s4">= -</span><span class="s5">1  </span><span class="s0"># All DB commands return 1 document</span>
+        <span class="s3">else</span><span class="s4">:</span>
+            <span class="s0"># OP_QUERY treats ntoreturn of -1 and 1 the same, return</span>
+            <span class="s0"># one document and close the cursor. We have to use 2 for</span>
+            <span class="s0"># batch size if 1 is specified.</span>
+            <span class="s1">ntoreturn </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">batch_size </span><span class="s4">== </span><span class="s5">1 </span><span class="s3">and </span><span class="s5">2 </span><span class="s3">or </span><span class="s1">self</span><span class="s4">.</span><span class="s1">batch_size</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">limit</span><span class="s4">:</span>
+                <span class="s3">if </span><span class="s1">ntoreturn</span><span class="s4">:</span>
+                    <span class="s1">ntoreturn </span><span class="s4">= </span><span class="s1">min</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">limit</span><span class="s4">, </span><span class="s1">ntoreturn</span><span class="s4">)</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s1">ntoreturn </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">limit</span>
+
+        <span class="s3">if </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">is_mongos</span><span class="s4">:</span>
+            <span class="s1">spec </span><span class="s4">= </span><span class="s1">_maybe_add_read_preference</span><span class="s4">(</span><span class="s1">spec</span><span class="s4">,</span>
+                                              <span class="s1">self</span><span class="s4">.</span><span class="s1">read_preference</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">query</span><span class="s4">(</span><span class="s1">flags</span><span class="s4">, </span><span class="s1">ns</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ntoskip</span><span class="s4">, </span><span class="s1">ntoreturn</span><span class="s4">,</span>
+                     <span class="s1">spec</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">fields</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">_GetMore</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A getmore operation.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s7">'db'</span><span class="s4">, </span><span class="s7">'coll'</span><span class="s4">, </span><span class="s7">'ntoreturn'</span><span class="s4">, </span><span class="s7">'cursor_id'</span><span class="s4">, </span><span class="s7">'max_await_time_ms'</span><span class="s4">,</span>
+                 <span class="s7">'codec_options'</span><span class="s4">, </span><span class="s7">'session'</span><span class="s4">, </span><span class="s7">'client'</span><span class="s4">)</span>
+
+    <span class="s1">name </span><span class="s4">= </span><span class="s7">'getMore'</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">db</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">, </span><span class="s1">ntoreturn</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">session</span><span class="s4">,</span>
+                 <span class="s1">client</span><span class="s4">, </span><span class="s1">max_await_time_ms</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">db </span><span class="s4">= </span><span class="s1">db</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">coll </span><span class="s4">= </span><span class="s1">coll</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">ntoreturn </span><span class="s4">= </span><span class="s1">ntoreturn</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">cursor_id </span><span class="s4">= </span><span class="s1">cursor_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">codec_options </span><span class="s4">= </span><span class="s1">codec_options</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">session </span><span class="s4">= </span><span class="s1">session</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">client </span><span class="s4">= </span><span class="s1">client</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">max_await_time_ms </span><span class="s4">= </span><span class="s1">max_await_time_ms</span>
+
+    <span class="s3">def </span><span class="s1">use_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">):</span>
+        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">validate_session</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_wire_version </span><span class="s4">&gt;= </span><span class="s5">4 </span><span class="s3">and not </span><span class="s1">exhaust</span>
+
+    <span class="s3">def </span><span class="s1">as_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Return a getMore command document for this query.&quot;&quot;&quot;</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">_gen_get_more_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">coll</span><span class="s4">,</span>
+                                    <span class="s1">self</span><span class="s4">.</span><span class="s1">ntoreturn</span><span class="s4">,</span>
+                                    <span class="s1">self</span><span class="s4">.</span><span class="s1">max_await_time_ms</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">:</span>
+            <span class="s1">cmd</span><span class="s4">[</span><span class="s7">'lsid'</span><span class="s4">] = </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">.</span><span class="s1">_use_lsid</span><span class="s4">()</span>
+        <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">send_cluster_time</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">client</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">db</span>
+
+    <span class="s3">def </span><span class="s1">get_message</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">dummy0</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">use_cmd</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Get a getmore message.&quot;&quot;&quot;</span>
+
+        <span class="s1">ns </span><span class="s4">= </span><span class="s1">_UJOIN </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">db</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">coll</span><span class="s4">)</span>
+
+        <span class="s3">if </span><span class="s1">use_cmd</span><span class="s4">:</span>
+            <span class="s1">ns </span><span class="s4">= </span><span class="s1">_UJOIN </span><span class="s4">% (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">db</span><span class="s4">, </span><span class="s7">&quot;$cmd&quot;</span><span class="s4">)</span>
+            <span class="s1">spec </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">as_command</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">)[</span><span class="s5">0</span><span class="s4">]</span>
+
+            <span class="s3">return </span><span class="s1">query</span><span class="s4">(</span><span class="s5">0</span><span class="s4">, </span><span class="s1">ns</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, -</span><span class="s5">1</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s3">None</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">codec_options</span><span class="s4">)</span>
+
+        <span class="s3">return </span><span class="s1">get_more</span><span class="s4">(</span><span class="s1">ns</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">ntoreturn</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">cursor_id</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">_RawBatchQuery</span><span class="s4">(</span><span class="s1">_Query</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">use_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">socket_info</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">):</span>
+        <span class="s0"># Compatibility checks.</span>
+        <span class="s1">super</span><span class="s4">(</span><span class="s1">_RawBatchQuery</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">use_command</span><span class="s4">(</span><span class="s1">socket_info</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">)</span>
+
+        <span class="s3">return False</span>
+
+    <span class="s3">def </span><span class="s1">get_message</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">set_slave_ok</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">use_cmd</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s0"># Always pass False for use_cmd.</span>
+        <span class="s3">return </span><span class="s1">super</span><span class="s4">(</span><span class="s1">_RawBatchQuery</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">get_message</span><span class="s4">(</span>
+            <span class="s1">set_slave_ok</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">_RawBatchGetMore</span><span class="s4">(</span><span class="s1">_GetMore</span><span class="s4">):</span>
+    <span class="s3">def </span><span class="s1">use_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">socket_info</span><span class="s4">, </span><span class="s1">exhaust</span><span class="s4">):</span>
+        <span class="s3">return False</span>
+
+    <span class="s3">def </span><span class="s1">get_message</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">set_slave_ok</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">use_cmd</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+        <span class="s0"># Always pass False for use_cmd.</span>
+        <span class="s3">return </span><span class="s1">super</span><span class="s4">(</span><span class="s1">_RawBatchGetMore</span><span class="s4">, </span><span class="s1">self</span><span class="s4">).</span><span class="s1">get_message</span><span class="s4">(</span>
+            <span class="s1">set_slave_ok</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s3">False</span><span class="s4">)</span>
+
+
+<span class="s3">class </span><span class="s1">_CursorAddress</span><span class="s4">(</span><span class="s1">tuple</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;The server address (host, port) of a cursor, with namespace property.&quot;&quot;&quot;</span>
+
+    <span class="s3">def </span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">address</span><span class="s4">, </span><span class="s1">namespace</span><span class="s4">):</span>
+        <span class="s1">self </span><span class="s4">= </span><span class="s1">tuple</span><span class="s4">.</span><span class="s1">__new__</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">__namespace </span><span class="s4">= </span><span class="s1">namespace</span>
+        <span class="s3">return </span><span class="s1">self</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">namespace</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;The namespace this cursor.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">__namespace</span>
+
+    <span class="s3">def </span><span class="s1">__hash__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s0"># Two _CursorAddress instances with different namespaces</span>
+        <span class="s0"># must not hash the same.</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">self </span><span class="s4">+ (</span><span class="s1">self</span><span class="s4">.</span><span class="s1">__namespace</span><span class="s4">,)).</span><span class="s1">__hash__</span><span class="s4">()</span>
+
+    <span class="s3">def </span><span class="s1">__eq__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">other</span><span class="s4">, </span><span class="s1">_CursorAddress</span><span class="s4">):</span>
+            <span class="s3">return </span><span class="s4">(</span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">self</span><span class="s4">) == </span><span class="s1">tuple</span><span class="s4">(</span><span class="s1">other</span><span class="s4">)</span>
+                    <span class="s3">and </span><span class="s1">self</span><span class="s4">.</span><span class="s1">namespace </span><span class="s4">== </span><span class="s1">other</span><span class="s4">.</span><span class="s1">namespace</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">NotImplemented</span>
+
+    <span class="s3">def </span><span class="s1">__ne__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">other</span><span class="s4">):</span>
+        <span class="s3">return not </span><span class="s1">self </span><span class="s4">== </span><span class="s1">other</span>
+
+
+<span class="s3">def </span><span class="s1">__last_error</span><span class="s4">(</span><span class="s1">namespace</span><span class="s4">, </span><span class="s1">args</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Data to send to do a lastError. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">cmd </span><span class="s4">= </span><span class="s1">SON</span><span class="s4">([(</span><span class="s7">&quot;getlasterror&quot;</span><span class="s4">, </span><span class="s5">1</span><span class="s4">)])</span>
+    <span class="s1">cmd</span><span class="s4">.</span><span class="s1">update</span><span class="s4">(</span><span class="s1">args</span><span class="s4">)</span>
+    <span class="s1">splitns </span><span class="s4">= </span><span class="s1">namespace</span><span class="s4">.</span><span class="s1">split</span><span class="s4">(</span><span class="s7">'.'</span><span class="s4">, </span><span class="s5">1</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">query</span><span class="s4">(</span><span class="s5">0</span><span class="s4">, </span><span class="s1">splitns</span><span class="s4">[</span><span class="s5">0</span><span class="s4">] + </span><span class="s7">'.$cmd'</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, -</span><span class="s5">1</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">,</span>
+                 <span class="s3">None</span><span class="s4">, </span><span class="s1">DEFAULT_CODEC_OPTIONS</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s1">operation</span><span class="s4">, </span><span class="s1">data</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Takes message data and adds a message header based on the operation. 
+ 
+    Returns the resultant message string. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">request_id </span><span class="s4">= </span><span class="s1">_randint</span><span class="s4">()</span>
+    <span class="s1">message </span><span class="s4">= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s5">16 </span><span class="s4">+ </span><span class="s1">len</span><span class="s4">(</span><span class="s1">data</span><span class="s4">))</span>
+    <span class="s1">message </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">)</span>
+    <span class="s1">message </span><span class="s4">+= </span><span class="s1">_ZERO_32  </span><span class="s0"># responseTo</span>
+    <span class="s1">message </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">message </span><span class="s4">+ </span><span class="s1">data</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">insert</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">,</span>
+           <span class="s1">safe</span><span class="s4">, </span><span class="s1">last_error_args</span><span class="s4">, </span><span class="s1">continue_on_error</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Get an **insert** message.&quot;&quot;&quot;</span>
+    <span class="s1">options </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s3">if </span><span class="s1">continue_on_error</span><span class="s4">:</span>
+        <span class="s1">options </span><span class="s4">+= </span><span class="s5">1</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">options</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_make_c_string</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">)</span>
+    <span class="s1">encoded </span><span class="s4">= [</span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">) </span><span class="s3">for </span><span class="s1">doc </span><span class="s3">in </span><span class="s1">docs</span><span class="s4">]</span>
+    <span class="s3">if not </span><span class="s1">encoded</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s7">&quot;cannot do an empty bulk insert&quot;</span><span class="s4">)</span>
+    <span class="s1">max_bson_size </span><span class="s4">= </span><span class="s1">max</span><span class="s4">(</span><span class="s1">map</span><span class="s4">(</span><span class="s1">len</span><span class="s4">, </span><span class="s1">encoded</span><span class="s4">))</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">_EMPTY</span><span class="s4">.</span><span class="s1">join</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">safe</span><span class="s4">:</span>
+        <span class="s4">(</span><span class="s1">_</span><span class="s4">, </span><span class="s1">insert_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2002</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">_</span><span class="s4">) = </span><span class="s1">__last_error</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">,</span>
+                                                      <span class="s1">last_error_args</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">insert_message </span><span class="s4">+ </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">max_bson_size</span><span class="s4">)</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">insert_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2002</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">insert_message</span><span class="s4">, </span><span class="s1">max_bson_size</span><span class="s4">)</span>
+<span class="s3">if </span><span class="s1">_use_c</span><span class="s4">:</span>
+    <span class="s1">insert </span><span class="s4">= </span><span class="s1">_cmessage</span><span class="s4">.</span><span class="s1">_insert_message</span>
+
+
+<span class="s3">def </span><span class="s1">update</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">, </span><span class="s1">upsert</span><span class="s4">, </span><span class="s1">multi</span><span class="s4">,</span>
+           <span class="s1">spec</span><span class="s4">, </span><span class="s1">doc</span><span class="s4">, </span><span class="s1">safe</span><span class="s4">, </span><span class="s1">last_error_args</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Get an **update** message. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">options </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s3">if </span><span class="s1">upsert</span><span class="s4">:</span>
+        <span class="s1">options </span><span class="s4">+= </span><span class="s5">1</span>
+    <span class="s3">if </span><span class="s1">multi</span><span class="s4">:</span>
+        <span class="s1">options </span><span class="s4">+= </span><span class="s5">2</span>
+
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">_ZERO_32</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_make_c_string</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">options</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">spec</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+    <span class="s1">encoded </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">encoded</span>
+    <span class="s3">if </span><span class="s1">safe</span><span class="s4">:</span>
+        <span class="s4">(</span><span class="s1">_</span><span class="s4">, </span><span class="s1">update_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2001</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">_</span><span class="s4">) = </span><span class="s1">__last_error</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">,</span>
+                                                      <span class="s1">last_error_args</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">update_message </span><span class="s4">+ </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">))</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">update_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2001</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">update_message</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">))</span>
+<span class="s3">if </span><span class="s1">_use_c</span><span class="s4">:</span>
+    <span class="s1">update </span><span class="s4">= </span><span class="s1">_cmessage</span><span class="s4">.</span><span class="s1">_update_message</span>
+
+
+<span class="s3">def </span><span class="s1">query</span><span class="s4">(</span><span class="s1">options</span><span class="s4">, </span><span class="s1">collection_name</span><span class="s4">, </span><span class="s1">num_to_skip</span><span class="s4">,</span>
+          <span class="s1">num_to_return</span><span class="s4">, </span><span class="s1">query</span><span class="s4">, </span><span class="s1">field_selector</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">=</span><span class="s3">False</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Get a **query** message. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;I&quot;</span><span class="s4">, </span><span class="s1">options</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_make_c_string</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">num_to_skip</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">num_to_return</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">check_keys</span><span class="s4">:</span>
+        <span class="s0"># Temporarily remove $clusterTime to avoid an error from the $-prefix.</span>
+        <span class="s1">cluster_time </span><span class="s4">= </span><span class="s1">query</span><span class="s4">.</span><span class="s1">pop</span><span class="s4">(</span><span class="s7">'$clusterTime'</span><span class="s4">, </span><span class="s3">None</span><span class="s4">)</span>
+        <span class="s1">encoded </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">query</span><span class="s4">, </span><span class="s3">True</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">cluster_time </span><span class="s3">is not None</span><span class="s4">:</span>
+            <span class="s1">extra </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_name_value_to_bson</span><span class="s4">(</span>
+                <span class="s6">b&quot;$clusterTime</span><span class="s3">\x00</span><span class="s6">&quot;</span><span class="s4">, </span><span class="s1">cluster_time</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+            <span class="s1">encoded </span><span class="s4">= (</span>
+                <span class="s1">bson</span><span class="s4">.</span><span class="s1">_PACK_INT</span><span class="s4">(</span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">) + </span><span class="s1">len</span><span class="s4">(</span><span class="s1">extra</span><span class="s4">))</span>
+                <span class="s4">+ </span><span class="s1">encoded</span><span class="s4">[</span><span class="s5">4</span><span class="s4">:-</span><span class="s5">1</span><span class="s4">] + </span><span class="s1">extra </span><span class="s4">+ </span><span class="s6">b'</span><span class="s3">\x00</span><span class="s6">'</span><span class="s4">)</span>
+            <span class="s1">query</span><span class="s4">[</span><span class="s7">'$clusterTime'</span><span class="s4">] = </span><span class="s1">cluster_time</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s1">encoded </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">query</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">encoded</span>
+    <span class="s1">max_bson_size </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">)</span>
+    <span class="s3">if </span><span class="s1">field_selector </span><span class="s3">is not None</span><span class="s4">:</span>
+        <span class="s1">encoded </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">field_selector</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+        <span class="s1">data </span><span class="s4">+= </span><span class="s1">encoded</span>
+        <span class="s1">max_bson_size </span><span class="s4">= </span><span class="s1">max</span><span class="s4">(</span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">), </span><span class="s1">max_bson_size</span><span class="s4">)</span>
+    <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">query_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2004</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">query_message</span><span class="s4">, </span><span class="s1">max_bson_size</span><span class="s4">)</span>
+<span class="s3">if </span><span class="s1">_use_c</span><span class="s4">:</span>
+    <span class="s1">query </span><span class="s4">= </span><span class="s1">_cmessage</span><span class="s4">.</span><span class="s1">_query_message</span>
+
+
+<span class="s3">def </span><span class="s1">get_more</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">, </span><span class="s1">num_to_return</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Get a **getMore** message. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">_ZERO_32</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_make_c_string</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">num_to_return</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;q&quot;</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2005</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+<span class="s3">if </span><span class="s1">_use_c</span><span class="s4">:</span>
+    <span class="s1">get_more </span><span class="s4">= </span><span class="s1">_cmessage</span><span class="s4">.</span><span class="s1">_get_more_message</span>
+
+
+<span class="s3">def </span><span class="s1">delete</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">, </span><span class="s1">spec</span><span class="s4">, </span><span class="s1">safe</span><span class="s4">,</span>
+           <span class="s1">last_error_args</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">=</span><span class="s5">0</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Get a **delete** message. 
+ 
+    `opts` is a CodecOptions. `flags` is a bit vector that may contain 
+    the SingleRemove flag or not: 
+ 
+    http://docs.mongodb.org/meta-driver/latest/legacy/mongodb-wire-protocol/#op-delete 
+    &quot;&quot;&quot;</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">_ZERO_32</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_make_c_string</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;I&quot;</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">)</span>
+    <span class="s1">encoded </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">spec</span><span class="s4">, </span><span class="s3">False</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">encoded</span>
+    <span class="s3">if </span><span class="s1">safe</span><span class="s4">:</span>
+        <span class="s4">(</span><span class="s1">_</span><span class="s4">, </span><span class="s1">remove_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2006</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">_</span><span class="s4">) = </span><span class="s1">__last_error</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">,</span>
+                                                      <span class="s1">last_error_args</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">remove_message </span><span class="s4">+ </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">))</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">remove_message</span><span class="s4">) = </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2006</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">remove_message</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">))</span>
+
+
+<span class="s3">def </span><span class="s1">kill_cursors</span><span class="s4">(</span><span class="s1">cursor_ids</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Get a **killCursors** message. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">_ZERO_32</span>
+    <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">cursor_ids</span><span class="s4">))</span>
+    <span class="s3">for </span><span class="s1">cursor_id </span><span class="s3">in </span><span class="s1">cursor_ids</span><span class="s4">:</span>
+        <span class="s1">data </span><span class="s4">+= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;q&quot;</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">)</span>
+    <span class="s3">return </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2007</span><span class="s4">, </span><span class="s1">data</span><span class="s4">)</span>
+
+
+<span class="s1">_FIELD_MAP </span><span class="s4">= {</span>
+    <span class="s7">'insert'</span><span class="s4">: </span><span class="s7">'documents'</span><span class="s4">,</span>
+    <span class="s7">'update'</span><span class="s4">: </span><span class="s7">'updates'</span><span class="s4">,</span>
+    <span class="s7">'delete'</span><span class="s4">: </span><span class="s7">'deletes'</span>
+<span class="s4">}</span>
+
+
+<span class="s3">class </span><span class="s1">_BulkWriteContext</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A wrapper around SocketInfo for use with write splitting functions.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s7">'db_name'</span><span class="s4">, </span><span class="s7">'command'</span><span class="s4">, </span><span class="s7">'sock_info'</span><span class="s4">, </span><span class="s7">'op_id'</span><span class="s4">,</span>
+                 <span class="s7">'name'</span><span class="s4">, </span><span class="s7">'field'</span><span class="s4">, </span><span class="s7">'publish'</span><span class="s4">, </span><span class="s7">'start_time'</span><span class="s4">, </span><span class="s7">'listeners'</span><span class="s4">,</span>
+                 <span class="s7">'session'</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">database_name</span><span class="s4">, </span><span class="s1">command</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">operation_id</span><span class="s4">,</span>
+                 <span class="s1">listeners</span><span class="s4">, </span><span class="s1">session</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">db_name </span><span class="s4">= </span><span class="s1">database_name</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">command </span><span class="s4">= </span><span class="s1">command</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info </span><span class="s4">= </span><span class="s1">sock_info</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">op_id </span><span class="s4">= </span><span class="s1">operation_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">listeners </span><span class="s4">= </span><span class="s1">listeners</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">publish </span><span class="s4">= </span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">enabled_for_commands</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">name </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">command</span><span class="s4">))</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">field </span><span class="s4">= </span><span class="s1">_FIELD_MAP</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">]</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">start_time </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() </span><span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish </span><span class="s3">else None</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">session </span><span class="s4">= </span><span class="s1">session</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_bson_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A proxy for SockInfo.max_bson_size.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_bson_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_message_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A proxy for SockInfo.max_message_size.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_message_size</span>
+
+    <span class="s4">@</span><span class="s1">property</span>
+    <span class="s3">def </span><span class="s1">max_write_batch_size</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A proxy for SockInfo.max_write_batch_size.&quot;&quot;&quot;</span>
+        <span class="s3">return </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">max_write_batch_size</span>
+
+    <span class="s3">def </span><span class="s1">legacy_write</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s1">max_doc_size</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A proxy for SocketInfo.legacy_write that handles event publishing. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish</span><span class="s4">:</span>
+            <span class="s1">duration </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">self</span><span class="s4">.</span><span class="s1">start_time</span>
+            <span class="s1">cmd </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">_start</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">)</span>
+            <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">result </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">legacy_write</span><span class="s4">(</span>
+                <span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s1">max_doc_size</span><span class="s4">, </span><span class="s1">acknowledged</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">duration</span>
+                <span class="s3">if </span><span class="s1">result </span><span class="s3">is not None</span><span class="s4">:</span>
+                    <span class="s1">reply </span><span class="s4">= </span><span class="s1">_convert_write_result</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">result</span><span class="s4">)</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s0"># Comply with APM spec.</span>
+                    <span class="s1">reply </span><span class="s4">= {</span><span class="s7">'ok'</span><span class="s4">: </span><span class="s5">1</span><span class="s4">}</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_succeed</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">OperationFailure </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">duration</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_fail</span><span class="s4">(</span>
+                    <span class="s1">request_id</span><span class="s4">,</span>
+                    <span class="s1">_convert_write_result</span><span class="s4">(</span>
+                        <span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">exc</span><span class="s4">.</span><span class="s1">details</span><span class="s4">),</span>
+                    <span class="s1">duration</span><span class="s4">)</span>
+            <span class="s3">raise</span>
+        <span class="s3">finally</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">start_time </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">result</span>
+
+    <span class="s3">def </span><span class="s1">write_command</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;A proxy for SocketInfo.write_command that handles event publishing. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">:</span>
+            <span class="s0"># Update last_use time.</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">session</span><span class="s4">.</span><span class="s1">_use_lsid</span><span class="s4">()</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish</span><span class="s4">:</span>
+            <span class="s1">duration </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">self</span><span class="s4">.</span><span class="s1">start_time</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">_start</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">)</span>
+            <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+        <span class="s3">try</span><span class="s4">:</span>
+            <span class="s1">reply </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">write_command</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">duration</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_succeed</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">)</span>
+        <span class="s3">except </span><span class="s1">OperationFailure </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+            <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">publish</span><span class="s4">:</span>
+                <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">duration</span>
+                <span class="s1">self</span><span class="s4">.</span><span class="s1">_fail</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">exc</span><span class="s4">.</span><span class="s1">details</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">)</span>
+            <span class="s3">raise</span>
+        <span class="s3">finally</span><span class="s4">:</span>
+            <span class="s1">self</span><span class="s4">.</span><span class="s1">start_time </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+        <span class="s3">return </span><span class="s1">reply</span>
+
+    <span class="s3">def </span><span class="s1">_start</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a CommandStartedEvent.&quot;&quot;&quot;</span>
+        <span class="s1">cmd </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">command</span><span class="s4">.</span><span class="s1">copy</span><span class="s4">()</span>
+        <span class="s1">cmd</span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">field</span><span class="s4">] = </span><span class="s1">docs</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_start</span><span class="s4">(</span>
+            <span class="s1">cmd</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">db_name</span><span class="s4">,</span>
+            <span class="s1">request_id</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">op_id</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">cmd</span>
+
+    <span class="s3">def </span><span class="s1">_succeed</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a CommandSucceededEvent.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_success</span><span class="s4">(</span>
+            <span class="s1">duration</span><span class="s4">, </span><span class="s1">reply</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">,</span>
+            <span class="s1">request_id</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">op_id</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">_fail</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, </span><span class="s1">duration</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Publish a CommandFailedEvent.&quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_failure</span><span class="s4">(</span>
+            <span class="s1">duration</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">name</span><span class="s4">,</span>
+            <span class="s1">request_id</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">, </span><span class="s1">self</span><span class="s4">.</span><span class="s1">op_id</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_raise_document_too_large</span><span class="s4">(</span><span class="s1">operation</span><span class="s4">, </span><span class="s1">doc_size</span><span class="s4">, </span><span class="s1">max_size</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Internal helper for raising DocumentTooLarge.&quot;&quot;&quot;</span>
+    <span class="s3">if </span><span class="s1">operation </span><span class="s4">== </span><span class="s7">&quot;insert&quot;</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">DocumentTooLarge</span><span class="s4">(</span><span class="s7">&quot;BSON document too large (%d bytes)&quot;</span>
+                               <span class="s7">&quot; - the connected server supports&quot;</span>
+                               <span class="s7">&quot; BSON document sizes up to %d&quot;</span>
+                               <span class="s7">&quot; bytes.&quot; </span><span class="s4">% (</span><span class="s1">doc_size</span><span class="s4">, </span><span class="s1">max_size</span><span class="s4">))</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s0"># There's nothing intelligent we can say</span>
+        <span class="s0"># about size for update and remove</span>
+        <span class="s3">raise </span><span class="s1">DocumentTooLarge</span><span class="s4">(</span><span class="s7">&quot;command document too large&quot;</span><span class="s4">)</span>
+
+
+<span class="s3">def </span><span class="s1">_do_batched_insert</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">, </span><span class="s1">docs</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">,</span>
+                       <span class="s1">safe</span><span class="s4">, </span><span class="s1">last_error_args</span><span class="s4">, </span><span class="s1">continue_on_error</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">,</span>
+                       <span class="s1">ctx</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Insert `docs` using multiple batches. 
+    &quot;&quot;&quot;</span>
+    <span class="s3">def </span><span class="s1">_insert_message</span><span class="s4">(</span><span class="s1">insert_message</span><span class="s4">, </span><span class="s1">send_safe</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Build the insert message with header and GLE. 
+        &quot;&quot;&quot;</span>
+        <span class="s1">request_id</span><span class="s4">, </span><span class="s1">final_message </span><span class="s4">= </span><span class="s1">__pack_message</span><span class="s4">(</span><span class="s5">2002</span><span class="s4">, </span><span class="s1">insert_message</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">send_safe</span><span class="s4">:</span>
+            <span class="s1">request_id</span><span class="s4">, </span><span class="s1">error_message</span><span class="s4">, </span><span class="s1">_ </span><span class="s4">= </span><span class="s1">__last_error</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">,</span>
+                                                        <span class="s1">last_error_args</span><span class="s4">)</span>
+            <span class="s1">final_message </span><span class="s4">+= </span><span class="s1">error_message</span>
+        <span class="s3">return </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">final_message</span>
+
+    <span class="s1">send_safe </span><span class="s4">= </span><span class="s1">safe </span><span class="s3">or not </span><span class="s1">continue_on_error</span>
+    <span class="s1">last_error </span><span class="s4">= </span><span class="s3">None</span>
+    <span class="s1">data </span><span class="s4">= </span><span class="s1">StringIO</span><span class="s4">()</span>
+    <span class="s1">data</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">&quot;&lt;i&quot;</span><span class="s4">, </span><span class="s1">int</span><span class="s4">(</span><span class="s1">continue_on_error</span><span class="s4">)))</span>
+    <span class="s1">data</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">bson</span><span class="s4">.</span><span class="s1">_make_c_string</span><span class="s4">(</span><span class="s1">collection_name</span><span class="s4">))</span>
+    <span class="s1">message_length </span><span class="s4">= </span><span class="s1">begin_loc </span><span class="s4">= </span><span class="s1">data</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">()</span>
+    <span class="s1">has_docs </span><span class="s4">= </span><span class="s3">False</span>
+    <span class="s1">to_send </span><span class="s4">= []</span>
+    <span class="s3">for </span><span class="s1">doc </span><span class="s3">in </span><span class="s1">docs</span><span class="s4">:</span>
+        <span class="s1">encoded </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+        <span class="s1">encoded_length </span><span class="s4">= </span><span class="s1">len</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">)</span>
+        <span class="s1">too_large </span><span class="s4">= (</span><span class="s1">encoded_length </span><span class="s4">&gt; </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">max_bson_size</span><span class="s4">)</span>
+
+        <span class="s1">message_length </span><span class="s4">+= </span><span class="s1">encoded_length</span>
+        <span class="s3">if </span><span class="s1">message_length </span><span class="s4">&lt; </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">max_message_size </span><span class="s3">and not </span><span class="s1">too_large</span><span class="s4">:</span>
+            <span class="s1">data</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">)</span>
+            <span class="s1">to_send</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">)</span>
+            <span class="s1">has_docs </span><span class="s4">= </span><span class="s3">True</span>
+            <span class="s3">continue</span>
+
+        <span class="s3">if </span><span class="s1">has_docs</span><span class="s4">:</span>
+            <span class="s0"># We have enough data, send this message.</span>
+            <span class="s3">try</span><span class="s4">:</span>
+                <span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg </span><span class="s4">= </span><span class="s1">_insert_message</span><span class="s4">(</span><span class="s1">data</span><span class="s4">.</span><span class="s1">getvalue</span><span class="s4">(), </span><span class="s1">send_safe</span><span class="s4">)</span>
+                <span class="s1">ctx</span><span class="s4">.</span><span class="s1">legacy_write</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s1">send_safe</span><span class="s4">, </span><span class="s1">to_send</span><span class="s4">)</span>
+            <span class="s0"># Exception type could be OperationFailure or a subtype</span>
+            <span class="s0"># (e.g. DuplicateKeyError)</span>
+            <span class="s3">except </span><span class="s1">OperationFailure </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+                <span class="s0"># Like it says, continue on error...</span>
+                <span class="s3">if </span><span class="s1">continue_on_error</span><span class="s4">:</span>
+                    <span class="s0"># Store exception details to re-raise after the final batch.</span>
+                    <span class="s1">last_error </span><span class="s4">= </span><span class="s1">exc</span>
+                <span class="s0"># With unacknowledged writes just return at the first error.</span>
+                <span class="s3">elif not </span><span class="s1">safe</span><span class="s4">:</span>
+                    <span class="s3">return</span>
+                <span class="s0"># With acknowledged writes raise immediately.</span>
+                <span class="s3">else</span><span class="s4">:</span>
+                    <span class="s3">raise</span>
+
+        <span class="s3">if </span><span class="s1">too_large</span><span class="s4">:</span>
+            <span class="s1">_raise_document_too_large</span><span class="s4">(</span>
+                <span class="s7">&quot;insert&quot;</span><span class="s4">, </span><span class="s1">encoded_length</span><span class="s4">, </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">max_bson_size</span><span class="s4">)</span>
+
+        <span class="s1">message_length </span><span class="s4">= </span><span class="s1">begin_loc </span><span class="s4">+ </span><span class="s1">encoded_length</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s1">begin_loc</span><span class="s4">)</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">truncate</span><span class="s4">()</span>
+        <span class="s1">data</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">encoded</span><span class="s4">)</span>
+        <span class="s1">to_send </span><span class="s4">= [</span><span class="s1">doc</span><span class="s4">]</span>
+
+    <span class="s3">if not </span><span class="s1">has_docs</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s7">&quot;cannot do an empty bulk insert&quot;</span><span class="s4">)</span>
+
+    <span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg </span><span class="s4">= </span><span class="s1">_insert_message</span><span class="s4">(</span><span class="s1">data</span><span class="s4">.</span><span class="s1">getvalue</span><span class="s4">(), </span><span class="s1">safe</span><span class="s4">)</span>
+    <span class="s1">ctx</span><span class="s4">.</span><span class="s1">legacy_write</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s1">safe</span><span class="s4">, </span><span class="s1">to_send</span><span class="s4">)</span>
+
+    <span class="s0"># Re-raise any exception stored due to continue_on_error</span>
+    <span class="s3">if </span><span class="s1">last_error </span><span class="s3">is not None</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">last_error</span>
+<span class="s3">if </span><span class="s1">_use_c</span><span class="s4">:</span>
+    <span class="s1">_do_batched_insert </span><span class="s4">= </span><span class="s1">_cmessage</span><span class="s4">.</span><span class="s1">_do_batched_insert</span>
+
+
+<span class="s3">def </span><span class="s1">_do_batched_write_command</span><span class="s4">(</span><span class="s1">namespace</span><span class="s4">, </span><span class="s1">operation</span><span class="s4">, </span><span class="s1">command</span><span class="s4">,</span>
+                              <span class="s1">docs</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">, </span><span class="s1">ctx</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Create the next batched insert, update, or delete command. 
+    &quot;&quot;&quot;</span>
+    <span class="s1">max_bson_size </span><span class="s4">= </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">max_bson_size</span>
+    <span class="s1">max_write_batch_size </span><span class="s4">= </span><span class="s1">ctx</span><span class="s4">.</span><span class="s1">max_write_batch_size</span>
+    <span class="s0"># Max BSON object size + 16k - 2 bytes for ending NUL bytes.</span>
+    <span class="s0"># Server guarantees there is enough room: SERVER-10643.</span>
+    <span class="s1">max_cmd_size </span><span class="s4">= </span><span class="s1">max_bson_size </span><span class="s4">+ </span><span class="s1">_COMMAND_OVERHEAD</span>
+
+    <span class="s1">buf </span><span class="s4">= </span><span class="s1">StringIO</span><span class="s4">()</span>
+    <span class="s0"># Save space for message length and request id</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_ZERO_64</span><span class="s4">)</span>
+    <span class="s0"># responseTo, opCode</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s6">b&quot;</span><span class="s3">\x00\x00\x00\x00\xd4\x07\x00\x00</span><span class="s6">&quot;</span><span class="s4">)</span>
+    <span class="s0"># No options</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_ZERO_32</span><span class="s4">)</span>
+    <span class="s0"># Namespace as C string</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">b</span><span class="s4">(</span><span class="s1">namespace</span><span class="s4">))</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_ZERO_8</span><span class="s4">)</span>
+    <span class="s0"># Skip: 0, Limit: -1</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_SKIPLIM</span><span class="s4">)</span>
+
+    <span class="s0"># Where to write command document length</span>
+    <span class="s1">command_start </span><span class="s4">= </span><span class="s1">buf</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">()</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">command</span><span class="s4">))</span>
+
+    <span class="s0"># Start of payload</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(-</span><span class="s5">1</span><span class="s4">, </span><span class="s5">2</span><span class="s4">)</span>
+    <span class="s0"># Work around some Jython weirdness.</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">truncate</span><span class="s4">()</span>
+    <span class="s3">try</span><span class="s4">:</span>
+        <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_OP_MAP</span><span class="s4">[</span><span class="s1">operation</span><span class="s4">])</span>
+    <span class="s3">except </span><span class="s1">KeyError</span><span class="s4">:</span>
+        <span class="s3">raise </span><span class="s1">InvalidOperation</span><span class="s4">(</span><span class="s7">'Unknown command'</span><span class="s4">)</span>
+
+    <span class="s3">if </span><span class="s1">operation </span><span class="s3">in </span><span class="s4">(</span><span class="s1">_UPDATE</span><span class="s4">, </span><span class="s1">_DELETE</span><span class="s4">):</span>
+        <span class="s1">check_keys </span><span class="s4">= </span><span class="s3">False</span>
+
+    <span class="s0"># Where to write list document length</span>
+    <span class="s1">list_start </span><span class="s4">= </span><span class="s1">buf</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">() - </span><span class="s5">4</span>
+    <span class="s1">to_send </span><span class="s4">= []</span>
+    <span class="s1">idx </span><span class="s4">= </span><span class="s5">0</span>
+    <span class="s3">for </span><span class="s1">doc </span><span class="s3">in </span><span class="s1">docs</span><span class="s4">:</span>
+        <span class="s0"># Encode the current operation</span>
+        <span class="s1">key </span><span class="s4">= </span><span class="s1">b</span><span class="s4">(</span><span class="s1">str</span><span class="s4">(</span><span class="s1">idx</span><span class="s4">))</span>
+        <span class="s1">value </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">.</span><span class="s1">encode</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">, </span><span class="s1">check_keys</span><span class="s4">, </span><span class="s1">opts</span><span class="s4">)</span>
+        <span class="s0"># Is there enough room to add this document? max_cmd_size accounts for</span>
+        <span class="s0"># the two trailing null bytes.</span>
+        <span class="s1">enough_data </span><span class="s4">= (</span><span class="s1">buf</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">() + </span><span class="s1">len</span><span class="s4">(</span><span class="s1">key</span><span class="s4">) + </span><span class="s1">len</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)) &gt;= </span><span class="s1">max_cmd_size</span>
+        <span class="s1">enough_documents </span><span class="s4">= (</span><span class="s1">idx </span><span class="s4">&gt;= </span><span class="s1">max_write_batch_size</span><span class="s4">)</span>
+        <span class="s3">if </span><span class="s1">enough_data </span><span class="s3">or </span><span class="s1">enough_documents</span><span class="s4">:</span>
+            <span class="s3">if not </span><span class="s1">idx</span><span class="s4">:</span>
+                <span class="s1">write_op </span><span class="s4">= </span><span class="s7">&quot;insert&quot; </span><span class="s3">if </span><span class="s1">operation </span><span class="s4">== </span><span class="s1">_INSERT </span><span class="s3">else None</span>
+                <span class="s1">_raise_document_too_large</span><span class="s4">(</span>
+                    <span class="s1">write_op</span><span class="s4">, </span><span class="s1">len</span><span class="s4">(</span><span class="s1">value</span><span class="s4">), </span><span class="s1">max_bson_size</span><span class="s4">)</span>
+            <span class="s3">break</span>
+        <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_BSONOBJ</span><span class="s4">)</span>
+        <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">key</span><span class="s4">)</span>
+        <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_ZERO_8</span><span class="s4">)</span>
+        <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">value</span><span class="s4">)</span>
+        <span class="s1">to_send</span><span class="s4">.</span><span class="s1">append</span><span class="s4">(</span><span class="s1">doc</span><span class="s4">)</span>
+        <span class="s1">idx </span><span class="s4">+= </span><span class="s5">1</span>
+
+    <span class="s0"># Finalize the current OP_QUERY message.</span>
+    <span class="s0"># Close list and command documents</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">_ZERO_16</span><span class="s4">)</span>
+
+    <span class="s0"># Write document lengths and request id</span>
+    <span class="s1">length </span><span class="s4">= </span><span class="s1">buf</span><span class="s4">.</span><span class="s1">tell</span><span class="s4">()</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s1">list_start</span><span class="s4">)</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">'&lt;i'</span><span class="s4">, </span><span class="s1">length </span><span class="s4">- </span><span class="s1">list_start </span><span class="s4">- </span><span class="s5">1</span><span class="s4">))</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s1">command_start</span><span class="s4">)</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">'&lt;i'</span><span class="s4">, </span><span class="s1">length </span><span class="s4">- </span><span class="s1">command_start</span><span class="s4">))</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s5">4</span><span class="s4">)</span>
+    <span class="s1">request_id </span><span class="s4">= </span><span class="s1">_randint</span><span class="s4">()</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">'&lt;i'</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">))</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">seek</span><span class="s4">(</span><span class="s5">0</span><span class="s4">)</span>
+    <span class="s1">buf</span><span class="s4">.</span><span class="s1">write</span><span class="s4">(</span><span class="s1">struct</span><span class="s4">.</span><span class="s1">pack</span><span class="s4">(</span><span class="s7">'&lt;i'</span><span class="s4">, </span><span class="s1">length</span><span class="s4">))</span>
+
+    <span class="s3">return </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">buf</span><span class="s4">.</span><span class="s1">getvalue</span><span class="s4">(), </span><span class="s1">to_send</span>
+<span class="s3">if </span><span class="s1">_use_c</span><span class="s4">:</span>
+    <span class="s1">_do_batched_write_command </span><span class="s4">= </span><span class="s1">_cmessage</span><span class="s4">.</span><span class="s1">_do_batched_write_command</span>
+
+
+<span class="s3">class </span><span class="s1">_OpReply</span><span class="s4">(</span><span class="s1">object</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;A MongoDB OP_REPLY response message.&quot;&quot;&quot;</span>
+
+    <span class="s1">__slots__ </span><span class="s4">= (</span><span class="s7">&quot;flags&quot;</span><span class="s4">, </span><span class="s7">&quot;cursor_id&quot;</span><span class="s4">, </span><span class="s7">&quot;number_returned&quot;</span><span class="s4">, </span><span class="s7">&quot;documents&quot;</span><span class="s4">)</span>
+
+    <span class="s1">UNPACK </span><span class="s4">= </span><span class="s1">struct</span><span class="s4">.</span><span class="s1">Struct</span><span class="s4">(</span><span class="s7">&quot;&lt;iqii&quot;</span><span class="s4">).</span><span class="s1">unpack</span>
+    <span class="s1">OP_CODE </span><span class="s4">= </span><span class="s5">1</span>
+
+    <span class="s3">def </span><span class="s1">__init__</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">flags</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">number_returned</span><span class="s4">, </span><span class="s1">documents</span><span class="s4">):</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">= </span><span class="s1">flags</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">cursor_id </span><span class="s4">= </span><span class="s1">cursor_id</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">number_returned </span><span class="s4">= </span><span class="s1">number_returned</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">documents </span><span class="s4">= </span><span class="s1">documents</span>
+
+    <span class="s3">def </span><span class="s1">raw_response</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Check the response header from the database, without decoding BSON. 
+ 
+        Check the response for errors and unpack. 
+ 
+        Can raise CursorNotFound, NotMasterError, ExecutionTimeout, or 
+        OperationFailure. 
+ 
+        :Parameters: 
+          - `cursor_id` (optional): cursor_id we sent to get this response - 
+            used for raising an informative exception when we get cursor id not 
+            valid at server response. 
+        &quot;&quot;&quot;</span>
+        <span class="s3">if </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s5">1</span><span class="s4">:</span>
+            <span class="s0"># Shouldn't get this response if we aren't doing a getMore</span>
+            <span class="s3">if </span><span class="s1">cursor_id </span><span class="s3">is None</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ProtocolError</span><span class="s4">(</span><span class="s7">&quot;No cursor id for getMore operation&quot;</span><span class="s4">)</span>
+
+            <span class="s0"># Fake a getMore command response. OP_GET_MORE provides no</span>
+            <span class="s0"># document.</span>
+            <span class="s1">msg </span><span class="s4">= </span><span class="s7">&quot;Cursor not found, cursor id: %d&quot; </span><span class="s4">% (</span><span class="s1">cursor_id</span><span class="s4">,)</span>
+            <span class="s1">errobj </span><span class="s4">= {</span><span class="s7">&quot;ok&quot;</span><span class="s4">: </span><span class="s5">0</span><span class="s4">, </span><span class="s7">&quot;errmsg&quot;</span><span class="s4">: </span><span class="s1">msg</span><span class="s4">, </span><span class="s7">&quot;code&quot;</span><span class="s4">: </span><span class="s5">43</span><span class="s4">}</span>
+            <span class="s3">raise </span><span class="s1">CursorNotFound</span><span class="s4">(</span><span class="s1">msg</span><span class="s4">, </span><span class="s5">43</span><span class="s4">, </span><span class="s1">errobj</span><span class="s4">)</span>
+        <span class="s3">elif </span><span class="s1">self</span><span class="s4">.</span><span class="s1">flags </span><span class="s4">&amp; </span><span class="s5">2</span><span class="s4">:</span>
+            <span class="s1">error_object </span><span class="s4">= </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">BSON</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">documents</span><span class="s4">).</span><span class="s1">decode</span><span class="s4">()</span>
+            <span class="s0"># Fake the ok field if it doesn't exist.</span>
+            <span class="s1">error_object</span><span class="s4">.</span><span class="s1">setdefault</span><span class="s4">(</span><span class="s7">&quot;ok&quot;</span><span class="s4">, </span><span class="s5">0</span><span class="s4">)</span>
+            <span class="s3">if </span><span class="s1">error_object</span><span class="s4">[</span><span class="s7">&quot;$err&quot;</span><span class="s4">].</span><span class="s1">startswith</span><span class="s4">(</span><span class="s7">&quot;not master&quot;</span><span class="s4">):</span>
+                <span class="s3">raise </span><span class="s1">NotMasterError</span><span class="s4">(</span><span class="s1">error_object</span><span class="s4">[</span><span class="s7">&quot;$err&quot;</span><span class="s4">], </span><span class="s1">error_object</span><span class="s4">)</span>
+            <span class="s3">elif </span><span class="s1">error_object</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;code&quot;</span><span class="s4">) == </span><span class="s5">50</span><span class="s4">:</span>
+                <span class="s3">raise </span><span class="s1">ExecutionTimeout</span><span class="s4">(</span><span class="s1">error_object</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;$err&quot;</span><span class="s4">),</span>
+                                       <span class="s1">error_object</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;code&quot;</span><span class="s4">),</span>
+                                       <span class="s1">error_object</span><span class="s4">)</span>
+            <span class="s3">raise </span><span class="s1">OperationFailure</span><span class="s4">(</span><span class="s7">&quot;database error: %s&quot; </span><span class="s4">%</span>
+                                   <span class="s1">error_object</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;$err&quot;</span><span class="s4">),</span>
+                                   <span class="s1">error_object</span><span class="s4">.</span><span class="s1">get</span><span class="s4">(</span><span class="s7">&quot;code&quot;</span><span class="s4">),</span>
+                                   <span class="s1">error_object</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s4">[</span><span class="s1">self</span><span class="s4">.</span><span class="s1">documents</span><span class="s4">]</span>
+
+    <span class="s3">def </span><span class="s1">unpack_response</span><span class="s4">(</span><span class="s1">self</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">=</span><span class="s3">None</span><span class="s4">,</span>
+                        <span class="s1">codec_options</span><span class="s4">=</span><span class="s1">_UNICODE_REPLACE_CODEC_OPTIONS</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Unpack a response from the database and decode the BSON document(s). 
+ 
+        Check the response for errors and unpack, returning a dictionary 
+        containing the response data. 
+ 
+        Can raise CursorNotFound, NotMasterError, ExecutionTimeout, or 
+        OperationFailure. 
+ 
+        :Parameters: 
+          - `cursor_id` (optional): cursor_id we sent to get this response - 
+            used for raising an informative exception when we get cursor id not 
+            valid at server response 
+          - `codec_options` (optional): an instance of 
+            :class:`~bson.codec_options.CodecOptions` 
+        &quot;&quot;&quot;</span>
+        <span class="s1">self</span><span class="s4">.</span><span class="s1">raw_response</span><span class="s4">(</span><span class="s1">cursor_id</span><span class="s4">)</span>
+        <span class="s3">return </span><span class="s1">bson</span><span class="s4">.</span><span class="s1">decode_all</span><span class="s4">(</span><span class="s1">self</span><span class="s4">.</span><span class="s1">documents</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">)</span>
+
+    <span class="s3">def </span><span class="s1">command_response</span><span class="s4">(</span><span class="s1">self</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Unpack a command response.&quot;&quot;&quot;</span>
+        <span class="s1">docs </span><span class="s4">= </span><span class="s1">self</span><span class="s4">.</span><span class="s1">unpack_response</span><span class="s4">()</span>
+        <span class="s3">assert </span><span class="s1">self</span><span class="s4">.</span><span class="s1">number_returned </span><span class="s4">== </span><span class="s5">1</span>
+        <span class="s3">return </span><span class="s1">docs</span><span class="s4">[</span><span class="s5">0</span><span class="s4">]</span>
+
+    <span class="s4">@</span><span class="s1">classmethod</span>
+    <span class="s3">def </span><span class="s1">unpack</span><span class="s4">(</span><span class="s1">cls</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">):</span>
+        <span class="s2">&quot;&quot;&quot;Construct an _OpReply from raw bytes.&quot;&quot;&quot;</span>
+        <span class="s0"># PYTHON-945: ignore starting_from field.</span>
+        <span class="s1">flags</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">_</span><span class="s4">, </span><span class="s1">number_returned </span><span class="s4">= </span><span class="s1">cls</span><span class="s4">.</span><span class="s1">UNPACK</span><span class="s4">(</span><span class="s1">msg</span><span class="s4">[:</span><span class="s5">20</span><span class="s4">])</span>
+        <span class="s3">return </span><span class="s1">cls</span><span class="s4">(</span><span class="s1">flags</span><span class="s4">, </span><span class="s1">cursor_id</span><span class="s4">, </span><span class="s1">number_returned</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">[</span><span class="s5">20</span><span class="s4">:])</span>
+
+
+<span class="s3">def </span><span class="s1">_first_batch</span><span class="s4">(</span><span class="s1">sock_info</span><span class="s4">, </span><span class="s1">db</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">, </span><span class="s1">query</span><span class="s4">, </span><span class="s1">ntoreturn</span><span class="s4">,</span>
+                 <span class="s1">slave_ok</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">, </span><span class="s1">read_preference</span><span class="s4">, </span><span class="s1">cmd</span><span class="s4">, </span><span class="s1">listeners</span><span class="s4">):</span>
+    <span class="s2">&quot;&quot;&quot;Simple query helper for retrieving a first (and possibly only) batch.&quot;&quot;&quot;</span>
+    <span class="s1">query </span><span class="s4">= </span><span class="s1">_Query</span><span class="s4">(</span>
+        <span class="s5">0</span><span class="s4">, </span><span class="s1">db</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s1">query</span><span class="s4">, </span><span class="s3">None</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">,</span>
+        <span class="s1">read_preference</span><span class="s4">, </span><span class="s1">ntoreturn</span><span class="s4">, </span><span class="s5">0</span><span class="s4">, </span><span class="s1">DEFAULT_READ_CONCERN</span><span class="s4">, </span><span class="s3">None</span><span class="s4">, </span><span class="s3">None</span><span class="s4">,</span>
+        <span class="s3">None</span><span class="s4">)</span>
+
+    <span class="s1">name </span><span class="s4">= </span><span class="s1">next</span><span class="s4">(</span><span class="s1">iter</span><span class="s4">(</span><span class="s1">cmd</span><span class="s4">))</span>
+    <span class="s1">publish </span><span class="s4">= </span><span class="s1">listeners</span><span class="s4">.</span><span class="s1">enabled_for_commands</span>
+    <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+        <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+
+    <span class="s1">request_id</span><span class="s4">, </span><span class="s1">msg</span><span class="s4">, </span><span class="s1">max_doc_size </span><span class="s4">= </span><span class="s1">query</span><span class="s4">.</span><span class="s1">get_message</span><span class="s4">(</span><span class="s1">slave_ok</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">)</span>
+
+    <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+        <span class="s1">encoding_duration </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span>
+        <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_start</span><span class="s4">(</span>
+            <span class="s1">cmd</span><span class="s4">, </span><span class="s1">db</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s1">start </span><span class="s4">= </span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">()</span>
+
+    <span class="s1">sock_info</span><span class="s4">.</span><span class="s1">send_message</span><span class="s4">(</span><span class="s1">msg</span><span class="s4">, </span><span class="s1">max_doc_size</span><span class="s4">)</span>
+    <span class="s1">reply </span><span class="s4">= </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">receive_message</span><span class="s4">(</span><span class="s1">request_id</span><span class="s4">)</span>
+    <span class="s3">try</span><span class="s4">:</span>
+        <span class="s1">docs </span><span class="s4">= </span><span class="s1">reply</span><span class="s4">.</span><span class="s1">unpack_response</span><span class="s4">(</span><span class="s3">None</span><span class="s4">, </span><span class="s1">codec_options</span><span class="s4">)</span>
+    <span class="s3">except </span><span class="s1">Exception </span><span class="s3">as </span><span class="s1">exc</span><span class="s4">:</span>
+        <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+            <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">encoding_duration</span>
+            <span class="s3">if </span><span class="s1">isinstance</span><span class="s4">(</span><span class="s1">exc</span><span class="s4">, (</span><span class="s1">NotMasterError</span><span class="s4">, </span><span class="s1">OperationFailure</span><span class="s4">)):</span>
+                <span class="s1">failure </span><span class="s4">= </span><span class="s1">exc</span><span class="s4">.</span><span class="s1">details</span>
+            <span class="s3">else</span><span class="s4">:</span>
+                <span class="s1">failure </span><span class="s4">= </span><span class="s1">_convert_exception</span><span class="s4">(</span><span class="s1">exc</span><span class="s4">)</span>
+            <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_failure</span><span class="s4">(</span>
+                <span class="s1">duration</span><span class="s4">, </span><span class="s1">failure</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+        <span class="s3">raise</span>
+    <span class="s0"># listIndexes</span>
+    <span class="s3">if </span><span class="s7">'cursor' </span><span class="s3">in </span><span class="s1">cmd</span><span class="s4">:</span>
+        <span class="s1">result </span><span class="s4">= {</span>
+            <span class="s7">u'cursor'</span><span class="s4">: {</span>
+                <span class="s7">u'firstBatch'</span><span class="s4">: </span><span class="s1">docs</span><span class="s4">,</span>
+                <span class="s7">u'id'</span><span class="s4">: </span><span class="s1">reply</span><span class="s4">.</span><span class="s1">cursor_id</span><span class="s4">,</span>
+                <span class="s7">u'ns'</span><span class="s4">: </span><span class="s7">u'%s.%s' </span><span class="s4">% (</span><span class="s1">db</span><span class="s4">, </span><span class="s1">coll</span><span class="s4">)</span>
+            <span class="s4">},</span>
+            <span class="s7">u'ok'</span><span class="s4">: </span><span class="s5">1.0</span>
+        <span class="s4">}</span>
+    <span class="s0"># fsyncUnlock, currentOp</span>
+    <span class="s3">else</span><span class="s4">:</span>
+        <span class="s1">result </span><span class="s4">= </span><span class="s1">docs</span><span class="s4">[</span><span class="s5">0</span><span class="s4">] </span><span class="s3">if </span><span class="s1">docs </span><span class="s3">else </span><span class="s4">{}</span>
+        <span class="s1">result</span><span class="s4">[</span><span class="s7">u'ok'</span><span class="s4">] = </span><span class="s5">1.0</span>
+    <span class="s3">if </span><span class="s1">publish</span><span class="s4">:</span>
+        <span class="s1">duration </span><span class="s4">= (</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">datetime</span><span class="s4">.</span><span class="s1">now</span><span class="s4">() - </span><span class="s1">start</span><span class="s4">) + </span><span class="s1">encoding_duration</span>
+        <span class="s1">listeners</span><span class="s4">.</span><span class="s1">publish_command_success</span><span class="s4">(</span>
+            <span class="s1">duration</span><span class="s4">, </span><span class="s1">result</span><span class="s4">, </span><span class="s1">name</span><span class="s4">, </span><span class="s1">request_id</span><span class="s4">, </span><span class="s1">sock_info</span><span class="s4">.</span><span class="s1">address</span><span class="s4">)</span>
+
+    <span class="s3">return </span><span class="s1">result</span>
+</pre>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<html>
+<head>
+<title>sidebar.html</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+.s0 { color: #d5b778;}
+.s1 { color: #bcbec4;}
+.s2 { color: #bababa;}
+.s3 { color: #6aab73;}
+.s4 { color: #2aacb8;}
+.s5 { color: #56a8f5;}
+.s6 { color: #7a7e85;}
+.s7 { color: #bcbec4;}
+.s8 { color: #bcbec4;}
+.s9 { color: #6aab73;}
+.s10 { color: #d5b778;}
+</style>
+</head>
+<body bgcolor="#1e1f22">
+<table CELLSPACING=0 CELLPADDING=5 COLS=1 WIDTH="100%" BGCOLOR="#606060" >
+<tr><td><center>
+<font face="Arial, Helvetica" color="#000000">
+sidebar.html</font>
+</center></td></tr></table>
+<pre><span class="s0">&lt;!DOCTYPE </span><span class="s2">html</span><span class="s0">&gt;</span>
+<span class="s0">&lt;html </span><span class="s2">lang</span><span class="s3">=&quot;fr&quot;</span><span class="s0">&gt;</span>
+<span class="s0">&lt;head&gt;</span>
+    <span class="s0">&lt;meta </span><span class="s2">charset</span><span class="s3">=&quot;UTF-8&quot;</span><span class="s0">/&gt;</span>
+    <span class="s0">&lt;meta </span><span class="s2">name</span><span class="s3">=&quot;viewport&quot; </span><span class="s2">content</span><span class="s3">=&quot;width=device-width, initial-scale=1&quot;</span><span class="s0">/&gt;</span>
+    <span class="s0">&lt;title&gt;</span><span class="s1">Dashboard - Gestion blog</span><span class="s0">&lt;/title&gt;</span>
+    <span class="s0">&lt;link </span><span class="s2">href</span><span class="s3">=&quot;https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css&quot; </span><span class="s2">rel</span><span class="s3">=&quot;stylesheet&quot;</span><span class="s0">/&gt;</span>
+    <span class="s0">&lt;style&gt;</span>
+        <span class="s0">body </span><span class="s1">{</span>
+            <span class="s2">min-height</span><span class="s1">: </span><span class="s4">100</span><span class="s3">vh</span><span class="s1">;</span>
+            <span class="s2">display</span><span class="s1">: </span><span class="s3">flex</span><span class="s1">;</span>
+            <span class="s2">flex-direction</span><span class="s1">: </span><span class="s3">row</span><span class="s1">;</span>
+        <span class="s1">}</span>
+
+        <span class="s0">#sidebar </span><span class="s1">{</span>
+            <span class="s2">width</span><span class="s1">: </span><span class="s4">250</span><span class="s3">px</span><span class="s1">;</span>
+            <span class="s2">min-height</span><span class="s1">: </span><span class="s4">100</span><span class="s3">vh</span><span class="s1">;</span>
+            <span class="s2">background-color</span><span class="s1">: </span><span class="s5">#495057</span><span class="s1">;</span>
+            <span class="s2">color</span><span class="s1">: </span><span class="s3">white</span><span class="s1">;</span>
+        <span class="s1">}</span>
+
+        <span class="s0">#sidebar </span><span class="s1">.</span><span class="s0">nav-link </span><span class="s1">{</span>
+            <span class="s2">color</span><span class="s1">: </span><span class="s0">rgba</span><span class="s1">(</span><span class="s4">255</span><span class="s1">, </span><span class="s4">255</span><span class="s1">, </span><span class="s4">255</span><span class="s1">, </span><span class="s4">0.8</span><span class="s1">);</span>
+        <span class="s1">}</span>
+
+        <span class="s0">#sidebar </span><span class="s1">.</span><span class="s0">nav-link</span><span class="s1">.</span><span class="s0">active </span><span class="s1">{</span>
+            <span class="s2">background-color</span><span class="s1">: </span><span class="s5">#495057</span><span class="s1">;</span>
+            <span class="s2">color</span><span class="s1">: </span><span class="s3">white</span><span class="s1">;</span>
+        <span class="s1">}</span>
+
+        <span class="s0">#content </span><span class="s1">{</span>
+            <span class="s2">flex-grow</span><span class="s1">: </span><span class="s4">1</span><span class="s1">;</span>
+            <span class="s2">padding</span><span class="s1">: </span><span class="s4">20</span><span class="s3">px</span><span class="s1">;</span>
+        <span class="s1">}</span>
+    <span class="s0">&lt;/style&gt;</span>
+<span class="s0">&lt;/head&gt;</span>
+
+<span class="s0">&lt;body&gt;</span>
+<span class="s0">&lt;nav </span><span class="s2">id</span><span class="s3">=&quot;sidebar&quot; </span><span class="s2">class</span><span class="s3">=&quot;d-flex flex-column p-3&quot;</span><span class="s0">&gt;</span>
+    <span class="s6">&lt;!-- Affichage du nom + bouton logout --&gt;</span>
+    <span class="s0">&lt;div </span><span class="s2">class</span><span class="s3">=&quot;admin-info&quot;</span><span class="s0">&gt;</span>
+        <span class="s0">&lt;strong&gt;</span><span class="s7">{{ </span><span class="s8">role </span><span class="s7">| </span><span class="s8">capitalize </span><span class="s7">}}</span><span class="s1">: </span><span class="s7">{{ </span><span class="s8">current_user</span><span class="s7">.</span><span class="s8">username </span><span class="s7">}}</span><span class="s0">&lt;/strong&gt;</span>
+        <span class="s0">&lt;form </span><span class="s2">action</span><span class="s3">=&quot;</span><span class="s7">{{ </span><span class="s8">url_for</span><span class="s7">(</span><span class="s9">'auth.logout'</span><span class="s7">) }}</span><span class="s3">&quot; </span><span class="s2">method</span><span class="s3">=&quot;POST&quot;</span><span class="s0">&gt;</span>
+            <span class="s7">{{ </span><span class="s8">form</span><span class="s7">.</span><span class="s8">hidden_tag</span><span class="s7">() }}</span>
+            <span class="s0">&lt;button </span><span class="s2">type</span><span class="s3">=&quot;submit&quot; </span><span class="s2">class</span><span class="s3">=&quot;btn btn-danger logout-button w-100&quot;</span><span class="s0">&gt;</span><span class="s1">Logout</span><span class="s0">&lt;/button&gt;</span>
+        <span class="s0">&lt;/form&gt;</span>
+    <span class="s0">&lt;/div&gt;</span>
+
+    <span class="s8">{% </span><span class="s10">if </span><span class="s8">role </span><span class="s7">== </span><span class="s9">'admin' </span><span class="s8">%}</span>
+        <span class="s0">&lt;a </span><span class="s2">href</span><span class="s3">=&quot;</span><span class="s7">{{ </span><span class="s8">url_for</span><span class="s7">(</span><span class="s9">'role.list_all_roles'</span><span class="s7">) }}</span><span class="s3">&quot; </span><span class="s2">class</span><span class="s3">=&quot;btn btn-dark&quot;</span><span class="s0">&gt;</span><span class="s1">All Roles</span><span class="s0">&lt;/a&gt;&lt;br&gt;</span>
+        <span class="s0">&lt;a </span><span class="s2">href</span><span class="s3">=&quot;</span><span class="s7">{{ </span><span class="s8">url_for</span><span class="s7">(</span><span class="s9">'user.list_all_users'</span><span class="s7">) }}</span><span class="s3">&quot; </span><span class="s2">class</span><span class="s3">=&quot;btn btn-dark&quot;</span><span class="s0">&gt;</span><span class="s1">All Users</span><span class="s0">&lt;/a&gt;&lt;br&gt;</span>
+        <span class="s0">&lt;a </span><span class="s2">href</span><span class="s3">=&quot;</span><span class="s7">{{ </span><span class="s8">url_for</span><span class="s7">(</span><span class="s9">'post.list_all_posts'</span><span class="s7">) }}</span><span class="s3">&quot; </span><span class="s2">class</span><span class="s3">=&quot;btn btn-dark&quot;</span><span class="s0">&gt;</span><span class="s1">All Posts</span><span class="s0">&lt;/a&gt;&lt;br&gt;</span>
+    <span class="s8">{% </span><span class="s10">elif </span><span class="s8">role </span><span class="s7">== </span><span class="s9">'user' </span><span class="s8">%}</span>
+        <span class="s0">&lt;a </span><span class="s2">href</span><span class="s3">=&quot;</span><span class="s7">{{ </span><span class="s8">url_for</span><span class="s7">(</span><span class="s9">'post.list_all_posts'</span><span class="s7">) }}</span><span class="s3">&quot; </span><span class="s2">class</span><span class="s3">=&quot;btn btn-dark&quot;</span><span class="s0">&gt;</span><span class="s1">All Postss</span><span class="s0">&lt;/a&gt;&lt;br&gt;</span>
+        <span class="s0">&lt;a </span><span class="s2">href</span><span class="s3">=&quot;</span><span class="s7">{{ </span><span class="s8">url_for</span><span class="s7">(</span><span class="s9">'post.create_post'</span><span class="s7">) }}</span><span class="s3">&quot; </span><span class="s2">class</span><span class="s3">=&quot;btn btn-dark&quot;</span><span class="s0">&gt;</span><span class="s1">create Post</span><span class="s0">&lt;/a&gt;&lt;br&gt;</span>
+<span class="s8">{% </span><span class="s10">endif </span><span class="s8">%}</span>
+<span class="s0">&lt;/nav&gt;</span>
+
+<span class="s0">&lt;script </span><span class="s2">src</span><span class="s3">=&quot;https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js&quot;</span><span class="s0">&gt;&lt;/script&gt;</span>
+<span class="s0">&lt;/body&gt;</span>
+<span class="s0">&lt;/html&gt;</span>
+
+
+
+
+
+</pre>
+</body>
+</html>
